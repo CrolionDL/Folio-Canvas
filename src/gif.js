@@ -1,5 +1,3 @@
-"use strict";
-
 /*
  * Animated GIFs. A playing GIF is the browser's own <img>, which costs nothing. A selected GIF that
  * moves gets a small bar to pause, step frame by frame and change speed. Paused, stepped or at another
@@ -11,31 +9,52 @@ const RATES = [0.5, 1, 2];
 /** Browsers play a frame of 10 ms or less at 100 ms. */
 const SHORT_DELAY = 100;
 
+/**
+ * @typedef {object} GifPlayerUi
+ * @property {() => Promise<ArrayBuffer>} [read]
+ * @property {(element: Element, name: string) => void} [icon]
+ * @property {(element: HTMLElement) => void} [control]
+ */
+
+/**
+ * @param {number | null | undefined} duration Microseconds, as ImageDecoder reports them.
+ * @returns {number}
+ */
 function frameDelay(duration) {
   const ms = Number(duration) / 1000;
   return Number.isFinite(ms) && ms > 10 ? ms : SHORT_DELAY;
 }
 
+/**
+ * @param {number} rate
+ * @returns {string}
+ */
 function rateLabel(rate) {
   return `${rate === 0.5 ? "0.5" : rate}×`;
 }
 
 class GifPlayer {
   /**
-   * `image` is the card's <img>; `host` holds the bar; `ui.icon(el, name)` draws an icon and
-   * `ui.control(el)` keeps the board from treating presses on it as a card drag.
+   * `image` is the card's <img>; `host` holds the bar; `ui.read()` gives the GIF's bytes from the vault;
+   * `ui.icon(el, name)` draws an icon and `ui.control(el)` keeps the board from treating presses on it as a card drag.
+   * @param {HTMLImageElement} image
+   * @param {HTMLElement} host
+   * @param {GifPlayerUi} [ui]
    */
   constructor(image, host, ui = {}) {
     this.image = image;
     this.host = host;
     this.ui = ui;
+    /** @type {ImageDecoder | null} */
     this.decoder = null;
     this.count = 0;
     this.index = -1;
     this.rate = 1;
     this.playing = true;
     this.native = true;
+    /** @type {number[] | null} */
     this.durations = null;
+    /** @type {number[]} */
     this.seen = [];
     this.timer = 0;
     this.drawn = 0;
@@ -44,30 +63,32 @@ class GifPlayer {
     this.ready = this.load();
   }
 
+  /** @returns {Promise<boolean>} */
   async load() {
     const Decoder = window.ImageDecoder;
-    const source = this.image.currentSrc || this.image.src;
-    if (!Decoder || !source) return false;
+    if (!Decoder || !this.ui.read) return false;
+    let decoder;
     try {
-      const data = await (await fetch(source)).arrayBuffer();
+      const data = await this.ui.read();
       if (this.disposed) return false;
-      const decoder = new Decoder({ data, type: "image/gif" });
-      await decoder.tracks.ready;
-      await decoder.completed.catch(() => {});
-      if (this.disposed) {
-        decoder.close();
-        return false;
-      }
-      this.decoder = decoder;
+      decoder = new Decoder({ data, type: "image/gif" });
+      await Promise.all([decoder.tracks.ready, decoder.completed.catch(() => {})]);
+      if (this.disposed) return false;
       this.count = decoder.tracks.selectedTrack?.frameCount || 0;
       if (this.count < 2) return false;
       this.mount();
+      this.decoder = decoder;
       return true;
     } catch {
+      this.bar?.remove();
+      this.canvas?.remove();
       return false;
+    } finally {
+      if (decoder && this.decoder !== decoder) decoder.close();
     }
   }
 
+  /** @returns {void} */
   mount() {
     const doc = this.image.ownerDocument;
     const canvas = doc.createElement("canvas");
@@ -84,6 +105,12 @@ class GifPlayer {
     bar.className = "folio-gif-bar";
     bar.setAttribute("role", "toolbar");
     bar.setAttribute("aria-label", "GIF 播放");
+    /**
+     * @param {string} label
+     * @param {string} icon
+     * @param {() => unknown} run
+     * @returns {HTMLButtonElement}
+     */
     const make = (label, icon, run) => {
       const button = doc.createElement("button");
       button.type = "button";
@@ -113,8 +140,9 @@ class GifPlayer {
     this.paint();
   }
 
+  /** @returns {void} */
   paint() {
-    if (!this.bar) return;
+    if (!this.bar || !this.playButton || !this.counter || !this.rateButton) return;
     const label = this.playing ? "暂停" : "播放";
     this.playButton.setAttribute("aria-label", label);
     this.playButton.title = label;
@@ -127,6 +155,7 @@ class GifPlayer {
     this.bar.dataset.state = this.playing ? "playing" : "paused";
   }
 
+  /** @param {boolean} on @returns {void} */
   showCanvas(on) {
     if (!this.canvas) return;
     this.canvas.hidden = !on;
@@ -134,42 +163,64 @@ class GifPlayer {
     this.native = !on;
   }
 
+  /** @param {number} index @returns {Promise<VideoFrame>} */
   async decode(index) {
+    if (!this.decoder) throw Error("GIF decoder closed");
     const result = await this.decoder.decode({ frameIndex: index, completeFramesOnly: true });
     return result.image;
   }
 
-  /** Draw frame `index` (the newest request wins). */
-  async draw(index) {
-    const ticket = ++this.drawn;
-    let frame;
-    try {
-      frame = await this.decode(index);
-    } catch {
-      return;
-    }
-    if (this.disposed || ticket !== this.drawn) {
-      frame.close();
-      return;
-    }
-    const context = this.canvas.getContext("2d");
-    context.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    context.drawImage(frame, 0, 0, this.canvas.width, this.canvas.height);
-    this.seen[index] = frameDelay(frame.duration);
-    frame.close();
-    this.index = index;
-    this.showCanvas(true);
+  /** Keep the original picture visible when custom playback is unavailable. */
+  resumeNative() {
+    this.playing = true;
+    this.index = -1;
+    this.rate = 1;
+    this.showCanvas(false);
+    this.started = performance.now();
     this.paint();
   }
 
+  /** Draw only while this playback request is current.
+   * @param {number} index @param {number} ticket @returns {Promise<boolean>}
+   */
+  async draw(index, ticket) {
+    let frame;
+    try {
+      frame = await this.decode(index);
+      if (this.disposed || ticket !== this.drawn) return false;
+      const canvas = this.canvas;
+      const context = canvas?.getContext("2d");
+      if (!canvas || !context) {
+        this.resumeNative();
+        return false;
+      }
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(frame, 0, 0, canvas.width, canvas.height);
+      this.seen[index] = frameDelay(frame.duration);
+    } catch {
+      if (!this.disposed && ticket === this.drawn) this.resumeNative();
+      return false;
+    } finally {
+      frame?.close();
+    }
+    this.index = index;
+    this.showCanvas(true);
+    this.paint();
+    return true;
+  }
+
   /** Every frame's delay, decoding each once (for finding where the <img> was when paused). */
+  /** @returns {Promise<number[]>} */
   async delays() {
     if (this.durations) return this.durations;
     const list = [];
     for (let i = 0; i < this.count; i += 1) {
       const frame = await this.decode(i);
-      list.push(frameDelay(frame.duration));
-      frame.close();
+      try {
+        list.push(frameDelay(frame.duration));
+      } finally {
+        frame.close();
+      }
       if (this.disposed) return list;
     }
     this.durations = list;
@@ -177,6 +228,7 @@ class GifPlayer {
   }
 
   /** Where the <img> is in its loop, from the time it has played. */
+  /** @returns {Promise<number>} */
   async nativeIndex() {
     const list = await this.delays();
     const total = list.reduce((sum, value) => sum + value, 0);
@@ -188,58 +240,80 @@ class GifPlayer {
     return 0;
   }
 
+  /** @returns {Promise<void>} */
   async pause() {
     if (!this.decoder || this.disposed) return;
+    const ticket = ++this.drawn;
     window.clearTimeout(this.timer);
     this.playing = false;
-    if (this.native) {
-      // Freeze what is on screen right away; the frame number follows once known.
-      const context = this.canvas.getContext("2d");
-      context.clearRect(0, 0, this.canvas.width, this.canvas.height);
-      try {
-        context.drawImage(this.image, 0, 0, this.canvas.width, this.canvas.height);
-      } catch {
-        // A picture that cannot be drawn stays as it is until the frame is decoded.
-      }
-      this.showCanvas(true);
+    if (!this.native) {
       this.paint();
+      return;
+    }
+    const canvas = this.canvas;
+    try {
+      const context = canvas?.getContext("2d");
+      if (!canvas || !context) return this.resumeNative();
+      // Freeze the current picture while the decoder locates the frame.
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(this.image, 0, 0, canvas.width, canvas.height);
+      this.showCanvas(true);
+    } catch {
+      // Keep the picture visible until the decoded frame is available.
+    }
+    this.paint();
+    try {
       const index = await this.nativeIndex();
-      if (!this.playing && !this.disposed && this.index < 0) await this.draw(index);
-    } else this.paint();
+      if (!this.disposed && ticket === this.drawn) await this.draw(index, ticket);
+    } catch {
+      if (!this.disposed && ticket === this.drawn) this.resumeNative();
+    }
   }
 
+  /** @returns {void} */
   play() {
     if (!this.decoder || this.disposed) return;
+    this.drawn++;
     this.playing = true;
     window.clearTimeout(this.timer);
     if (this.rate === 1 && this.index <= 0) {
       // The browser's own playback, from the start.
-      this.index = -1;
-      this.showCanvas(false);
-      this.started = performance.now();
-      this.paint();
+      this.resumeNative();
       return;
     }
     this.paint();
     void this.tick();
   }
 
+  /** @returns {Promise<void>} */
   async tick() {
     if (!this.playing || this.disposed) return;
     const next = (Math.max(0, this.index) + 1) % this.count;
-    await this.draw(next);
-    if (!this.playing || this.disposed) return;
+    const ticket = ++this.drawn;
+    if (!await this.draw(next, ticket) || ticket !== this.drawn || !this.playing || this.disposed) return;
     const delay = this.seen[next] ?? this.durations?.[next] ?? SHORT_DELAY;
     this.timer = window.setTimeout(() => this.tick(), Math.max(16, delay / this.rate));
   }
 
+  /** @param {number} direction @returns {Promise<void>} */
   async step(direction) {
-    if (!this.decoder) return;
-    if (this.playing) await this.pause();
-    const from = this.index >= 0 ? this.index : await this.nativeIndex();
-    await this.draw((from + direction + this.count) % this.count);
+    if (!this.decoder || this.disposed) return;
+    if (this.playing) {
+      const paused = this.pause();
+      const ticket = this.drawn;
+      await paused;
+      if (ticket !== this.drawn || this.playing || this.disposed) return;
+    }
+    const ticket = ++this.drawn;
+    try {
+      const from = this.index >= 0 ? this.index : await this.nativeIndex();
+      if (!this.disposed && ticket === this.drawn) await this.draw((from + direction + this.count) % this.count, ticket);
+    } catch {
+      if (!this.disposed && ticket === this.drawn) this.resumeNative();
+    }
   }
 
+  /** @param {number} rate @returns {void} */
   setRate(rate) {
     this.rate = rate;
     if (this.playing && !this.native) {
@@ -252,6 +326,7 @@ class GifPlayer {
     this.paint();
   }
 
+  /** @returns {void} */
   destroy() {
     this.disposed = true;
     window.clearTimeout(this.timer);
@@ -263,4 +338,4 @@ class GifPlayer {
   }
 }
 
-module.exports = { GifPlayer, frameDelay };
+export { GifPlayer, frameDelay };

@@ -1,11 +1,11 @@
 # 参与开发
 
-Folio Canvas 用原生 CommonJS 编写，源码在 `src/`，`tools/build.js` 会把它们打包到 `dist/`。插件只能在桌面端运行，基线版本是 Obsidian 1.15.0。
+Folio Canvas 用 JavaScript（ES 模块）编写，类型写在 JSDoc 注释里，共享类型在 `src/types.d.ts`。源码在 `src/`，`tools/build.js` 用 esbuild 把它们打包成 `dist/main.js`。插件只能在桌面端运行，基线版本是 Obsidian 1.15.0。
 
 ## 环境
 
-- Node.js 24。构建和单测只用 Node 自带的测试工具和文件 API，不需要安装任何 npm 包。
-- `npm install` 只会装上 ESLint 和 Obsidian 官方规则（`eslint-plugin-obsidianmd`），用来按社区目录自动审核的规则检查源码。
+- Node.js 24。先执行 `npm install`（或 `npm ci`），装上锁定版本的 esbuild、ESLint 和 Obsidian 官方规则（`eslint-plugin-obsidianmd`）。单测用 Node 自带的测试工具。
+- 两次构建的 `main.js` 应逐字节一致，社区目录会按这个流程核对产物是否可复现。
 - 浏览器回归用本机的 Chromium 或 Google Chrome，可以用环境变量 `CHROME_BIN` 指定浏览器的可执行文件。
 
 ## 构建与测试

@@ -1,4 +1,9 @@
-"use strict";
+/** @typedef {import("./types").CanvasNode} CanvasNode */
+/** @typedef {import("./types").FolioNodeData} FolioNodeData */
+/** @typedef {import("./types").CalendarNote} CalendarNote */
+/** @typedef {import("./types").CalendarDayStyle} CalendarDayStyle */
+/** @typedef {import("./types").CalendarItem} CalendarItem */
+/** @typedef {import("./types").CalendarUi} CalendarUi */
 
 /**
  * Calendar cards (`folio.kind: "calendar"`). The calendar's own data
@@ -11,22 +16,32 @@
  * (`- [ ] text 📅 2026-10-21`) appear on their day too.
  */
 
+/** @param {number} n */
 const pad2 = (n) => String(n).padStart(2, "0");
+/** @param {unknown} value */
 const isISO = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 const DAY_MS = 86400000;
 /** Days since 1970-01-01 for a YYYY-MM-DD date (out-of-range parts roll over, as in Date.UTC). */
+/** @param {string} iso */
 const dayIndex = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DAY_MS;
+/** @param {number} index */
 const dateOfIndex = (index) => new Date(index * DAY_MS).toISOString().slice(0, 10);
+/** @param {string} iso @param {number} n */
 const addDays = (iso, n) => dateOfIndex(dayIndex(iso) + n);
 const todayISO = (now = new Date()) => `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
 /** 0 = Monday … 6 = Sunday. */
+/** @param {string} iso */
 const weekday = (iso) => (new Date(dayIndex(iso) * DAY_MS).getUTCDay() + 6) % 7;
+/** @param {string} iso */
 const weekStart = (iso) => addDays(iso, -weekday(iso));
+/** @param {string} iso */
 const monthStart = (iso) => `${iso.slice(0, 7)}-01`;
 
 const IMPORTANCE = ["low", "medium", "high"];
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
 const plain = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
+/** @param {FolioNodeData} [folio] */
 function readCalendar(folio = {}) {
   const notes = Array.isArray(folio.notes) ? folio.notes.filter((note) => plain(note) && isISO(note.date)) : [];
   return {
@@ -40,29 +55,35 @@ function readCalendar(folio = {}) {
 }
 
 /** The dates a calendar shows: six weeks around its month, or its one week. */
+/** @param {string} anchor @param {string} mode */
 function visibleDays(anchor, mode) {
   const start = mode === "week" ? weekStart(anchor) : weekStart(monthStart(anchor));
   return Array.from({ length: mode === "week" ? 7 : 42 }, (_, i) => addDays(start, i));
 }
 
 /** The anchor one page back or on. */
+/** @param {string} anchor @param {string} mode @param {number} step */
 function stepAnchor(anchor, mode, step) {
   if (mode === "week") return addDays(anchor, 7 * step);
   return monthStart(addDays(monthStart(anchor), step < 0 ? -1 : 32));
 }
 
+/** @param {string} iso */
 function monthLabel(iso) {
   return `${Number(iso.slice(0, 4))}年${Number(iso.slice(5, 7))}月`;
 }
 
+/** @param {string} iso */
 function weekLabel(iso) {
   const start = weekStart(iso);
   const end = addDays(start, 6);
+  /** @param {string} day */
   const short = (day) => `${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`;
   return `${short(start)} – ${start.slice(5, 7) === end.slice(5, 7) ? `${Number(end.slice(8))}日` : short(end)}`;
 }
 
 /** What core Canvas shows: the notes by date (struck through when done). */
+/** @param {string} title @param {CalendarNote[]} notes */
 function calendarText(title, notes) {
   let text = "### 📅 " + title;
   for (const note of [...notes].sort(byDate)) {
@@ -73,10 +94,12 @@ function calendarText(title, notes) {
 }
 
 /** Orders ISO dates oldest first; equal dates keep their order. */
+/** @param {{date:string}} a @param {{date:string}} b */
 function byDate(a, b) {
   return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
 }
 
+/** @returns {{type:"text",text:string,folio:{kind:"calendar"}}} */
 function newCalendarFields() {
   return { type: "text", text: calendarText("日历", []), folio: { kind: "calendar" } };
 }
@@ -86,6 +109,7 @@ function newCalendarFields() {
  * `folio`, and the text when the notes or title changed. View state (anchor, mode, lock) leaves the
  * text alone.
  */
+/** @param {CanvasNode} node @param {(data:FolioNodeData)=>void} change */
 function calendarPatch(node, change) {
   const folio = { ...(plain(node.folio) ? node.folio : {}) };
   change(folio);
@@ -96,7 +120,7 @@ function calendarPatch(node, change) {
 }
 
 function noteId() {
-  return globalThis.crypto?.randomUUID?.().replaceAll("-", "").slice(0, 12)
+  return (typeof crypto === "object" && crypto.randomUUID?.().replaceAll("-", "").slice(0, 12))
     || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
@@ -104,16 +128,18 @@ function noteId() {
 const DAY_FIELDS = ["color", "importance", "image"];
 
 /** Stores `value` under `key`, or removes the key when `value` has no fields. */
+/** @template {object} T @param {T} target @param {keyof T} key @param {T[keyof T] & object} value */
 function setOrRemove(target, key, value) {
   if (Object.keys(value).length === 0) delete target[key];
   else target[key] = value;
 }
 
 /** Day style with empty fields dropped; null when nothing is left. */
+/** @param {CalendarDayStyle} style */
 function cleanDay(style) {
   const out = {};
   if (style.color) out.color = style.color;
-  if (IMPORTANCE.includes(style.importance)) out.importance = style.importance;
+  if (style.importance && IMPORTANCE.includes(style.importance)) out.importance = style.importance;
   if (style.image) out.image = style.image;
   return Object.keys(out).length ? out : null;
 }
@@ -126,6 +152,7 @@ const CHECKBOX = /^\s*[-*+]\s+\[(.)\]\s+/u;
 const DUE_DATE = /📅\s*(\d{4}-\d{2}-\d{2})/u;
 
 /** The checkbox mark, the text around the due date, and the date of one line; null if it has none. */
+/** @param {string} line */
 function dueTask(line) {
   const box = CHECKBOX.exec(line);
   if (!box) return null;
@@ -137,6 +164,7 @@ function dueTask(line) {
   return { mark: box[1], text: before + after, date: due[1] };
 }
 
+/** @param {CanvasNode} node @returns {CalendarItem[]} */
 function datedTasks(node) {
   if (node?.type !== "text" || typeof node.text !== "string" || !node.text.includes("📅")) return [];
   const out = [];
@@ -150,6 +178,7 @@ function datedTasks(node) {
   return out;
 }
 
+/** @param {string|undefined} text @param {number} line @param {string} date */
 function moveTaskDate(text, line, date) {
   const lines = String(text).split("\n");
   const current = lines[line];
@@ -158,6 +187,7 @@ function moveTaskDate(text, line, date) {
   return lines.join("\n");
 }
 
+/** @param {string|undefined} text @param {number} line */
 function toggleTaskLine(text, line) {
   const lines = String(text).split("\n");
   const current = lines[line];
@@ -167,8 +197,11 @@ function toggleTaskLine(text, line) {
 }
 
 /** The source line of each to-do box in rendered order, skipping fenced code. */
+/** @param {string|undefined} text */
 function taskLines(text) {
+  /** @type {number[]} */
   const out = [];
+  /** @type {string|null} */
   let fence = null;
   String(text ?? "").split("\n").forEach((line, index) => {
     const marker = /^\s*(`{3,}|~{3,})/.exec(line);
@@ -183,8 +216,10 @@ function taskLines(text) {
 }
 
 /** Everything a calendar shows: its notes and the dated to-dos in other cards, by day. */
+/** @param {CanvasNode} node @param {CanvasNode[]} [nodes] */
 function calendarItems(node, nodes = []) {
   const { notes } = readCalendar(node.folio);
+  /** @type {CalendarItem[]} */
   const items = notes.map((note) => ({
     key: note.id, date: note.date, label: note.text || "未命名", color: note.color,
     importance: note.importance, done: note.done === true, note,
@@ -196,6 +231,7 @@ function calendarItems(node, nodes = []) {
 // ── card UI ─────────────────────────────────────────────────────
 
 const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
+/** @type {Record<string,string>} */
 const IMPORTANCE_LABELS = { "": "无", low: "低", medium: "中", high: "高" };
 const COLOR_CHOICES = ["", "1", "2", "3", "4", "5", "6"];
 const COLOR_NAMES = ["无颜色", "红", "橙", "黄", "绿", "青", "紫"];
@@ -205,6 +241,7 @@ const COLOR_NAMES = ["无颜色", "红", "橙", "黄", "绿", "青", "紫"];
  * `change(fn)` (edit `folio` as one undo step), `view(fn)` (paging: saved without an undo step),
  * `nodes()`, `patchNode(id, fields)`, `reveal(id)`, `presetColor(c)` and `optionStrip`.
  */
+/** @param {HTMLElement} body @param {CanvasNode} node @param {CalendarUi} ui */
 function renderCalendar(body, node, ui) {
   const data = readCalendar(node.folio);
   const doc = body.ownerDocument;
@@ -228,6 +265,7 @@ function renderCalendar(body, node, ui) {
   ui.armOnPress(period, () => jumpMonth(period));
   ui.el(head, "div", "folio-cal-spacer");
   const nav = ui.el(head, "div", "folio-cal-nav");
+  /** @param {string} label @param {string|null} icon @param {string|null} text @param {()=>void} run */
   const navButton = (label, icon, text, run, disabled = false) => {
     const button = ui.el(nav, "button", "folio-cal-btn");
     button.type = "button";
@@ -263,6 +301,7 @@ function renderCalendar(body, node, ui) {
   WEEKDAYS.forEach((name, i) => ui.el(names, "div", i >= 5 ? "folio-cal-wd is-weekend" : "folio-cal-wd", name));
   const grid = ui.el(body, "div", "folio-cal-grid");
   grid.dataset.mode = mode;
+  /** @type {Map<string, CalendarItem[]>} */
   const byDay = new Map();
   for (const item of calendarItems(node, ui.nodes())) {
     const list = byDay.get(item.date) || [];
@@ -280,7 +319,7 @@ function renderCalendar(body, node, ui) {
       cell.classList.add("has-color");
       cell.style.setProperty("--folio-day-color", ui.presetColor(style.color));
     }
-    if (IMPORTANCE.includes(style?.importance)) cell.dataset.importance = style.importance;
+    if (style?.importance && IMPORTANCE.includes(style.importance)) cell.dataset.importance = style.importance;
     if (style?.image) {
       const url = ui.imageUrl?.(style.image);
       if (url) {
@@ -298,14 +337,14 @@ function renderCalendar(body, node, ui) {
     ui.icon(add, "plus");
     ui.armOnPress(add, () => noteEditor(cell, { id: noteId(), date, text: "" }, true));
     cell.addEventListener("contextmenu", (event) => {
-      if (event.target.closest(".folio-cal-chip")) return;
+      if (/** @type {Element} */ (event.target).closest(".folio-cal-chip")) return;
       event.preventDefault();
       event.stopPropagation();
       ui.select();
       dayMenu(cell, date, style);
     });
     cell.addEventListener("dblclick", (event) => {
-      if (!ui.selected() || event.target.closest(".folio-cal-chip, button")) return;
+      if (!ui.selected() || /** @type {Element} */ (event.target).closest(".folio-cal-chip, button")) return;
       event.stopPropagation();
       noteEditor(cell, { id: noteId(), date, text: "" }, true);
     });
@@ -329,8 +368,9 @@ function renderCalendar(body, node, ui) {
    * Shows as many chips as the day has room for (at most `max`) and counts the rest on the
    * "more" link. A board drawn in a background tab has no layout yet; it keeps `max`.
    */
+  /** @param {HTMLElement} list @param {HTMLElement} more @param {number} count @param {number} max */
   function fitDay(list, more, count, max) {
-    const chips = [...list.querySelectorAll(".folio-cal-chip")];
+    const chips = /** @type {HTMLElement[]} */ ([...list.querySelectorAll(".folio-cal-chip")]);
     let shown = Math.min(count, max);
     const paint = () => {
       chips.forEach((el, i) => { el.hidden = i >= shown; });
@@ -345,6 +385,7 @@ function renderCalendar(body, node, ui) {
     }
   }
 
+  /** @param {HTMLElement} parent @param {CalendarItem} item */
   function chip(parent, item) {
     const el = ui.el(parent, "div", "folio-cal-chip");
     el.dataset.key = item.key;
@@ -381,6 +422,7 @@ function renderCalendar(body, node, ui) {
     el.addEventListener("pointerdown", (event) => dragChip(event, el, item));
   }
 
+  /** @param {CalendarItem} item @param {string} date */
   function moveItem(item, date) {
     if (!isISO(date) || item.date === date) return;
     if (item.note) ui.change((folio) => { folio.notes = notesOf(folio).map((n) => (n.id === item.note.id ? { ...n, date } : n)); });
@@ -390,13 +432,17 @@ function renderCalendar(body, node, ui) {
     }
   }
 
+  /** @param {PointerEvent} event @param {HTMLElement} el @param {CalendarItem} item */
   function dragChip(event, el, item) {
-    if (event.button !== 0 || !ui.selected() || event.target.closest("input")) return;
+    if (event.button !== 0 || !ui.selected() || /** @type {Element} */ (event.target).closest("input")) return;
     event.stopPropagation();
     const startX = event.clientX;
     const startY = event.clientY;
+    /** @type {HTMLElement | null} */
     let ghost = null;
+    /** @type {HTMLElement | null} */
     let over = null;
+    /** @param {PointerEvent} e */
     const move = (e) => {
       if (!ghost) {
         if (Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
@@ -404,7 +450,7 @@ function renderCalendar(body, node, ui) {
         el.classList.add("is-dragging");
       }
       ghost.style.transform = `translate(${e.clientX + 10}px, ${e.clientY + 6}px)`;
-      const cell = doc.elementFromPoint(e.clientX, e.clientY)?.closest?.(".folio-cal-cell");
+      const cell = /** @type {HTMLElement | null} */ (doc.elementFromPoint(e.clientX, e.clientY)?.closest?.(".folio-cal-cell"));
       const target = cell && grid.contains(cell) ? cell : null;
       if (target !== over) {
         over?.classList.remove("is-drop");
@@ -420,13 +466,14 @@ function renderCalendar(body, node, ui) {
       if (!ghost) return;
       ghost.remove();
       el.classList.remove("is-dragging");
-      if (over) moveItem(item, over.dataset.date);
+      if (over?.dataset.date) moveItem(item, over.dataset.date);
     };
     doc.addEventListener("pointermove", move, true);
     doc.addEventListener("pointerup", up, true);
     doc.addEventListener("pointercancel", up, true);
   }
 
+  /** @param {HTMLElement} host @param {string} value @param {string} label @param {(value:string)=>void} done */
   function inlineInput(host, value, label, done) {
     const input = ui.control(doc.createElement("input"));
     input.type = "text";
@@ -436,6 +483,7 @@ function renderCalendar(body, node, ui) {
     host.replaceChildren(input);
     ui.state.editing = true;
     let finished = false;
+    /** @param {boolean} commit */
     const finish = (commit) => {
       if (finished) return;
       finished = true;
@@ -454,6 +502,7 @@ function renderCalendar(body, node, ui) {
     input.select();
   }
 
+  /** @param {HTMLElement} anchorEl */
   function jumpMonth(anchorEl) {
     ui.panel("calendar-month", "跳到月份", anchorEl, (drawer) => {
       const form = ui.el(drawer, "div", "folio-cal-form");
@@ -478,6 +527,7 @@ function renderCalendar(body, node, ui) {
     });
   }
 
+  /** @param {HTMLElement} drawer @param {string} label @param {string} icon @param {()=>void} run */
   function menuAction(drawer, label, icon, run, danger = false) {
     const choice = ui.el(drawer, "button", "folio-type-option folio-menu-option");
     choice.type = "button";
@@ -492,6 +542,7 @@ function renderCalendar(body, node, ui) {
     return choice;
   }
 
+  /** @param {HTMLElement} drawer @param {string} title @param {string|undefined} current @param {(value:string|undefined)=>void} set */
   function colorRow(drawer, title, current, set) {
     ui.el(drawer, "div", "folio-popover-label", title);
     const row = ui.el(drawer, "div", "folio-cal-colors");
@@ -515,6 +566,7 @@ function renderCalendar(body, node, ui) {
     return row;
   }
 
+  /** @param {HTMLElement} drawer @param {CalendarNote["importance"]} current @param {(value:CalendarNote["importance"])=>void} set */
   function importanceStrip(drawer, current, set) {
     return ui.optionStrip(drawer, {
       title: "重要度", value: current || "", compact: true,
@@ -525,10 +577,11 @@ function renderCalendar(body, node, ui) {
           dot.dataset.importance = value || "none";
         },
       })),
-      onChange: (value) => set(value || undefined),
+      onChange: (value) => set(/** @type {CalendarNote["importance"]} */ (value || undefined)),
     });
   }
 
+  /** @param {HTMLElement|null} cell @param {CalendarNote} note @param {boolean} isNew */
   function noteEditor(cell, note, isNew) {
     if (!cell) return;
     ui.panel(`calendar-note-${note.id}`, isNew ? "添加记事" : "编辑记事", cell, (drawer) => {
@@ -545,6 +598,7 @@ function renderCalendar(body, node, ui) {
       date.value = draft.date;
       colorRow(drawer, "颜色", draft.color, (value) => { draft.color = value; });
       importanceStrip(drawer, draft.importance, (value) => { draft.importance = value; });
+      /** @type {HTMLInputElement | null} */
       let doneBox = null;
       if (!isNew) {
         const done = ui.el(drawer, "label", "folio-cal-field folio-cal-done");
@@ -597,6 +651,7 @@ function renderCalendar(body, node, ui) {
   }
 
   /** Changes one day's style; unknown fields on it are kept, an empty style is removed. */
+  /** @param {string} date @param {(style:CalendarDayStyle)=>void} change */
   function patchDay(date, change) {
     ui.change((folio) => {
       const days = { ...(plain(folio.days) ? folio.days : {}) };
@@ -608,19 +663,21 @@ function renderCalendar(body, node, ui) {
     });
   }
 
+  /** @param {HTMLElement} cell @param {string} date @param {CalendarDayStyle} style */
   function dayMenu(cell, date, style) {
     ui.panel(`calendar-day-${date}`, `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`, cell, (drawer) => {
       const first = menuAction(drawer, "添加记事", "plus", () => noteEditor(grid.querySelector(`[data-date="${date}"]`), { id: noteId(), date, text: "" }, true));
       colorRow(drawer, "日期颜色", style?.color, (value) => patchDay(date, (s) => { s.color = value; }));
       importanceStrip(drawer, style?.importance, (value) => patchDay(date, (s) => { s.importance = value; }));
       if (ui.pickImage) menuAction(drawer, style?.image ? "更换日期图片" : "日期图片", "image",
-        () => ui.pickImage((path) => patchDay(date, (s) => { s.image = path; })));
+        () => ui.pickImage?.((path) => patchDay(date, (s) => { s.image = path; })));
       if (style?.image) menuAction(drawer, "移除日期图片", "x", () => patchDay(date, (s) => { delete s.image; }));
       if (style && cleanDay(style)) menuAction(drawer, "清除日期样式", "eraser", () => patchDay(date, (s) => { for (const key of DAY_FIELDS) delete s[key]; }));
       return first;
     });
   }
 
+  /** @param {HTMLElement} el @param {CalendarItem} item */
   function itemMenu(el, item) {
     ui.panel(`calendar-item-${item.key}`, item.label, el, (drawer) => {
       const row = ui.el(drawer, "label", "folio-cal-field");
@@ -658,10 +715,12 @@ function renderCalendar(body, node, ui) {
   }
 }
 
+/** @param {FolioNodeData} folio */
 function notesOf(folio) {
   return Array.isArray(folio.notes) ? folio.notes : [];
 }
 
+/** @param {CalendarNote} note @param {string} field @param {string|boolean|undefined} value */
 function withField(note, field, value) {
   const next = { ...note };
   if (value) next[field] = value;
@@ -669,11 +728,12 @@ function withField(note, field, value) {
   return next;
 }
 
+/** @param {CalendarNote} note @param {boolean} done */
 function withDone(note, done) {
   return withField(note, "done", done ? true : undefined);
 }
 
-module.exports = {
+export {
   renderCalendar,
   isISO, addDays, todayISO, weekday, weekStart, monthStart, visibleDays, stepAnchor, monthLabel, weekLabel,
   readCalendar, calendarText, newCalendarFields, calendarPatch, noteId, cleanDay, IMPORTANCE,

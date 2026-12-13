@@ -107,8 +107,8 @@
   color: var(--folio-callout-ink);
 }
 /* A callout whose text is an Obsidian callout of its own keeps that look, without the bulb. */
-.folio-card-callout:has(.folio-card-markdown .callout)::before { display: none; }
-.folio-card-callout:has(.folio-card-markdown .callout) .folio-card-body { padding-left: 14px; }
+.folio-card-callout.folio-has-callout::before { display: none; }
+.folio-card-callout.folio-has-callout .folio-card-body { padding-left: 14px; }
 .folio-card[data-selected='true'] .folio-card-body[data-placeholder]:empty::before { content: attr(data-placeholder); color: var(--text-muted); }
 .folio-card[data-selected='true'] .folio-card-markdown,
 .folio-card[data-selected='true'] .folio-file-markdown { overflow: auto; }
@@ -156,7 +156,7 @@
 }
 .folio-group-label { display: block; overflow: hidden; text-overflow: ellipsis; }
 .folio-card-column .folio-group-label { padding: 0 12px; line-height: 43px; }
-.folio-card-group .folio-group-title:has(.folio-group-label:empty) { pointer-events: none; }
+.folio-card-group .folio-group-title.is-unlabelled:not(.folio-editing-host) { pointer-events: none; }
 /* The body: a band under the title as tall as its text (the board stacks the cards below it).
    Without a body the band takes no room; while edited it follows the editor's height. */
 .folio-column-description {
@@ -176,7 +176,7 @@
 /* Rendered Markdown spaces itself; the card body's pre-wrap would turn the line breaks between
    its blocks into blank lines. */
 .folio-column-description .folio-card-rendered { white-space: normal; }
-.folio-column-description:has(textarea, .folio-live-editor) {
+.folio-column-description.folio-editing-host {
   height: auto;
   min-height: 36px;
   padding-block: 7px;
@@ -188,6 +188,8 @@
   border-radius: 0 0 6px 6px;
 }
 
+/* Over the host's button background and shadow (button:not(.clickable-icon), :hover, :focus-visible). */
+.folio-card button.folio-file-open { background: none; box-shadow: none; }
 .folio-file-open {
   display: block;
   width: 100%;
@@ -198,8 +200,6 @@
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
-  background: none !important;
-  box-shadow: none !important;
   color: var(--text-accent);
   font-size: .91em;
   font-weight: 650;
@@ -226,16 +226,20 @@
   height: 100%;
   margin: 0;
   padding: 0;
-  border: 0 !important;
   border-radius: 0;
-  outline: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
-  color: inherit !important;
-  font: inherit !important;
-  line-height: inherit !important;
   user-select: text;
   touch-action: auto;
+}
+/* The field disappears into the card: over the host's field look in every state
+   (textarea:focus and input[type="text"]:focus are the strongest, 0-2-1). */
+.folio-card .folio-card-body :is(textarea, input).folio-card-editor {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
 }
 .folio-group-title .folio-card-editor { height: 1.35em; }
 .folio-card-column .folio-group-title .folio-card-editor {
@@ -255,9 +259,9 @@
   flex: none;
   height: auto;
   padding: 6px 7px;
-  border: 1px solid var(--background-modifier-border) !important;
   border-radius: 4px;
 }
+.folio-card .folio-card-body .folio-author-pane input.folio-card-editor { border: 1px solid var(--background-modifier-border); }
 .folio-author-tools,
 .folio-slash-menu {
   position: fixed;
@@ -481,15 +485,14 @@
   outline: calc(1.5px / var(--fc-zoom, 1)) solid color-mix(in srgb, var(--interactive-accent) 65%, transparent);
   outline-offset: calc(2px / var(--fc-zoom, 1));
 }
-.folio-map-topic:has(~ .folio-map-topic[data-picked='true'])[data-active='true'],
-.folio-map-topic[data-picked='true'] ~ .folio-map-topic[data-active='true'] {
+[data-picking='true'] > .folio-map-topic[data-active='true'] {
   outline: calc(1.5px / var(--fc-zoom, 1)) solid var(--interactive-accent);
   outline-offset: calc(2px / var(--fc-zoom, 1));
 }
 .folio-map-topic:focus-visible { outline: calc(1px / var(--fc-zoom, 1)) solid var(--interactive-accent); outline-offset: 0; }
 .folio-map-topic.is-reparent-target { outline: calc(2px / var(--fc-zoom, 1)) dashed var(--interactive-accent); }
 .folio-map-topic-text { box-sizing: border-box; width: 100%; max-height: 100%; overflow: hidden; overflow-wrap: anywhere; }
-.folio-map-topic-text:has(.folio-card-editor) { height: 100%; }
+.folio-map-topic-text.folio-editing-host { height: 100%; }
 .folio-map-toggle {
   --fc-fold-scale: calc(1 / max(var(--fc-zoom, 1), .48));
   position: absolute;
@@ -1303,7 +1306,7 @@
 .folio-media-desc > :first-child, .folio-media-desc .markdown-rendered > :first-child { margin-top: 0; }
 .folio-media-desc > :last-child, .folio-media-desc .markdown-rendered > :last-child { margin-bottom: 0; }
 /* While the caption is written it opens up into a plain field the width of the card. */
-.folio-media-desc:has(.folio-card-editor, .cm-editor) {
+.folio-media-desc.folio-editing-host {
   align-self: stretch;
   border-radius: 10px;
   padding: 6px 10px;
@@ -1357,8 +1360,7 @@
 .folio-info {
   display: grid;
   grid-template-columns: auto 1fr;
-  column-gap: 16px;
-  row-gap: 6px;
+  gap: 6px 16px;
   min-width: 240px;
   font-size: var(--font-ui-small, 13px);
 }
@@ -1429,7 +1431,7 @@
 }
 
 /* 放大查看: a small round magnifier on the picture's bottom-right corner, shown on hover. */
-.folio-card-body:has(> .folio-media-zoom) { position: relative; }
+.folio-card-body.has-media-zoom { position: relative; }
 .folio-card button.folio-media-zoom {
   position: absolute;
   z-index: 3;
@@ -1496,11 +1498,17 @@
 
 /* Only marked recipes own their surface. All older palette selectors above
    still apply to unmarked files, including their dark-theme mixes. */
+.folio-card[data-recipe] {
+  --folio-card-fill: var(--folio-day-fill);
+  --folio-card-accent: var(--folio-day-accent);
+  --folio-card-ink: var(--folio-day-ink);
+  --folio-card-body: var(--folio-day-body);
+}
 .theme-dark .folio-card[data-recipe] {
-  --folio-card-fill: var(--folio-night-fill) !important;
-  --folio-card-accent: var(--folio-night-accent) !important;
-  --folio-card-ink: var(--folio-night-ink) !important;
-  --folio-card-body: var(--folio-night-body) !important;
+  --folio-card-fill: var(--folio-night-fill);
+  --folio-card-accent: var(--folio-night-accent);
+  --folio-card-ink: var(--folio-night-ink);
+  --folio-card-body: var(--folio-night-body);
 }
 .folio-card.folio-card-callout.folio-card-callout[data-recipe],
 .folio-card[data-recipe] { background-color: var(--folio-card-fill); }
@@ -1570,15 +1578,18 @@
 .folio-ribbon-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folio-author-tools .folio-ink-command { --fc-tool-paint: currentColor; }
 .folio-author-tools .folio-ink-command[aria-expanded="true"] { background: var(--background-modifier-hover); }
-[data-preview-ink] ::selection, [data-preview-ink]::selection {
-  color: var(--folio-selection-color) !important;
-  background-color: var(--folio-selection-bg) !important;
+/* Over the host's selection colours: ::selection in the editor (0-2-1) and CodeMirror's layer (0-6-0). */
+.fc-stage .folio-card [data-preview-ink] ::selection, .fc-stage .folio-card [data-preview-ink]::selection {
+  color: var(--folio-selection-color);
+  background-color: var(--folio-selection-bg);
 }
-[data-preview-ink] .cm-selectionBackground { background-color: var(--folio-selection-bg) !important; }
+.fc-stage .folio-card [data-preview-ink] .cm-editor .cm-scroller .cm-selectionLayer .cm-selectionBackground {
+  background-color: var(--folio-selection-bg);
+}
 
 /* Group and container background images are centred. */
 .folio-card-group, .folio-card-column { background-position: center; }
 /* Topic states from the map theme and the topic's own style; the topic's inline colours still win. */
 .folio-map-topic.folio-topic-on-fill { color: #ffffff; }
-.folio-map-topic.folio-topic-borderless { border-color: transparent !important; }
+.folio-map-topic.folio-topic-borderless { border-color: transparent; }
 .folio-map-topic.folio-topic-italic { font-style: italic; }

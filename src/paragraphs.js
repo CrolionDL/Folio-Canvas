@@ -1,5 +1,3 @@
-"use strict";
-
 /*
  * Top-level Markdown blocks of a card's text, for moving paragraphs within a card or out of it.
  * Blocks are line ranges of the source. Moving a block keeps every line byte for byte; two blocks
@@ -18,11 +16,22 @@ const BULLET = /^ {0,3}[-*+]\s/;
 const SETEXT = /^ {0,3}(?:=+|-+)[ \t]*$/;
 const MATH = /^\s*\$\$/;
 
-/** The blocks of `text` as `{ start, end }` line ranges (end exclusive), blank lines left out. */
+/**
+ * @typedef {object} ParagraphBlock
+ * @property {number} start First line of the block (inclusive).
+ * @property {number} end Line after the block (exclusive).
+ */
+
+/** The blocks of `text` as `{ start, end }` line ranges (end exclusive), blank lines left out.
+ * @param {string | null | undefined} text
+ * @returns {ParagraphBlock[]}
+ */
 function markdownBlocks(text) {
   const lines = String(text ?? "").split("\n");
+  /** @type {ParagraphBlock[]} */
   const blocks = [];
   let i = 0;
+  /** @param {string} line */
   const startsBlock = (line) => FENCE.test(line) || HEADING.test(line) || QUOTE.test(line) ||
     BULLET.test(line) || RULE.test(line) || MATH.test(line);
   while (i < lines.length) {
@@ -82,7 +91,10 @@ function markdownBlocks(text) {
   return blocks;
 }
 
-/** Splits text into the lines before, of and between its blocks. */
+/** Splits text into the lines before, of and between its blocks.
+ * @param {string | null | undefined} text
+ * @returns {{ head: string[], tail: string[], parts: string[][], gaps: string[][] } | null}
+ */
 function segments(text) {
   const lines = String(text ?? "").split("\n");
   const blocks = markdownBlocks(text);
@@ -91,12 +103,13 @@ function segments(text) {
   const gaps = blocks.slice(1).map((b, i) => lines.slice(blocks[i].end, b.start));
   return {
     head: lines.slice(0, blocks[0].start),
-    tail: lines.slice(blocks.at(-1).end),
+    tail: lines.slice(/** @type {typeof blocks[number]} */ (blocks.at(-1)).end),
     parts,
     gaps,
   };
 }
 
+/** @param {{ head: string[], tail: string[], parts: string[][], gaps: string[][] }} blocks */
 function join({ head, tail, parts, gaps }) {
   const lines = [...head];
   parts.forEach((part, i) => {
@@ -110,6 +123,10 @@ function join({ head, tail, parts, gaps }) {
 /**
  * Moves block `from` so it lands before the block now at `to` (0 … count; count is the end).
  * Returns the text unchanged when the block would stay where it is.
+ * @param {string | null | undefined} text
+ * @param {number} from
+ * @param {number} to
+ * @returns {string}
  */
 function moveBlock(text, from, to) {
   const s = segments(text);
@@ -124,7 +141,11 @@ function moveBlock(text, from, to) {
   return join({ head: s.head, tail: s.tail, parts: order.map((i) => s.parts[i]), gaps });
 }
 
-/** Block `index` as text, and the source without it (with one of its blank-line gaps). */
+/** Block `index` as text, and the source without it (with one of its blank-line gaps).
+ * @param {string | null | undefined} text
+ * @param {number} index
+ * @returns {{ block: string, rest: string } | null}
+ */
 function takeBlock(text, index) {
   const s = segments(text);
   if (!s || index < 0 || index >= s.parts.length) return null;
@@ -137,4 +158,4 @@ function takeBlock(text, index) {
   return { block: part.join("\n"), rest: s.parts.length ? join(s) : "" };
 }
 
-module.exports = { markdownBlocks, moveBlock, takeBlock };
+export { markdownBlocks, moveBlock, takeBlock };

@@ -1,14 +1,28 @@
-"use strict";
+/** @typedef {CanvasNode & {folio: {strokes: DrawingStroke[]}}} StoredDrawing */
+/** @typedef {import("./types").PenStroke} PenStroke */
+/** @typedef {import("./types").Point} Point */
+/** @typedef {import("./types").CanvasNode} CanvasNode */
+/** @typedef {import("./types").DrawingStroke} DrawingStroke */
+/** @typedef {import("./types").DrawingPoint} DrawingPoint */
+/** @typedef {import("./types").RenderedStroke} RenderedStroke */
 
 const NS = "http://www.w3.org/2000/svg";
+/** @param {number} value */
 const rounded = value => Math.round(value * 100) / 100;
-const ink = color => /^(?:#[0-9a-f]{3,8}|[a-z]{3,24})$/i.test(color) ? color : "currentColor";
+/** @param {string | undefined} color */
+const ink = color => typeof color === "string" && /^(?:#[0-9a-f]{3,8}|[a-z]{3,24})$/i.test(color) ? color : "currentColor";
 
-/** A stroke as Folio stores it: `p` is x, y, pressure triples and `s` the pen width. */
+/** A stroke as Folio stores it: `p` is x, y, pressure triples and `s` the pen width.
+ * @param {DrawingStroke} stroke
+ * @returns {stroke is DrawingStroke}
+ */
 function isStroke(stroke) {
   return Array.isArray(stroke?.p) && Number.isFinite(stroke.s);
 }
 
+/** @param {Pick<CanvasNode, "folio">} node
+ * @returns {RenderedStroke[]}
+ */
 function drawingStrokes(node) {
   if (!Array.isArray(node.folio?.strokes)) return [];
   return node.folio.strokes.flatMap((stroke, index) => {
@@ -24,7 +38,11 @@ function drawingStrokes(node) {
   });
 }
 
+/** @param {DrawingPoint[]} points
+ * @returns {string}
+ */
 function strokePath(points) {
+  /** @param {Point} p */
   const at = (p) => `${rounded(p.x)} ${rounded(p.y)}`;
   const first = points[0];
   if (!first) return "";
@@ -35,7 +53,7 @@ function strokePath(points) {
     const next = points[i + 1];
     path += ` Q ${at(p)} ${at({ x: (p.x + next.x) / 2, y: (p.y + next.y) / 2 })}`;
   }
-  return path + ` L ${at(points.at(-1))}`;
+  return path + ` L ${at(/** @type {DrawingPoint} */ (points.at(-1)))}`;
 }
 
 /*
@@ -45,6 +63,9 @@ function strokePath(points) {
  */
 const STREAMLINE = 0.42;
 
+/** @param {DrawingPoint[]} points
+ * @returns {DrawingPoint[]}
+ */
 function smoothed(points) {
   if (points.length < 3) return points.map((p) => ({ ...p }));
   const out = [{ ...points[0] }];
@@ -56,13 +77,18 @@ function smoothed(points) {
       pressure: p.pressure,
     });
   }
-  out.push({ ...points.at(-1) });
+  out.push({ .../** @type {DrawingPoint} */ (points.at(-1)) });
   return out;
 }
 
-/** The radius at each point (board units). */
+/** The radius at each point (board units).
+ * @param {DrawingPoint[]} points
+ * @param {number} width
+ * @returns {number[]}
+ */
 function radii(points, width) {
   const real = points.some((p) => p.pressure > 0);
+  /** @type {number[]} */
   const out = [];
   let pressure = 0.5;
   let walked = 0;
@@ -88,8 +114,13 @@ function radii(points, width) {
   return out;
 }
 
-/** The outline of a pen stroke as an SVG path to fill. */
+/** The outline of a pen stroke as an SVG path to fill.
+ * @param {DrawingPoint[]} points
+ * @param {number} width
+ * @returns {string}
+ */
 function penOutline(points, width) {
+  /** @param {number} x @param {number} y */
   const at = (x, y) => `${rounded(x)} ${rounded(y)}`;
   const clean = points.filter((p, i) => !i || Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) > 0.05);
   if (!clean.length) return "";
@@ -99,6 +130,7 @@ function penOutline(points, width) {
     const [p] = line, d = Math.max(r[0], width / 2);
     return `M ${at(p.x - d, p.y)} a ${rounded(d)} ${rounded(d)} 0 1 0 ${rounded(d * 2)} 0 a ${rounded(d)} ${rounded(d)} 0 1 0 ${rounded(-d * 2)} 0 Z`;
   }
+  /** @type {Point[]} */
   const left = [], right = [];
   for (let i = 0; i < line.length; i++) {
     const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
@@ -109,30 +141,36 @@ function penOutline(points, width) {
     left.push({ x: line[i].x - dy * r[i], y: line[i].y + dx * r[i] });
     right.push({ x: line[i].x + dy * r[i], y: line[i].y - dx * r[i] });
   }
+  /** @param {Point[]} list */
   const curve = (list) => {
     let d = "";
     for (let i = 1; i < list.length - 1; i++) {
       const p = list[i], q = list[i + 1];
       d += ` Q ${at(p.x, p.y)} ${at((p.x + q.x) / 2, (p.y + q.y) / 2)}`;
     }
-    return d + ` L ${at(list.at(-1).x, list.at(-1).y)}`;
+    return d + ` L ${at(/** @type {Point} */ (list.at(-1)).x, /** @type {Point} */ (list.at(-1)).y)}`;
   };
   // Round caps: a half circle (two quarter curves) out past each end.
+  /** @param {Point} from @param {Point} to @param {Point} center @param {number} radius @param {number} ux @param {number} uy */
   const cap = (from, to, center, radius, ux, uy) => {
     const tip = { x: center.x + ux * radius, y: center.y + uy * radius };
     return ` Q ${at(from.x + ux * radius, from.y + uy * radius)} ${at(tip.x, tip.y)} Q ${at(to.x + ux * radius, to.y + uy * radius)} ${at(to.x, to.y)}`;
   };
+  /** @param {Point} a @param {Point} b */
   const direction = (a, b) => {
     const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     return [(b.x - a.x) / length, (b.y - a.y) / length];
   };
-  const [ex, ey] = direction(line.at(-2), line.at(-1));
+  const [ex, ey] = direction(/** @type {DrawingPoint} */ (line.at(-2)), /** @type {DrawingPoint} */ (line.at(-1)));
   const [sx, sy] = direction(line[1], line[0]);
   const back = [...right].reverse();
-  return `M ${at(left[0].x, left[0].y)}${curve(left)}${cap(left.at(-1), right.at(-1), line.at(-1), r.at(-1), ex, ey)}`
+  return `M ${at(left[0].x, left[0].y)}${curve(left)}${cap(/** @type {Point} */ (left.at(-1)), /** @type {Point} */ (right.at(-1)), /** @type {DrawingPoint} */ (line.at(-1)), /** @type {number} */ (r.at(-1)), ex, ey)}`
     + `${curve(back)}${cap(right[0], left[0], line[0], r[0], sx, sy)} Z`;
 }
 
+/** @param {PenStroke} stroke
+ * @returns {Record<string, string | number>}
+ */
 function strokeAttrs(stroke) {
   if (!stroke.highlight) {
     return {
@@ -147,10 +185,18 @@ function strokeAttrs(stroke) {
   };
 }
 
+/** @param {SVGElement} path
+ * @param {PenStroke} stroke
+ */
 function setStroke(path, stroke) {
-  for (const [name, value] of Object.entries(strokeAttrs(stroke))) path.setAttribute(name, value);
+  for (const [name, value] of Object.entries(strokeAttrs(stroke))) path.setAttribute(name, String(value));
 }
 
+/** @param {DrawingStroke[]} strokes
+ * @param {number} width
+ * @param {number} height
+ * @returns {string}
+ */
 function drawingText(strokes, width, height) {
   const paths = drawingStrokes({ folio: { strokes } }).map(stroke => {
     const attrs = Object.entries(strokeAttrs(stroke)).map(([name, value]) => `${name}="${value}"`).join(" ");
@@ -159,6 +205,9 @@ function drawingText(strokes, width, height) {
   return `<svg xmlns="${NS}" viewBox="0 0 ${width} ${height}" width="100%">${paths.join("")}</svg>`;
 }
 
+/** @param {PenStroke} stroke
+ * @returns {import("./types").DrawingCard}
+ */
 function newDrawing(stroke) {
   const pad = stroke.width / 2 + 2;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -181,12 +230,22 @@ function newDrawing(stroke) {
   };
 }
 
-/** Whether a board point is within `distance` of a drawing card's box. */
+/** Whether a board point is within `distance` of a drawing card's box.
+ * @param {CanvasNode} node
+ * @param {Point} point
+ * @param {number} distance
+ * @returns {boolean}
+ */
 function nearDrawing(node, point, distance) {
   return point.x >= node.x - distance && point.x <= node.x + node.width + distance &&
     point.y >= node.y - distance && point.y <= node.y + node.height + distance;
 }
 
+/** @param {DrawingStroke} stroke
+ * @param {number} dx
+ * @param {number} dy
+ * @returns {DrawingStroke}
+ */
 function shiftStroke(stroke, dx, dy) {
   if (!dx && !dy) return stroke;
   return { ...stroke, p: stroke.p.map((value, i) => i % 3 === 0 ? rounded(value + dx) : i % 3 === 1 ? rounded(value + dy) : value) };
@@ -196,13 +255,16 @@ function shiftStroke(stroke, dx, dy) {
  * The fields of a drawing card after one more stroke (board coordinates). The card grows to
  * hold it and earlier strokes keep their place on the board. A card that was resized (its
  * drawing scaled) does not take more strokes: returns null.
+ * @param {CanvasNode} node
+ * @param {PenStroke} stroke
+ * @param {{ scaled?: boolean }} [options]
  */
 function appendStroke(node, stroke, { scaled = false } = {}) {
   const vw = Number(node.folio?.vw) || node.width;
   const vh = Number(node.folio?.vh) || node.height;
   if (!Array.isArray(node.folio?.strokes)) return null;
   if (Math.abs(node.width - vw) > 0.5 || Math.abs(node.height - vh) > 0.5) {
-    return scaled ? appendScaled(node, stroke, vw, vh) : null;
+    return scaled ? appendScaled(/** @type {StoredDrawing} */ (node), stroke, vw, vh) : null;
   }
   const fresh = newDrawing(stroke);
   const x = Math.min(node.x, fresh.x), y = Math.min(node.y, fresh.y);
@@ -222,6 +284,10 @@ function appendStroke(node, stroke, { scaled = false } = {}) {
 /**
  * One more stroke on a drawing that was resized ("继续画" on a scaled sketch): the stroke goes into
  * the drawing's own units, so the earlier ink keeps its scale and place.
+ * @param {StoredDrawing} node
+ * @param {PenStroke} stroke
+ * @param {number} vw
+ * @param {number} vh
  */
 function appendScaled(node, stroke, vw, vh) {
   const sx = node.width / vw, sy = node.height / vh;
@@ -246,6 +312,9 @@ function appendScaled(node, stroke, vw, vh) {
   };
 }
 
+/** @param {HTMLElement} body
+ * @param {CanvasNode} node
+ */
 function renderDrawing(body, node) {
   const doc = body.ownerDocument;
   const drawing = doc.createElementNS(NS, "svg");
@@ -262,6 +331,11 @@ function renderDrawing(body, node) {
   body.append(drawing);
 }
 
+/** @param {CanvasNode} node
+ * @param {Point} point
+ * @param {number} tolerance
+ * @returns {number[]}
+ */
 function strokesAt(node, point, tolerance) {
   if (!(node.width > 0 && node.height > 0) ||
       point.x < node.x - tolerance || point.x > node.x + node.width + tolerance ||
@@ -280,4 +354,4 @@ function strokesAt(node, point, tolerance) {
   }).map(stroke => stroke.index);
 }
 
-module.exports = { penOutline, appendStroke, drawingStrokes, drawingText, nearDrawing, newDrawing, renderDrawing, setStroke, strokesAt };
+export { penOutline, appendStroke, drawingStrokes, drawingText, nearDrawing, newDrawing, renderDrawing, setStroke, strokesAt };

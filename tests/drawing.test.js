@@ -73,3 +73,12 @@ test("keep drawing adds to a resized drawing at its own scale", () => {
   const end = { x: big.x + big.width + 30, y: big.y + 30 };
   assert.deepEqual(strokesAt(card, end, 3), [1]);
 });
+
+test("missing or invalid stroke colours fall back at render time without changing stored strokes", () => {
+  const strokes = [{ p: [2, 3, 0], s: 2, future: true }, { p: [1, 2, 0], s: 1, c: null, h: true },
+    { p: [0, 1, 0], s: 3, c: "#123456" }];
+  const before = structuredClone(strokes);
+  const rendered = drawingStrokes({ folio: { strokes } });
+  assert.deepEqual(rendered.map(item => item.color), ["currentColor", "currentColor", "#123456"]);
+  assert.deepEqual(strokes, before);
+});

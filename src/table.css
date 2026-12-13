@@ -79,7 +79,7 @@
   box-shadow: inset 0 0 0 1.5px var(--interactive-accent, #6c5bcd);
 }
 
-.fc-table .fc-table-cell:has(.fc-table-editor)::after {
+.fc-table .fc-table-cell.has-editor::after {
   background: transparent;
 }
 
@@ -103,7 +103,6 @@
   resize: none;
   text-align: inherit;
   white-space: pre-wrap;
-  width: 100%;
   user-select: text;
   -webkit-user-select: text;
   /* Obsidian rounds every textarea's corners and the editor clips its overflow, so in an empty
@@ -308,7 +307,7 @@
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 14%);
 }
 .fc-cellbar-chip.is-empty {
-  background: linear-gradient(135deg, transparent 45%, #e5484d 45%, #e5484d 55%, transparent 55%) !important;
+  background: linear-gradient(135deg, transparent 45%, #e5484d 45%, #e5484d 55%, transparent 55%);
 }
 .fc-cellbar .fc-cellbar-size .fc-cellbar-button { min-width: 22px; padding: 0 3px; }
 .fc-cellbar-value {

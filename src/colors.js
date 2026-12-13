@@ -1,5 +1,3 @@
-"use strict";
-
 /**
  * Named colours for swatch cards. A card stores only its hex value; when it has no name of its
  * own, it shows the nearest traditional Chinese colour name from this list.
@@ -42,8 +40,9 @@ const PICKS = [
   ["花青", "靛青", "群青", "石青", "天青", "月白"],
   ["紫棠", "青莲", "酱紫", "藕紫", "丁香", "雪青"],
   ["漆黑", "鸦青", "墨色", "苍色", "银灰", "缟色"],
-].map(row => row.map(name => TRADITIONAL.find(color => color.name === name)));
+].map(row => row.map(name => /** @type {typeof TRADITIONAL[number]} */ (TRADITIONAL.find(color => color.name === name))));
 
+/** @param {string} hex */
 function rgb(hex) {
   let value = String(hex).replace("#", "");
   if (value.length === 3) value = [...value].map(part => part + part).join("");
@@ -55,6 +54,7 @@ function rgb(hex) {
  * The "redmean" approximation of perceived colour difference (weights shift with how red the pair
  * is): cheap, and close enough to human judgement to pick a name.
  */
+/** @param {string} a @param {string} b */
 function colorDistance(a, b) {
   const first = rgb(a);
   const second = rgb(b);
@@ -68,6 +68,7 @@ function colorDistance(a, b) {
   return Math.sqrt(sum);
 }
 
+/** @param {string} hex */
 function nearestColorName(hex) {
   let best = "";
   let distance = Infinity;
@@ -88,19 +89,22 @@ function randomNamedColor(except = "", random = Math.random) {
 }
 
 /** Perceived brightness, 0–255, from the ITU-R BT.601 luma weights. */
+/** @param {string} hex */
 function brightness(hex) {
   const [red, green, blue] = rgb(hex);
   return 0.299 * red + 0.587 * green + 0.114 * blue;
 }
 
 /** Readable ink over a colour: dark on light fills, light on dark ones. */
+/** @param {string} hex */
 function inkOn(hex) {
   return brightness(hex) > 150 ? "rgba(0, 0, 0, .78)" : "rgba(255, 255, 255, .94)";
 }
 
+/** @param {string} hex */
 function fullHex(hex) {
   const [r, g, b] = rgb(hex);
   return "#" + [r, g, b].map(part => part.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 
-module.exports = { TRADITIONAL, PICKS, colorDistance, fullHex, inkOn, nearestColorName, randomNamedColor };
+export { TRADITIONAL, PICKS, colorDistance, fullHex, inkOn, nearestColorName, randomNamedColor };

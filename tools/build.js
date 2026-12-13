@@ -1,39 +1,14 @@
+// Builds dist/ from src/: esbuild bundles the modules from src/plugin.js into main.js (Obsidian and its
+// editor packages stay external, the host provides them), the stylesheets are joined into styles.css and
+// manifest.json is copied. esbuild is pinned to an exact version so a release rebuilds byte for byte.
 const fs = require("node:fs");
 const path = require("node:path");
+const { builtinModules } = require("node:module");
+const esbuild = require("esbuild");
+
 const root = path.resolve(__dirname, "..");
-const modules = [
-  "plugin",
-  "board",
-  "document",
-  "geometry",
-  "arrange",
-  "shortcuts",
-  "references",
-  "minimap",
-  "popup",
-  "drawing",
-  "options",
-  "attachments",
-  "crop",
-  "gif",
-  "colors",
-  "palette",
-  "liveeditor",
-  "paragraphs",
-  "kanban",
-  "calendar",
-  "cards",
-  "table",
-];
-const factories = modules
-  .map(
-    (name) =>
-      JSON.stringify("./" + name) +
-      ":function(module,exports,require){\n" +
-      fs.readFileSync(path.join(root, "src", name + ".js"), "utf8") +
-      "\n}",
-  )
-  .join(",\n");
+const out = path.join(root, "dist");
+
 // The licence travels with main.js, which is all a user installs.
 const ownLicense = fs.readFileSync(path.join(root, "LICENSE"), "utf8").trim();
 if (ownLicense.includes("*/")) throw Error("LICENSE cannot go in a comment.");
@@ -43,24 +18,27 @@ const banner =
     .split("\n")
     .map((line) => (line ? " * " + line : " *"))
     .join("\n") +
-  "\n */\n";
-const bundle =
-  banner +
-  "const factories={" +
-  factories +
-  "};\nconst cache=new Map();\n" +
-  "function load(id){if(!Object.hasOwn(factories,id))return require(id);if(cache.has(id))return cache.get(id).exports;" +
-  'const m={exports:{}};cache.set(id,m);factories[id](m,m.exports,load);return m.exports;}\nmodule.exports=load("./plugin");\n';
-const out = path.join(root, "dist");
+  "\n */";
+
 fs.mkdirSync(out, { recursive: true });
-fs.writeFileSync(path.join(out, "main.js"), bundle);
+esbuild.buildSync({
+  absWorkingDir: root,
+  entryPoints: ["src/plugin.js"],
+  outfile: "dist/main.js",
+  bundle: true,
+  format: "cjs",
+  platform: "browser",
+  target: "es2022",
+  external: ["obsidian", "electron", "@codemirror/*", "@lezer/*", ...builtinModules],
+  banner: { js: banner },
+  legalComments: "none",
+  charset: "utf8",
+  logLevel: "warning",
+});
 fs.writeFileSync(
   path.join(out, "styles.css"),
   ["board", "cards", "table"]
     .map((n) => fs.readFileSync(path.join(root, "src", n + ".css"), "utf8"))
     .join("\n"),
 );
-fs.copyFileSync(
-  path.join(root, "manifest.json"),
-  path.join(out, "manifest.json"),
-);
+fs.copyFileSync(path.join(root, "manifest.json"), path.join(out, "manifest.json"));

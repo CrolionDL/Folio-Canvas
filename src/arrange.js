@@ -2,28 +2,41 @@
 // pushing cards together towards one side. Pure functions over boxes { id, x, y, w, h }; the
 // board turns the result into one undoable change.
 
+/**
+ * @typedef {import("./types").Point} Point
+ * @typedef {{ id: string, x: number, y: number, w: number, h: number }} ArrangeBox
+ * @typedef {{ file?: string, text?: string, label?: string, url?: string }} ArrangeCard
+ */
+
 const collator = new Intl.Collator("zh", { numeric: true, sensitivity: "base" });
 
 /** The name a card sorts by: a file's name, else the first line of its text, label or link. */
+/** @param {ArrangeCard} node */
 function nameOf(node) {
-  if (typeof node.file === "string" && node.file) return node.file.split("/").pop().toLowerCase();
+  if (typeof node.file === "string" && node.file) return /** @type {string} */ (node.file.split("/").pop()).toLowerCase();
   const raw = String(node.text ?? node.label ?? node.url ?? "");
   const line = raw.split("\n").map(s => s.trim()).find(Boolean) || "";
   return line.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, "").toLowerCase();
 }
 
 /** The folder of a file card; cards without a file sort after every folder. */
+/** @param {ArrangeCard} node */
 function folderOf(node) {
   if (typeof node.file !== "string" || !node.file) return "￿";
   const cut = node.file.lastIndexOf("/");
   return cut < 0 ? "" : node.file.slice(0, cut);
 }
 
+/** @param {ArrangeCard} a @param {ArrangeCard} b */
 const compareNames = (a, b) => collator.compare(nameOf(a), nameOf(b));
+/** @param {ArrangeCard} a @param {ArrangeCard} b */
 const comparePaths = (a, b) => collator.compare(folderOf(a), folderOf(b)) || compareNames(a, b);
 
 /** Rows left to right, wrapping past `limit`; boxes keep their order. Rows are top-aligned. */
+/** @param {ArrangeBox[]} boxes @param {number} limit @param {number} gap @param {Point} origin
+ * @returns {{ placement: Map<string, Point>, width: number, height: number }} */
 function shelf(boxes, limit, gap, origin) {
+  /** @type {Map<string, Point>} */
   const placement = new Map();
   let x = 0, y = 0, rowHeight = 0, width = 0;
   for (const box of boxes) {
@@ -44,6 +57,8 @@ function shelf(boxes, limit, gap, origin) {
  * Packs the boxes in order into rows whose overall shape comes closest to `aspect`
  * (width / height), such as the shape of the view.
  */
+/** @param {ArrangeBox[]} boxes @param {number} aspect @param {number} gap @param {Point} origin
+ * @returns {Map<string, Point>} */
 function packToAspect(boxes, aspect, gap, origin) {
   if (!boxes.length) return new Map();
   const target = Math.log(Math.max(0.05, aspect));
@@ -61,10 +76,11 @@ function packToAspect(boxes, aspect, gap, origin) {
     const score = Math.abs(Math.log(Math.max(1, packed.width) / Math.max(1, packed.height)) - target);
     if (!best || score < best.score - 1e-9) best = { score, placement: packed.placement };
   }
-  return best.placement;
+  return /** @type {{ score:number, placement:Map<string, Point> }} */ (best).placement;
 }
 
 /** A seeded shuffle (mulberry32), so a test can repeat it. */
+/** @template T @param {T[]} items @param {number} [seed] @returns {T[]} */
 function shuffle(items, seed = Date.now()) {
   let state = seed >>> 0;
   const random = () => {
@@ -86,6 +102,7 @@ function shuffle(items, seed = Date.now()) {
  * A pile like a fanned hand of cards: the first box stays at the top left of the selection and
  * each next one sits a step further right and down, so every card keeps an edge in view.
  */
+/** @param {ArrangeBox[]} boxes @param {number} [step] @returns {Map<string, Point>} */
 function stack(boxes, step = 24) {
   let left = Infinity;
   let top = Infinity;
@@ -93,6 +110,7 @@ function stack(boxes, step = 24) {
     left = Math.min(left, box.x);
     top = Math.min(top, box.y);
   }
+  /** @type {Map<string, Point>} */
   const placement = new Map();
   boxes.forEach((box, index) => placement.set(box.id, { x: left + index * step, y: top + index * step }));
   return placement;
@@ -102,6 +120,8 @@ function stack(boxes, step = 24) {
  * Moves every box towards `direction` (left, right, up, down) until it meets a box already moved
  * that overlaps it across the push, or the selection's own edge, leaving `gap` between them.
  */
+/** @param {ArrangeBox[]} boxes @param {string} direction @param {number} gap
+ * @returns {Map<string, Point>} */
 function pushTogether(boxes, direction, gap) {
   const horizontal = direction === "left" || direction === "right";
   const forward = direction === "right" || direction === "down";
@@ -111,6 +131,7 @@ function pushTogether(boxes, direction, gap) {
   // Nearest to the edge first, so each box lands against the ones already settled.
   const order = [...boxes].sort((a, b) => forward ? (b[at] + b[size]) - (a[at] + a[size]) : a[at] - b[at]);
   const settled = [];
+  /** @type {Map<string, Point>} */
   const placement = new Map();
   for (const box of order) {
     const blockers = settled.filter(o => o[across] < box[across] + box[span] && box[across] < o[across] + o[span]);
@@ -128,4 +149,4 @@ function pushTogether(boxes, direction, gap) {
   return placement;
 }
 
-module.exports = { comparePaths, compareNames, folderOf, nameOf, packToAspect, pushTogether, shuffle, stack };
+export { comparePaths, compareNames, folderOf, nameOf, packToAspect, pushTogether, shuffle, stack };

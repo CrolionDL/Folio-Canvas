@@ -1,4 +1,40 @@
-const {
+/** @typedef {import("./types").ViewWindow} ViewWindow */
+/** @typedef {import("./types").ViewDocument} ViewDocument */
+/** @typedef {CanvasEdge & {folio: import("./types").FolioEdgeData}} EditableEdge */
+/** @typedef {{el:HTMLElement,anchor:HTMLElement|null,x?:number,y?:number,restore?:()=>void}} Popover */
+/** @typedef {{toolKeyButtons?:Map<string,{button:HTMLButtonElement,label:string}>,localPrefs?:Preferences,edgeDom?:Map<string,{look:string,g:SVGGElement}>,arrangeSeed?:number}} BoardCaches */
+/** @typedef {{grid?:BuildMenu,label?:string,run?:()=>void|Promise<void>,icon?:string,key?:string,danger?:boolean,checked?:boolean,disabled?:boolean,more?:boolean}} MenuItem */
+/** @typedef {import("obsidian").App & {dragManager?:{draggable?:{type:string,files?:import("obsidian").TFile[],file?:import("obsidian").TFile}}}} DragApp */
+/** @typedef {import("obsidian").App & {internalPlugins?:{getEnabledPluginById?:(name:string)=>{revealInFolder?:(file:import("obsidian").TFile)=>void}}}} ExplorerApp */
+/** @typedef {Window & {require?:(name:"electron")=>{webUtils?:{getPathForFile?:(file:File)=>string}}}} ElectronWindow */
+/** @typedef {(text:string,revive:(key:string,value:import("./types").JsonValue,context?:{source?:string})=>import("./types").JsonValue|{rawJSON:string})=>CanvasData} FragmentParser */
+/** @typedef {import("./types").CanvasNode} CanvasNode */
+/** @typedef {Partial<CanvasNode> & Pick<CanvasNode,"type">} CardSeed */
+/** @typedef {CardSeed & Pick<Rect,"width"|"height">} CardFields */
+/** @typedef {import("./types").EdgeRoute} EdgeRoute */
+/** @typedef {import("./types").CanvasEdge} CanvasEdge */
+/** @typedef {import("./types").CanvasData} CanvasData */
+/** @typedef {CanvasData & {nodes: CanvasNode[]}} CanvasWithNodes */
+/** @typedef {import("./types").FolioNodeData} FolioNodeData */
+/** @typedef {import("./types").Point} Point */
+/** @typedef {import("./types").Rect} Rect */
+/** @typedef {import("./types").BoardItem} BoardItem */
+/** @typedef {import("./types").Preferences} Preferences */
+/** @typedef {import("./types").ToolCommand} ToolCommand */
+/** @typedef {import("./types").PointerLike} PointerLike */
+/** @typedef {import("./types").PatchOptions} PatchOptions */
+/** @typedef {import("./types").MindmapData} MindmapData */
+/** @typedef {import("./types").MindmapTopic} MindmapTopic */
+/** @typedef {import("./geometry").ShapeGeometry} Route */
+/** @typedef {{centerX:number, centerY:number, zoom:number}} Viewport */
+/** @typedef {(event:PointerEvent)=>void} TrackPointer */
+/** @typedef {(el:HTMLElement)=>void} BuildMenu */
+/** @typedef {HTMLElement | (PointerLike & {getBoundingClientRect?: never})} Origin */
+/** @typedef {{id:string, topic?:string, free?:false, point?:never, anchor?:Point, side?:import("./types").Side, t?:number, distance?:number}} CardConnection */
+/** @typedef {CardConnection & {anchor:Point,side:import("./types").Side,t:number}} PinnedConnection */
+/** @typedef {CardConnection | {free:true, point:Point, id?:never, topic?:never, side?:never, anchor?:never}} Connection */
+
+import {
   groupMembers,
   fitGroups,
   remapGroupExclusions,
@@ -9,21 +45,21 @@ const {
   columnHeader,
   columnSlotAt,
   nearestPort,
-} = require("./geometry");
-const { positionPopup } = require("./popup");
-const { appendStroke, drawingText, nearDrawing, newDrawing, setStroke, strokesAt } = require("./drawing");
-const { mountMinimap } = require("./minimap");
-const { optionStrip, art, drawIcon, cardIcons } = require("./options");
-const { cardFor, cropFromFrame, cropOf, dragFrame, flipOf, flipTransform, isCropped, ratioFrame, viewBox, visiblePart, wholeRect } = require("./crop");
-const { attachmentName, fitSize, layoutRow, locksRatio, measureMedia, mediaKind } = require("./attachments");
-const { newKanbanText } = require("./kanban");
-const { newCalendarFields } = require("./calendar");
-const { comparePaths, compareNames, packToAspect, pushTogether, shuffle, stack } = require("./arrange");
-const { comboOf, commandFor, formatCombo, resolveShortcuts, scopeBindings } = require("./shortcuts");
-const { renderCard, newMindmapFields, mindmapFromOutline, newSwatchFields, surfaceColors, readMindmap, cardColors, cardColorPatch,
-  extractTopic, graftTopic, mindmapFromTopic, mindmapPatch, isBlankText } = require("./cards");
-const { renderTable, gridFromClipboard, tableFromGrid } = require("./table");
-const { Notice, FuzzySuggestModal, Modal, setIcon } = require("obsidian");
+} from "./geometry.js";
+import { positionPopup } from "./popup.js";
+import { appendStroke, drawingText, nearDrawing, newDrawing, setStroke, strokesAt } from "./drawing.js";
+import { mountMinimap } from "./minimap.js";
+import { optionStrip, art, drawIcon, cardIcons } from "./options.js";
+import { cardFor, cropFromFrame, cropOf, dragFrame, flipOf, flipTransform, isCropped, ratioFrame, viewBox, visiblePart, wholeRect } from "./crop.js";
+import { isVaultFile, attachmentName, fitSize, layoutRow, locksRatio, measureMedia, mediaKind } from "./attachments.js";
+import { newKanbanText } from "./kanban.js";
+import { newCalendarFields } from "./calendar.js";
+import { comparePaths, compareNames, packToAspect, pushTogether, shuffle, stack } from "./arrange.js";
+import { comboOf, commandFor, formatCombo, resolveShortcuts, scopeBindings } from "./shortcuts.js";
+import { renderCard, newMindmapFields, mindmapFromOutline, newSwatchFields, surfaceColors, readMindmap, cardColors, cardColorPatch,
+  extractTopic, graftTopic, mindmapFromTopic, mindmapPatch, isBlankText } from "./cards.js";
+import { renderTable, measureTable, gridFromClipboard, tableFromGrid } from "./table.js";
+import { Notice, FuzzySuggestModal, Modal, setIcon } from "obsidian";
 const SVG = "http://www.w3.org/2000/svg";
 const clipboardType = "application/x-folio-canvas";
 /** A pen stroke joins the sketch being drawn when it starts this close to it (board units). */
@@ -35,6 +71,7 @@ const JOIN_DISTANCE = 48;
  */
 // Creation tools that start in 更多 rather than on the rail.
 const MORE_TOOLS = ["sticky", "callout", "checklist", "swatch", "file", "link"];
+/** @type {Preferences} */
 const DEFAULT_PREFERENCES = {
   grid: "dots", snap: false, gridSize: 20, background: "",
   doubleClick: "note", pasteText: "note", blankDrag: "select", hiddenTools: null,
@@ -57,13 +94,14 @@ const BOARD_BACKGROUNDS = [
   ["rose", "淡粉", "color-mix(in srgb, #d97a8f 9%, var(--background-primary))"],
 ];
 /** The 背景色 choice: a swatch for each ground, and a colour of the user's own. */
+/** @param {HTMLElement} parent @param {string} value @param {(color:string)=>void} onChange */
 function backgroundStrip(parent, value, onChange) {
   const custom = /^#[0-9a-f]{6}$/i.test(value) ? value : "";
   const block = optionStrip(parent, {
     title: "背景色", field: "background", value: custom ? "custom" : value, tiles: true,
     options: [...BOARD_BACKGROUNDS.map(([key, label, css]) => ({
       value: key, label, text: label,
-      art: (el) => { el.createDiv({ cls: "fc-ground-swatch" }).style.background = css; },
+      art: (/** @type {HTMLElement} */ el) => { el.createDiv({ cls: "fc-ground-swatch" }).style.background = css; },
     })), {
       value: "custom", label: "自定义颜色", text: "自定义",
       art: (el) => {
@@ -79,16 +117,18 @@ function backgroundStrip(parent, value, onChange) {
   });
   // The system colour picker for 自定义: each change shows at once.
   const picker = block.createEl("input", { type: "color", cls: "fc-ground-picker" });
+  block.classList.add("has-ground-picker");
   picker.value = custom || "#f4f1ea";
   picker.setAttribute("aria-label", "自定义背景色");
   picker.addEventListener("input", () => {
     onChange(picker.value);
-    for (const option of block.querySelectorAll(".fc-option")) option.setAttribute("aria-pressed", String(option.dataset.value === "custom"));
+    for (const option of block.querySelectorAll(".fc-option")) option.setAttribute("aria-pressed", String(/** @type {HTMLElement} */ (option).dataset.value === "custom"));
     const swatch = block.querySelector(".fc-ground-swatch.is-custom");
-    if (swatch) swatch.style.background = picker.value;
+    if (swatch) /** @type {HTMLElement} */ (swatch).style.background = picker.value;
   });
   return block;
 }
+/** @param {string} value */
 const boardBackground = (value) => /^#[0-9a-f]{6}$/i.test(value || "") ? value
   : (BOARD_BACKGROUNDS.find(([key]) => key === value) || BOARD_BACKGROUNDS[0])[2];
 /** Sorting, shuffling, stacking and pushing commands of the 排列 panel. */
@@ -102,6 +142,10 @@ const TIPPED = ".fc-tool-button, [data-fc-tip]";
 // Screen-sized labels that follow every zoom step, even while the rest of the board waits.
 const LIVE_ZOOM = ".folio-group-title, .folio-media-zoom, .folio-gif-bar, .fc-column-plus, .fc-column-add-tab";
 const TEXT_CREATE_KINDS = ["note", "text", "sticky", "callout", "checklist"];
+/** @param {string} kind @returns {kind is "note"|"text"|"sticky"|"callout"|"checklist"} */
+const isTextKind = kind => TEXT_CREATE_KINDS.includes(kind);
+/** @param {string} route @returns {route is EdgeRoute} */
+const isEdgeRoute = route => route === "straight" || route === "curve" || route === "elbow";
 /** Text cards whose box can be fitted to their text (double-click a resize handle). */
 const TEXT_FIT_KINDS = new Set(["text", "note", "sticky", "callout", "checklist"]);
 
@@ -109,7 +153,9 @@ const TEXT_FIT_KINDS = new Set(["text", "note", "sticky", "callout", "checklist"
  * Everything edge routing reads: card geometry (cards are obstacles too), the edges, the zoom and
  * the topics of mind maps that edges attach to. Equal keys give equal routes.
  */
+/** @param {CanvasNode[]} nodes @param {CanvasEdge[]} edges @param {number} zoom */
 function routingKey(nodes, edges, zoom) {
+  /** @type {Set<string>} */
   const topics = new Set();
   for (const e of edges) for (const end of ["from", "to"]) {
     if (e.folio?.[end + "Topic"]) topics.add(endNode(e, end));
@@ -124,12 +170,14 @@ function routingKey(nodes, edges, zoom) {
 
 /** The card an edge end is attached to, in any of the endpoint forms the routing reads. */
 /** The point of a sampled path nearest to p, and how far along the path it is (0–1). */
+/** @param {Point[]} samples @param {Point} p */
 function alongPath(samples, p) {
   if (samples.length < 2) return null;
   const lengths = [0];
   for (let i = 1; i < samples.length; i++)
     lengths.push(lengths[i - 1] + Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y));
   const total = lengths.at(-1) || 1;
+  /** @type {{point:Point, distance:number, t:number} | null} */
   let best = null;
   for (let i = 1; i < samples.length; i++) {
     const a = samples[i - 1], b = samples[i];
@@ -142,11 +190,13 @@ function alongPath(samples, p) {
   return best;
 }
 
+/** @param {CanvasEdge} edge @param {string} end */
 function endNode(edge, end) {
-  return edge[end + "Node"];
+  return edge[/** @type {"fromNode" | "toNode"} */ (end + "Node")];
 }
 
 /** The topmost note card (not `except`) under a canvas point. */
+/** @param {CanvasNode[]} nodes @param {number} x @param {number} y @param {string} [except] */
 function noteAt(nodes, x, y, except) {
   for (let i = nodes.length - 1; i >= 0; i--) {
     const n = nodes[i];
@@ -158,6 +208,7 @@ function noteAt(nodes, x, y, except) {
 }
 
 /** A note's text with another card's text added as a paragraph after it. */
+/** @param {string|undefined} target @param {string|undefined} source */
 function mergeNoteText(target, source) {
   const head = String(target ?? "").replace(/\s+$/, "");
   const tail = String(source ?? "").replace(/^\s*\n/, "").replace(/\s+$/, "");
@@ -174,45 +225,56 @@ const creationTools = [
   ["sticky", "便签", "fc-sticky"], ["callout", "提示框", "fc-callout"], ["checklist", "待办清单", "fc-checklist"],
   ["swatch", "色卡", "fc-swatch"], ["file", "库内笔记或附件", "fc-file"], ["link", "网页链接", "fc-link"],
 ];
+/** @type {Record<string,string>} */
 const toolLabels = {
   text: "无框文字", note: "文本", sticky: "便签", callout: "提示框", table: "表格", mindmap: "脑图", kanban: "看板",
   calendar: "日历", column: "容器", swatch: "色卡", group: "群组",
 };
 const uid = () => crypto.randomUUID();
+/** @template {keyof SVGElementTagNameMap} K @param {Document} doc @param {K} tag @param {Record<string,string|number>} [attrs] */
 const svg = (doc, tag, attrs = {}) => {
   const el = doc.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
   return el;
 };
+/** @param {EventTarget | null} target */
 const isInput = (target) =>
-  !!target?.closest?.('input,textarea,select,[contenteditable="true"]');
+  !!/** @type {Element | null} */ (target)?.closest?.('input,textarea,select,[contenteditable="true"]');
+/** @param {CanvasData} d */
 const allEdges = (d) => [...(d.edges || []), ...(d.folio?.lines || [])];
+/** @param {number} value @param {number} low @param {number} high */
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
+/** @type {Record<string,number[]>} */
 const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 /** Fixed keys the view's Scope must see before Obsidian's own hotkeys; the rest come from the settings. */
+/** @type {Array<[import("obsidian").Modifier[], string]>} */
 const fixedShortcuts = [[['Mod'], 'Y'], [['Mod', 'Shift'], 'Z'], [['Mod'], 'Z']];
 /** Every [modifiers, key] the view registers, for the given preferences. */
+/** @type {(prefs?: { shortcuts?: Record<string, string> }) => Array<[import("obsidian").Modifier[], string]>} */
 const boardShortcuts = (prefs = {}) => [...fixedShortcuts, ...scopeBindings(resolveShortcuts(prefs.shortcuts))];
 
+/** @param {string} overflow @param {number} position @param {number} limit @param {number} delta */
 function axisScrollable(overflow, position, limit, delta) {
   return delta !== 0 && /^(auto|scroll|overlay)$/.test(overflow) &&
     (delta < 0 ? position > 0.5 : position < limit - 0.5);
 }
+/** @param {CanvasNode} node @param {string} query */
 function matchesSearch(node, query) {
   if ([node.label, node.text, node.file, node.url, node.folio?.description, node.folio?.name].some(field =>
     typeof field === "string" && field.toLowerCase().includes(query))) return true;
   const map = node.folio?.kind === "mindmap" && readMindmap(node.folio);
   const pending = map ? [map.root] : [];
   while (pending.length) {
-    const topic = pending.pop();
+    const topic = /** @type {MindmapTopic} */ (pending.pop());
     if (topic.text.toLowerCase().includes(query)) return true;
     for (const child of topic.children) pending.push(child);
   }
   return false;
 }
 
+/** @param {Element | null} target @param {HTMLElement} boundary @param {number} dx @param {number} dy */
 function canScrollWithin(target, boundary, dx, dy) {
-  const win = boundary.ownerDocument.defaultView;
+  const win = /** @type {ViewWindow} */ (boundary.ownerDocument.defaultView);
   for (let el = target; el && el !== boundary; el = el.parentElement) {
     if (el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight) continue;
     const css = win.getComputedStyle(el);
@@ -222,6 +284,7 @@ function canScrollWithin(target, boundary, dx, dy) {
   }
   return false;
 }
+/** @type {Record<string,string>} */
 const iconFallbacks = {
   type: "T", "sticky-note": "▤", table: "▦", network: "⌘", "swatch-book": "◩",
   group: "⧉", "columns-2": "▥", "git-merge": "↗", ellipsis: "⋯",
@@ -235,6 +298,7 @@ const iconFallbacks = {
   crop: "⌗", info: "ⓘ", captions: "≣", globe: "◎", play: "▶", pause: "❚❚", "chevron-left": "‹", "chevron-right": "›",
 };
 
+/** @param {Element} el @param {string} [name] @returns {void} */
 function toolIcon(el, name) {
   if (!name) return;
   const mark = el.createSpan({ cls: "fc-tool-icon" });
@@ -262,6 +326,7 @@ const classic = [
   "#48a5a8",
   "#a37dd5",
 ];
+/** @param {CanvasNode[]} nodes */
 function extent(nodes) {
   if (!nodes.length) return null;
   const x = Math.min(...nodes.map((n) => n.x)),
@@ -273,18 +338,36 @@ function extent(nodes) {
     h: Math.max(...nodes.map((n) => n.y + n.height)) - y,
   };
 }
+/** @param {CanvasData} data @returns {data is CanvasWithNodes} */
+function hasNodeList(data) {
+  return Array.isArray(data.nodes);
+}
+
 class Board {
+  /**
+   * @param {HTMLElement} host
+   * @param {import("./document").FileSession} session
+   * @param {import("./types").BoardView} view
+   */
   constructor(host, session, view) {
     this.host = host;
     this.session = session;
     this.view = view;
-    this.dom = host.ownerDocument;
+    this.dom = /** @type {ViewDocument} */ (host.ownerDocument);
+    /** @type {Map<string, import("./types").BoardItem>} */
     this.items = new Map();
+    /** @type {Set<string>} */
     this.selected = new Set();
     this.camera = { x: 0, y: 0, z: 1 };
+    /** @type {ReturnType<typeof routeEdges>} */
     this.routes = new Map();
     this.life = new this.dom.defaultView.AbortController();
+    /** @type {string | null} */
     this.activeEdge = null;
+    /** @type {number | undefined} */
+    this.zoomLinesTimer = undefined;
+    this.penMode = false;
+    this.connecting = false;
     this.pen = { mode: "pen", color: "", width: 4 };
     this.stage = host.createDiv({ cls: "fc-stage" });
     this.stage.tabIndex = 0;
@@ -351,19 +434,36 @@ class Board {
       this.insertColumnText(column.id, (columnContents(this.nodes).get(column.id) || []).length);
     });
     this.bind(this.stage, "pointermove", (e) => this.paintColumnHint(e));
-    this.bind(this.stage, "pointerdown", (e) => { if (!this.columnPlus.contains(e.target)) this.hideColumnHint(); }, { capture: true });
+    this.bind(this.stage, "pointerdown", (e) => { if (!this.columnPlus.contains(/** @type {Node | null} */ (e.target))) this.hideColumnHint(); }, { capture: true });
     this.bind(this.stage, "pointerleave", () => this.hideColumnHint());
     this.resizeFrame = this.world.createDiv({ cls: "fc-multi-resize" });
     this.resizeFrame.hidden = true;
     this.mountResizeHandles(this.resizeFrame);
-    this.mountConnectDots();
+    const ports = this.mountConnectDots();
+    this.connectDots = ports.layer;
+    this.connectDot = ports.dot;
     this.placePreview = this.world.createDiv({ cls: "fc-place-preview" });
     this.placePreview.hidden = true;
     this.contextToolbar = this.stage.createDiv({ cls: "fc-context-tools" });
     this.contextToolbar.setAttribute("role", "toolbar");
     this.contextToolbar.setAttribute("aria-label", "选区工具");
     this.contextToolbar.hidden = true;
-    this.mountToolbar();
+    const tools = this.mountToolbar();
+    this.creationButtons = tools.creationButtons;
+    this.penButton = tools.penButton;
+    this.groupButton = tools.groupButton;
+    this.connectButton = tools.connectButton;
+    this.moreButton = tools.moreButton;
+    this.mapPanel = tools.mapPanel;
+    this.viewTools = tools.viewTools;
+    this.zoomValue = tools.zoomValue;
+    this.status = tools.status;
+    this.penDock = tools.penDock;
+    this.searchPanel = tools.searchPanel;
+    this.searchInput = tools.searchInput;
+    this.searchCounter = tools.searchCounter;
+    /** @type {CanvasNode[]} */
+    this.searchResults = [];
     this.mountTooltip();
     this.applyPreferences();
     for (const toolbar of [this.toolbar, this.viewTools, this.contextToolbar]) {
@@ -372,13 +472,13 @@ class Board {
     }
     this.bind(this.dom, "pointerdown", (e) => {
       const p = this.popover;
-      if (p && !p.el.contains(e.target) && !p.anchor?.contains(e.target))
+      if (p && !p.el.contains(/** @type {Node | null} */ (e.target)) && !p.anchor?.contains(/** @type {Node | null} */ (e.target)))
         this.closePopover();
     }, { capture: true });
     this.bind(this.dom, "keydown", (e) => {
       if (e.key !== "Escape" || !this.popover) return;
       const { el } = this.popover;
-      if (!this.host.contains(e.target) && !el.contains(e.target)) return;
+      if (!this.host.contains(/** @type {Node | null} */ (e.target)) && !el.contains(/** @type {Node | null} */ (e.target))) return;
       e.preventDefault();
       e.stopPropagation();
       this.closePopover(true);
@@ -394,7 +494,7 @@ class Board {
     }, { capture: true });
     this.bind(this.stage, "pointermove", (e) => this.previewPlacement(e));
     this.bind(this.stage, "contextmenu", (e) => {
-      if (e.defaultPrevented || this.isCanvasTool(e.target) || e.target.closest(".fc-frame,.fc-edges")) return;
+      if (e.defaultPrevented || this.isCanvasTool(/** @type {Element} */ (e.target)) || /** @type {Element} */ (e.target).closest(".fc-frame,.fc-edges")) return;
       e.preventDefault();
       this.rightMenu(e, { blank: true });
     });
@@ -445,7 +545,7 @@ class Board {
       }
     });
     this.bind(this.stage, "dragleave", (e) => {
-      if (!this.stage.contains(e.relatedTarget)) this.placePreview.hidden = true;
+      if (!this.stage.contains(/** @type {Node | null} */ (e.relatedTarget))) this.placePreview.hidden = true;
     });
     this.bind(this.stage, "drop", (e) => {
       const kind = e.dataTransfer?.getData(placementType);
@@ -457,7 +557,7 @@ class Board {
         return;
       }
       // Several files, or one picture or video, dragged from Obsidian's file explorer.
-      const drag = this.view.app?.dragManager?.draggable;
+      const drag = /** @type {DragApp} */ (this.view.app)?.dragManager?.draggable;
       const dragged = drag && (drag.type === "file" || drag.type === "files")
         ? (drag.files ?? (drag.file ? [drag.file] : [])).filter((f) => f && typeof f.path === "string" && "extension" in f)
         : [];
@@ -509,7 +609,7 @@ class Board {
         const dx = e.shiftKey ? e.deltaX || e.deltaY : e.deltaX;
         const dy = e.shiftKey ? 0 : e.deltaY;
         const zooming = e.ctrlKey || e.metaKey;
-        if (!zooming && canScrollWithin(e.target, this.stage, dx, dy)) return;
+        if (!zooming && canScrollWithin(/** @type {Element | null} */ (e.target), this.stage, dx, dy)) return;
         e.preventDefault();
         const scale =
           e.deltaMode === 1
@@ -551,7 +651,7 @@ class Board {
       this.endGesture?.();
       this.closeToolMenus();
     });
-    for (const name of ["copy", "cut", "paste"])
+    for (const name of /** @type {const} */ (["copy", "cut", "paste"]))
       this.bind(this.stage, name, (e) => this.clip(name, e));
     this.map = mountMinimap(this.mapPanel, {
       getNodes: () => this.nodes,
@@ -571,8 +671,9 @@ class Board {
     this.refresh();
     this.fit();
   }
+  /** @template {keyof HTMLElementEventMap} K @param {EventTarget} el @param {K} type @param {(event:HTMLElementEventMap[K])=>void} fn @param {AddEventListenerOptions} [opts] */
   bind(el, type, fn, opts = {}) {
-    el.addEventListener(type, fn, { ...opts, signal: this.life.signal });
+    el.addEventListener(type, /** @type {EventListener} */ (fn), { ...opts, signal: this.life.signal });
   }
   /**
    * One tooltip for the board's own buttons: Obsidian's (from aria-label) is turned off on them
@@ -580,14 +681,16 @@ class Board {
    * It uses Obsidian's tooltip look and sits on the side away from the toolbar's edge.
    */
   mountTooltip() {
-    let timer = null, shown = null;
+    /** @type {number|null} */
+    let timer = null, /** @type {HTMLElement|null} */ shown = null;
     const hide = () => {
-      window.clearTimeout(timer);
+      if (timer !== null) window.clearTimeout(timer);
       timer = null;
       shown = null;
       this.tooltipEl?.remove();
       this.tooltipEl = null;
     };
+    /** @param {HTMLElement} button */
     const show = (button) => {
       hide();
       const label = button.getAttribute("aria-label");
@@ -598,8 +701,8 @@ class Board {
       if (button.dataset.key) tip.createSpan({ cls: "fc-tooltip-key", text: button.dataset.key });
       const r = button.getBoundingClientRect(), t = tip.getBoundingClientRect();
       const win = this.dom.defaultView;
-      const rail = button.closest(".fc-tools");
-      const side = rail ? { right: "left", left: "right", top: "bottom", bottom: "top" }[rail.dataset.side || "right"] : "top";
+      const rail = /** @type {HTMLElement} */ (button.closest(".fc-tools"));
+      const side = rail ? { right: "left", left: "right", top: "bottom", bottom: "top" }[/** @type {import("./types").Side} */ (rail.dataset.side || "right")] : "top";
       let x, y;
       // Beside the rail's own edge, not the button's, so every tip sits the same small gap away.
       const edge = rail?.getBoundingClientRect() || r;
@@ -613,16 +716,16 @@ class Board {
       this.tooltipEl = tip;
     };
     this.bind(this.host, "pointerover", (e) => {
-      const button = e.target.closest?.(TIPPED);
-      if (!button || button === shown || !this.host.contains(button)) return;
+      const button = /** @type {Element | null} */ (e.target)?.closest?.(TIPPED);
+      if (!(button instanceof this.dom.defaultView.HTMLElement) || button === shown || !this.host.contains(button)) return;
       // A menu of named choices is open: its words say enough.
       if (e.pointerType === "touch" || button.getAttribute("aria-expanded") === "true" || this.popover) return;
       hide();
       timer = window.setTimeout(() => show(button), 450);
     });
     this.bind(this.host, "pointerout", (e) => {
-      const button = e.target.closest?.(TIPPED);
-      if (button && !button.contains(e.relatedTarget)) hide();
+      const button = /** @type {Element | null} */ (e.target)?.closest?.(TIPPED);
+      if (button && !button.contains(/** @type {Node | null} */ (e.relatedTarget))) hide();
     });
     this.bind(this.host, "pointerdown", hide, { capture: true });
     this.bind(this.host, "wheel", hide, { capture: true, passive: true });
@@ -631,17 +734,18 @@ class Board {
   mountToolbar() {
     const create = this.toolbar.createDiv({ cls: "fc-tool-section fc-tools-create" });
     const structure = this.toolbar.createDiv({ cls: "fc-tool-section fc-tools-structure" });
-    this.creationButtons = new Map();
+    /** @type {Map<string, HTMLButtonElement>} */
+    const creationButtons = new Map();
     for (const [kind, label, icon] of creationTools) {
       const picks = kind === "file" || kind === "link";
       const button = this.addTool(create, {
         label, icon, compact: true, run: (anchor, e) => {
           if (picks) void this.createFromTool(kind);
-          else if (e.detail) this.startPlacement(kind, label, anchor);
+          else if (e?.detail) this.startPlacement(kind, label, anchor);
           else this.add(kind);
         },
       });
-      this.creationButtons.set(kind, button);
+      creationButtons.set(kind, button);
       this.showToolKey(button, label, kind);
       if (picks) continue;
       button.draggable = true;
@@ -653,54 +757,54 @@ class Board {
       });
       this.bind(button, "dragend", () => this.stopPlacement());
     }
-    this.penButton = this.addTool(structure, {
+    const penButton = this.addTool(structure, {
       label: "画笔", icon: "fc-pen", compact: true, run: () => this.setPenMode(!this.penMode),
     });
-    this.penButton.setAttribute("aria-pressed", "false");
-    this.showToolKey(this.penButton, "画笔", "pen");
-    this.groupButton = this.addTool(structure, { label: "群组", icon: "fc-group", compact: true, run: (anchor, e) => {
-      if (!this.selected.size && e.detail) this.startPlacement("group", "群组", anchor);
+    penButton.setAttribute("aria-pressed", "false");
+    this.showToolKey(penButton, "画笔", "pen");
+    const groupButton = this.addTool(structure, { label: "群组", icon: "fc-group", compact: true, run: (anchor, e) => {
+      if (!this.selected.size && e?.detail) this.startPlacement("group", "群组", anchor);
       else this.group();
     } });
-    this.showToolKey(this.groupButton, "群组", "group");
-    this.connectButton = this.addTool(structure, {
+    this.showToolKey(groupButton, "群组", "group");
+    const connectButton = this.addTool(structure, {
       label: "连线", icon: "fc-connect", compact: true, run: () => {
         this.setConnectionMode(!this.connecting);
         this.stage.focus({ preventScroll: true });
       },
     });
-    this.connectButton.setAttribute("aria-pressed", "false");
-    this.showToolKey(this.connectButton, "连线", "connect");
-    this.moreButton = this.addTool(structure, {
+    connectButton.setAttribute("aria-pressed", "false");
+    this.showToolKey(connectButton, "连线", "connect");
+    const moreButton = this.addTool(structure, {
       label: "更多", icon: "fc-more", popup: true, compact: true,
       run: (anchor) => this.menu(anchor),
     });
     const corner = this.stage.createDiv({ cls: "fc-view-controls" });
-    this.mapPanel = corner.createDiv({ cls: "fc-map-panel" });
-    this.mapPanel.id = "fc-map-" + uid();
-    this.mapPanel.hidden = true;
-    const view = this.viewTools = corner.createDiv({ cls: "fc-view-tools" });
-    view.setAttribute("role", "toolbar");
-    view.setAttribute("aria-label", "视野工具");
+    const mapPanel = corner.createDiv({ cls: "fc-map-panel" });
+    mapPanel.id = "fc-map-" + uid();
+    mapPanel.hidden = true;
+    const viewTools = corner.createDiv({ cls: "fc-view-tools" });
+    viewTools.setAttribute("role", "toolbar");
+    viewTools.setAttribute("aria-label", "视野工具");
     // Zoom first, then fit, then the board's own views and history, each part set off by a rule.
-    const part = () => view.createDiv({ cls: "fc-view-group" });
+    const part = () => viewTools.createDiv({ cls: "fc-view-group" });
     const zoom = part();
     this.addTool(zoom, { label: "缩小", icon: "minus", compact: true, run: () => this.zoomBy(1 / 1.25) });
-    this.zoomValue = this.addTool(zoom, { label: "缩放至 100%", run: () => this.zoomBy(1 / this.camera.z) })
-      .querySelector(".fc-tool-label");
-    this.zoomValue.classList.add("fc-zoom-value");
+    const zoomValue = /** @type {HTMLSpanElement} */ (this.addTool(zoom, { label: "缩放至 100%", run: () => this.zoomBy(1 / this.camera.z) })
+      .querySelector(".fc-tool-label"));
+    zoomValue.classList.add("fc-zoom-value");
     this.addTool(zoom, { label: "放大", icon: "plus", compact: true, run: () => this.zoomBy(1.25) });
     this.addTool(part(), { label: "适应", icon: "fc-fit", compact: true, run: () => this.fit() });
     const views = part();
     const minimap = this.addTool(views, {
       label: "缩略图", icon: "fc-minimap", compact: true, run: (anchor) => {
-        this.mapPanel.hidden = !this.mapPanel.hidden;
-        anchor.setAttribute("aria-expanded", String(!this.mapPanel.hidden));
-        if (!this.mapPanel.hidden) this.map.update();
+        mapPanel.hidden = !mapPanel.hidden;
+        anchor.setAttribute("aria-expanded", String(!mapPanel.hidden));
+        if (!mapPanel.hidden) this.map.update();
       },
     });
     minimap.setAttribute("aria-expanded", "false");
-    minimap.setAttribute("aria-controls", this.mapPanel.id);
+    minimap.setAttribute("aria-controls", mapPanel.id);
     this.addTool(views, { label: "搜索画布", icon: "fc-search", compact: true, run: () => {
       if (this.searchPanel.hidden) this.openSearch();
       else this.closeSearch();
@@ -712,11 +816,16 @@ class Board {
     const history = part();
     this.addTool(history, { label: "撤销", icon: "undo-2", compact: true, run: () => this.history(false) });
     this.addTool(history, { label: "重做", icon: "redo-2", compact: true, run: () => this.history(true) });
-    this.mountSearch(corner);
-    this.status = this.stage.createSpan({ cls: "fc-status" });
-    this.status.setAttribute("role", "status");
-    this.mountPenDock();
+    const search = this.mountSearch(corner, viewTools);
+    const status = this.stage.createSpan({ cls: "fc-status" });
+    status.setAttribute("role", "status");
+    const penDock = this.mountPenDock();
+    return {
+      creationButtons, penButton, groupButton, connectButton, moreButton,
+      mapPanel, viewTools, zoomValue, status, penDock, ...search,
+    };
   }
+  /** @param {HTMLElement} parent @param {ToolCommand} command */
   addTool(parent, command) {
     const { label, icon, compact, danger, popup } = command;
     const button = parent.createEl("button", { type: "button", cls: "fc-tool-button" });
@@ -735,12 +844,14 @@ class Board {
     return this.bindTool(button, command);
   }
   /** The tooltip names the tool's key; the accessible name stays the plain label. */
+  /** @param {HTMLButtonElement} button @param {string} label @param {string} tool */
   showToolKey(button, label, tool) {
-    (this.toolKeyButtons ??= new Map()).set(tool, { button, label });
+    (/** @type {Board & BoardCaches} */ (this).toolKeyButtons ??= new Map()).set(tool, { button, label });
     this.paintToolKey(tool);
   }
+  /** @param {string} tool */
   paintToolKey(tool) {
-    const entry = this.toolKeyButtons?.get(tool);
+    const entry = /** @type {Board & BoardCaches} */ (this).toolKeyButtons?.get(tool);
     if (!entry) return;
     const combo = this.shortcuts.get("tool-" + tool);
     // The key shows in the button's tooltip (see mountTooltip).
@@ -754,13 +865,15 @@ class Board {
   }
   get shortcuts() {
     const own = this.prefs.shortcuts;
-    if (this.resolvedFor !== own) {
+    if (!this.resolvedShortcuts || this.resolvedFor !== own) {
+      /** @type {Record<string,string>} */
       this.resolvedFor = own;
       this.resolvedShortcuts = resolveShortcuts(own);
     }
     return this.resolvedShortcuts;
   }
   /** Runs a settings-bound command; false when it does not apply now. */
+  /** @param {string} id */
   runShortcut(id) {
     if (id.startsWith("tool-")) return this.useToolKey(id.slice(5)), true;
     if (id === "duplicate") return this.selected.size ? (this.duplicate(), true) : false;
@@ -781,6 +894,7 @@ class Board {
     return false;
   }
   /** A tool's letter key: the same as pressing its toolbar button. */
+  /** @param {string} tool */
   useToolKey(tool) {
     if (tool === "select") {
       if (this.placement) this.stopPlacement();
@@ -792,8 +906,9 @@ class Board {
     if (tool === "connect") return this.setConnectionMode(!this.connecting);
     if (tool === "group" && this.selected.size) return this.group();
     const anchor = tool === "group" ? this.groupButton : this.creationButtons.get(tool);
-    this.startPlacement(tool, toolLabels[tool], anchor);
+    if (anchor) this.startPlacement(tool, toolLabels[tool], anchor);
   }
+  /** @param {HTMLButtonElement} button @param {ToolCommand} options */
   bindTool(button, { run, disabled, paint, nightPaint, line }) {
     if (paint) button.style.setProperty("--fc-tool-paint", paint);
     if (paint) button.style.setProperty("--fc-night-paint", nightPaint || paint);
@@ -807,15 +922,16 @@ class Board {
       if (this.penMode && this.toolbar.contains(button) && button !== this.penButton)
         this.setPenMode(false);
       if (this.placement && this.placement.anchor !== button) this.stopPlacement();
-      run(button, e);
+      void run(button, e);
     };
     return button;
   }
+  /** @param {HTMLElement} toolbar @param {KeyboardEvent} e */
   toolbarKeys(toolbar, e) {
     const arrows = toolbar === this.toolbar ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
     if (![...arrows, "Home", "End"].includes(e.key) || e.altKey || e.metaKey || e.ctrlKey) return;
-    const buttons = [...toolbar.querySelectorAll("button:not(:disabled)")];
-    const current = buttons.indexOf(e.target);
+    const buttons = /** @type {HTMLButtonElement[]} */ ([...toolbar.querySelectorAll("button:not(:disabled)")]);
+    const current = /** @type {readonly (EventTarget | null)[]} */ (buttons).indexOf(e.target);
     if (current < 0) return;
     const next = e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1
       : (current + buttons.length + (e.key === arrows[0] ? -1 : 1)) % buttons.length;
@@ -823,32 +939,35 @@ class Board {
     e.stopPropagation();
     buttons[next].focus();
   }
+  /** @param {number} factor */
   zoomBy(factor) {
     const { x, y, width, height } = this.viewport();
     this.camera.z = clamp(this.camera.z * factor, 0.04, 8);
     this.center(x + width / 2, y + height / 2);
   }
-  mountSearch(corner) {
-    const panel = this.searchPanel = corner.createDiv({ cls: "fc-search-panel" });
+  /** @param {HTMLElement} corner @param {HTMLElement} viewTools */
+  mountSearch(corner, viewTools) {
+    const panel = corner.createDiv({ cls: "fc-search-panel" });
     panel.hidden = true;
-    corner.insertBefore(panel, this.viewTools);
+    corner.insertBefore(panel, viewTools);
     panel.setAttribute("role", "search");
-    this.searchInput = panel.createEl("input", { type: "search", placeholder: "搜索画布" });
-    this.searchInput.setAttribute("aria-label", "搜索画布");
-    this.searchCounter = panel.createSpan({ cls: "fc-search-count" });
-    this.searchCounter.setAttribute("role", "status");
+    const searchInput = panel.createEl("input", { type: "search", placeholder: "搜索画布" });
+    searchInput.setAttribute("aria-label", "搜索画布");
+    const searchCounter = panel.createSpan({ cls: "fc-search-count" });
+    searchCounter.setAttribute("role", "status");
     this.addTool(panel, { label: "上一个匹配", icon: "chevron-up", compact: true, run: () => this.navigateSearch(-1) });
     this.addTool(panel, { label: "下一个匹配", icon: "chevron-down", compact: true, run: () => this.navigateSearch(1) });
     this.addTool(panel, { label: "关闭搜索", icon: "x", compact: true, run: () => this.closeSearch() });
-    this.bind(this.searchInput, "input", () => this.updateSearch(true));
+    this.bind(searchInput, "input", () => this.updateSearch(true));
     this.bind(panel, "keydown", e => {
       if (e.isComposing) return;
       if (e.key === "Escape") this.closeSearch();
-      else if (e.target === this.searchInput && e.key === "Enter") this.navigateSearch(e.shiftKey ? -1 : 1);
+      else if (e.target === searchInput && e.key === "Enter") this.navigateSearch(e.shiftKey ? -1 : 1);
       else return;
       e.preventDefault();
       e.stopPropagation();
     });
+    return { searchPanel: panel, searchInput, searchCounter };
   }
   openSearch() {
     this.searchPanel.hidden = false;
@@ -858,6 +977,7 @@ class Board {
   }
   closeSearch() {
     this.searchPanel.hidden = true;
+    /** @type {string | null} */
     this.searchActive = null;
     this.updateSearch();
     this.stage.focus({ preventScroll: true });
@@ -874,6 +994,7 @@ class Board {
     const index = this.searchResults.findIndex(n => n.id === this.searchActive);
     this.searchCounter.textContent = query ? (index < 0 ? String(matches.size) : `${index + 1} / ${matches.size}`) : "";
   }
+  /** @param {number} delta */
   navigateSearch(delta) {
     const matches = this.searchResults;
     if (!matches.length) return;
@@ -883,6 +1004,7 @@ class Board {
     this.updateSearch();
     this.center(n.x + n.width / 2, n.y + n.height / 2);
   }
+  /** @param {string} label */
   toolAnchor(label) {
     if (this.contextToolbar.hidden) return null;
     return [...this.contextToolbar.querySelectorAll("button")]
@@ -896,8 +1018,8 @@ class Board {
       toolbar.replaceChildren();
     }
     sections.forEach((commands, index) => {
-      const group = toolbar.children[index] || toolbar.createDiv({ cls: "fc-tool-section" });
-      const existing = new Map([...group.children].map((button) => [button.getAttribute("aria-label"), button]));
+      const group = /** @type {HTMLElement} */ (toolbar.children[index] || toolbar.createDiv({ cls: "fc-tool-section" }));
+      const existing = new Map([.../** @type {HTMLCollectionOf<HTMLButtonElement>} */ (group.children)].map((button) => [button.getAttribute("aria-label"), button]));
       commands.forEach((command, i) => {
         const button = existing.get(command.label) || this.addTool(group, { ...command, compact: true });
         this.bindTool(button, command);
@@ -906,12 +1028,12 @@ class Board {
       });
       for (const button of existing.values()) button.remove();
     });
-    while (toolbar.children.length > sections.length) toolbar.lastElementChild.remove();
+    while (toolbar.children.length > sections.length) toolbar.lastElementChild?.remove();
     this.positionContext();
   }
   positionContext() {
     const toolbar = this.contextToolbar;
-    const card = this.selected.size === 1 && this.items.get([...this.selected][0])?.ctrl;
+    const card = /** @type {import("./types").CardController | null} */ (this.selected.size === 1 && this.items.get([...this.selected][0])?.ctrl);
     card?.repositionEditor?.();
     this.positionResizeFrame();
     const { x, y, z } = this.camera;
@@ -919,11 +1041,12 @@ class Board {
     const h = this.stage.clientHeight;
     const r = this.activeEdge && this.routes.get(this.activeEdge);
     const selected = this.selected.size && extent(this.nodes.filter((n) => this.selected.has(n.id)));
+    /** @param {Point} p */
     const visible = (p) => p.x * z + x >= 0 && p.x * z + x <= w && p.y * z + y >= 0 && p.y * z + y <= h;
     const label = r && { x: r.labelX, y: r.labelY };
     const visibleEdge = label && !visible(label) ? r.samples?.filter(visible) : null;
     const mark = visibleEdge?.[Math.floor(visibleEdge.length / 2)] || label;
-    const box = r
+    const box = mark
       ? { ...mark, w: 0, h: 0 }
       : selected;
     if (!box || this.gesture || this.connecting || this.penMode || card?.isEditing?.() || !toolbar.childElementCount) {
@@ -958,6 +1081,7 @@ class Board {
     const highX = bar && side === "right" ? bar.left - width - pad : w - width - pad;
     const lowY = bar && side === "top" ? bar.bottom + pad : pad;
     const highY = bar && side === "bottom" ? bar.top - height - pad : h - height - pad;
+    /** @param {number} left @param {number} top */
     const place = (left, top) => ({
       x: clamp(left, lowX, Math.max(lowX, highX)),
       y: clamp(top, lowY, Math.max(lowY, highY)),
@@ -974,10 +1098,13 @@ class Board {
    * Where an edge's toolbar covers least: never the line itself, its handles or its label if any
    * place avoids them, and as few cards as possible after that.
    */
+  /** @param {Point} nominal @param {Point[]} alternatives @param {number} width @param {number} height @param {Route | null} [route] @param {(x:number,y:number)=>Point} [place] */
   edgeToolbarPosition(nominal, alternatives, width, height, route = null, place = (a, b) => ({ x: a, y: b })) {
     const { x, y, z } = this.camera;
+    /** @param {number} a @param {number} b @param {number} c @param {number} d */
     const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
     const cards = this.nodes.filter((node) => node.type !== "group");
+    /** @param {Point} p */
     const screen = (p) => ({ x: x + p.x * z, y: y + p.y * z });
     const marks = route ? [
       ...(route.samples || []).map(screen),
@@ -994,6 +1121,7 @@ class Board {
         place(minX - 14 - width, (minY + maxY - height) / 2), place(maxX + 14, (minY + maxY - height) / 2));
     }
     const margin = 10;
+    /** @param {Point} pos */
     const score = (pos) => {
       const hits = marks.filter((p) => p.x > pos.x - margin && p.x < pos.x + width + margin &&
         p.y > pos.y - margin && p.y < pos.y + height + margin).length;
@@ -1019,6 +1147,7 @@ class Board {
     if (!this.popover) return;
     const { el, anchor } = this.popover;
     this.popover.restore?.();
+    /** @type {Popover|null} */
     this.popover = null;
     el.remove();
     anchor?.setAttribute("aria-expanded", "false");
@@ -1029,8 +1158,9 @@ class Board {
     if (this.selected.size === 1)
       this.items.get([...this.selected][0])?.ctrl?.closeTools?.();
   }
+  /** @param {Origin} origin @param {string} label @param {BuildMenu} build */
   showPopover(origin, label, build) {
-    const anchor = origin.getBoundingClientRect ? origin : null;
+    const anchor = /** @type {HTMLElement} */ (origin).getBoundingClientRect ? /** @type {HTMLElement} */ (origin) : null;
     const same = anchor && this.popover?.anchor === anchor;
     this.closeToolMenus();
     if (same) return;
@@ -1038,10 +1168,11 @@ class Board {
     el.setAttribute("role", "dialog");
     el.setAttribute("aria-label", label);
     anchor?.setAttribute("aria-expanded", "true");
-    this.popover = { el, anchor, x: origin.clientX, y: origin.clientY };
+    /** @type {Popover|null} */
+    this.popover = { el, anchor, x: /** @type {PointerLike} */ (origin).clientX, y: /** @type {PointerLike} */ (origin).clientY };
     build(el);
     this.positionPopover();
-    const focus = el.querySelector('input:not([type="color"]),button:not(:disabled)');
+    const focus = /** @type {HTMLInputElement | HTMLButtonElement} */ (el.querySelector('input:not([type="color"]),button:not(:disabled)'));
     focus?.focus({ preventScroll: true });
     if (focus?.type === "text") focus.select();
   }
@@ -1053,15 +1184,18 @@ class Board {
       return;
     }
     const rail = anchor?.closest(".fc-tools, .fc-pen-dock") && (this.toolbar.dataset.side || "right");
-    positionPopup(el, anchor || { left: x, top: y, bottom: y }, {
+    const target = anchor || (x !== undefined && y !== undefined && { left: x, top: y, bottom: y });
+    if (!target) return this.closePopover();
+    positionPopup(el, target, {
       within: this.host, relativeTo: this.host,
-      side: rail ? { right: "left", left: "right", top: "below", bottom: "above" }[rail] : "below",
+      side: rail ? { right: "left", left: "right", top: "below", bottom: "above" }[/** @type {import("./types").Side} */ (rail)] : "below",
       gap: anchor ? 6 : 0,
     });
   }
   get data() {
     return this.session.doc.data;
   }
+  /** @returns {import("./types").CanvasNode[]} */
   get nodes() {
     return this.data.nodes || [];
   }
@@ -1074,11 +1208,13 @@ class Board {
       height: this.stage.clientHeight / z,
     };
   }
+  /** @param {number} x @param {number} y */
   center(x, y) {
     this.camera.x = this.stage.clientWidth / 2 - x * this.camera.z;
     this.camera.y = this.stage.clientHeight / 2 - y * this.camera.z;
     this.transform();
   }
+  /** @param {Viewport} view */
   restoreViewport(view) {
     if (this.stage.clientWidth < 50 || this.stage.clientHeight < 50) {
       this.pendingViewport = view;
@@ -1089,6 +1225,7 @@ class Board {
     this.center(view.centerX, view.centerY);
     this.fitted = true;
   }
+  /** @param {CanvasNode[]} [nodes] */
   fit(nodes = this.nodes) {
     const w = this.stage.clientWidth,
       h = this.stage.clientHeight;
@@ -1116,9 +1253,11 @@ class Board {
   fitSelection() {
     if (this.selected.size) this.fit(this.nodes.filter(node => this.selected.has(node.id)));
   }
+  /** @returns {Preferences} */
   get prefs() {
-    return this.view.preferences || (this.localPrefs ??= { ...DEFAULT_PREFERENCES });
+    return this.view.preferences || (/** @type {Board & BoardCaches} */ (this).localPrefs ??= { ...DEFAULT_PREFERENCES });
   }
+  /** @template {keyof Preferences} K @param {K} key @param {Preferences[K]} value */
   setPreference(key, value) {
     if (this.prefs[key] === value) return;
     this.prefs[key] = value;
@@ -1130,15 +1269,15 @@ class Board {
     this.paintGrid();
     this.stage.dataset.blankDrag = this.prefs.blankDrag === "pan" ? "pan" : "select";
     for (const [kind, button] of this.creationButtons || []) button.hidden = this.toolHidden(kind);
-    const section = this.toolbar?.querySelector(".fc-tools-create");
+    const section = /** @type {HTMLElement | null | undefined} */ (this.toolbar?.querySelector(".fc-tools-create"));
     if (section) section.hidden = creationTools.every(([kind]) => this.toolHidden(kind));
     // 更多 holds the tools kept off the rail; with none, it goes.
     if (this.moreButton) this.moreButton.hidden = !creationTools.some(([kind]) => this.toolHidden(kind));
     if (section && this.creationButtons) {
-      const sorted = this.orderedTools().map(([kind]) => this.creationButtons.get(kind));
+      const sorted = this.orderedTools().map(([kind]) => this.creationButtons.get(kind)).filter(button => button !== undefined);
       if (sorted.some((button, i) => section.children[i] !== button)) section.append(...sorted);
     }
-    for (const tool of this.toolKeyButtons?.keys() || []) this.paintToolKey(tool);
+    for (const tool of /** @type {Board & BoardCaches} */ (this).toolKeyButtons?.keys() || []) this.paintToolKey(tool);
     if (this.toolbar) {
       this.toolbar.dataset.side = ["left", "right", "top", "bottom"].includes(this.prefs.toolbarSide) ? this.prefs.toolbarSide : "right";
       this.toolbar.dataset.size = ["compact", "normal", "large"].includes(this.prefs.toolbarSize) ? this.prefs.toolbarSize : "normal";
@@ -1151,6 +1290,7 @@ class Board {
     return size >= 4 && size <= 200 ? size : DEFAULT_PREFERENCES.gridSize;
   }
   /** A board coordinate on the grid when snapping is on. */
+  /** @param {number} value */
   snap(value) {
     return this.prefs.snap ? Math.round(value / this.gridSize) * this.gridSize : value;
   }
@@ -1162,6 +1302,7 @@ class Board {
     if (this.groundPainted !== ground) {
       this.stage.style.backgroundColor = ground;
       this.stage.dataset.background = this.prefs.background ? (this.prefs.background.startsWith("#") ? "custom" : this.prefs.background) : "theme";
+      /** @type {string} */
       this.groundPainted = ground;
     }
     this.stage.dataset.snap = String(!!this.prefs.snap);
@@ -1174,15 +1315,18 @@ class Board {
     // Set the background itself: a custom property here would be inherited by every card, and
     // changing it on each pan step would restyle the whole board.
     const shift = style === "dots" ? step / 2 : 0;
+    /** @param {number} value */
     const offset = (value) => ((((value - shift) % step) + step) % step).toFixed(2) + "px";
     const size = step.toFixed(2) + "px";
     const position = offset(x) + " " + offset(y);
     const css = this.stage.style;
     if (this.gridPainted?.size !== size) css.backgroundSize = size + " " + size;
     if (this.gridPainted?.position !== position) css.backgroundPosition = position;
+    /** @type {{size:string,position:string}} */
     this.gridPainted = { size, position };
   }
   /** 背景: the board's colour, then its grid (style, pitch) and snapping. */
+  /** @param {HTMLElement} el */
   gridMenu(el) {
     el.classList.add("fc-background-panel");
     backgroundStrip(el, this.prefs.background || "", (value) => this.setPreference("background", value));
@@ -1199,7 +1343,7 @@ class Board {
     });
     optionStrip(el, {
       title: "吸附到网格", field: "snap", value: !!this.prefs.snap, tiles: true,
-      options: [[false, "关闭"], [true, "开启"]].map(([value, label]) => ({ value, label, art: art.snap(value), text: label })),
+      options: /** @type {[boolean, string][]} */ ([[false, "关闭"], [true, "开启"]]).map(([value, label]) => ({ value, label, art: art.snap(value), text: label })),
       onChange: (value) => this.setPreference("snap", value),
     });
   }
@@ -1239,17 +1383,17 @@ class Board {
    */
   paintLiveZoom() {
     const z = this.camera.z;
-    for (const el of this.world.querySelectorAll(LIVE_ZOOM)) el.style.setProperty("--fc-zoom", z);
+    for (const el of this.world.querySelectorAll(LIVE_ZOOM)) /** @type {HTMLElement} */ (el).style.setProperty("--fc-zoom", String(z));
     this.liveZoomed = true;
   }
   applyZoomStyles() {
     window.clearTimeout(this.zoomTimer);
-    this.zoomTimer = null;
+    this.zoomTimer = undefined;
     const z = this.camera.z;
     this.appliedZoom = z;
-    this.world.style.setProperty("--fc-zoom", z);
+    this.world.style.setProperty("--fc-zoom", String(z));
     if (this.liveZoomed) {
-      for (const el of this.world.querySelectorAll(LIVE_ZOOM)) el.style.removeProperty("--fc-zoom");
+      for (const el of this.world.querySelectorAll(LIVE_ZOOM)) /** @type {HTMLElement} */ (el).style.removeProperty("--fc-zoom");
       this.liveZoomed = false;
     }
     this.positionContext();
@@ -1257,10 +1401,11 @@ class Board {
     // waits until the zoom has rested for a moment.
     window.clearTimeout(this.zoomLinesTimer);
     this.zoomLinesTimer = window.setTimeout(() => {
-      this.zoomLinesTimer = null;
+      this.zoomLinesTimer = undefined;
       if (this.renderedZoom !== this.camera.z) this.lines();
     }, 120);
   }
+  /** @param {PointerLike} e */
   point(e) {
     const r = this.stage.getBoundingClientRect(),
       c = this.camera;
@@ -1269,6 +1414,7 @@ class Board {
       y: (e.clientY - r.top - c.y) / c.z,
     };
   }
+  /** @param {(data:CanvasData)=>void|boolean} fn @param {{history?:boolean,base?:string}} [options] @param {string} [keep] */
   commit(fn, options = {}, keep) {
     const changed = this.session.doc.edit(fn, options);
     if (changed) {
@@ -1277,20 +1423,31 @@ class Board {
     }
     return changed;
   }
+  /** Existing-node edits must not materialize a missing list on a legacy canvas.
+   * Insertions and free-end lines use commit directly.
+   * @param {(data:CanvasWithNodes)=>void|boolean} fn
+   * @param {{history?:boolean,base?:string}} [options]
+   * @param {string} [keep]
+   */
+  commitNodes(fn, options, keep) {
+    return this.commit(draft => hasNodeList(draft) ? fn(draft) : false, options, keep);
+  }
+  /** @param {string} id */
   columnTextMembers(id) {
     return (columnContents(this.nodes).get(id) || []).filter(n =>
       n.type === "text" && (n.folio?.kind === "table" || TEXT_FIT_KINDS.has(n.folio?.kind || "note")));
   }
+  /** @param {string} id @param {Partial<CanvasNode>} fields @param {PatchOptions} [options] */
   patch(id, fields, options = {}) {
     const field = options.columnFont;
-    const members = field && new Set(this.columnTextMembers(id).map(n => n.id));
-    const applied = this.commit(
+    const members = /** @type {Set<string> | undefined} */ (field && new Set(this.columnTextMembers(id).map(n => n.id)));
+    const applied = this.commitNodes(
       (d) => {
         const before = this.nodes;
         const node = d.nodes.find((n) => n.id === id);
         if (!node) return;
         Object.assign(node, fields);
-        if (members?.size) {
+        if (members?.size && field && fields.folio) {
           for (const child of d.nodes) {
             if (!members.has(child.id) || child.folio?.[field] === fields.folio[field]) continue;
             child.folio = { ...child.folio, [field]: fields.folio[field] };
@@ -1309,6 +1466,7 @@ class Board {
     );
     if (applied && members?.size && field !== "fontColor") this.growColumnText(id, members);
   }
+  /** @param {Iterable<string>} ids @param {string|null} [edge] */
   select(ids, edge = null) {
     const next = new Set(ids);
     if (this.cropping && !(next.size === 1 && next.has(this.cropping.id))) this.finishCrop(true);
@@ -1335,6 +1493,7 @@ class Board {
    * that does not move (on a selected container) goes on to pick the card itself. Once a card of the
    * container is picked, presses on its cards pick and drag those cards.
    */
+  /** @param {string} id @param {PointerEvent} e */
   pressCard(id, e) {
     const outer = this.outerPick(id, e);
     const wasPicked = this.selected.size === 1 && this.selected.has(outer);
@@ -1342,6 +1501,7 @@ class Board {
     this.move(outer, e, outer !== id && wasPicked ? { onClick: () => this.select([id]) } : {});
     return true;
   }
+  /** @param {string} id @param {Partial<Pick<MouseEvent,"ctrlKey"|"shiftKey"|"altKey"|"metaKey">>} e */
   outerPick(id, e) {
     if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || this.selected.has(id)) return id;
     for (const [columnId, members] of columnContents(this.nodes)) {
@@ -1351,6 +1511,7 @@ class Board {
     }
     return id;
   }
+  /** @param {string} id @param {PointerEvent} e */
   selectClick(id, e) {
     if (e.shiftKey || e.metaKey || e.ctrlKey) {
       const set = new Set(this.selected);
@@ -1360,6 +1521,7 @@ class Board {
     } else if (!this.selected.has(id)) this.select([id]);
     return this.selected.has(id);
   }
+  /** @param {string} [keep] */
   refresh(keep) {
     const alive = new Set();
     for (const [index, n] of this.nodes.entries()) {
@@ -1376,7 +1538,7 @@ class Board {
           if (
             e.defaultPrevented ||
             isInput(e.target) ||
-            e.target.closest("[data-canvas-control]") ||
+            /** @type {Element} */ (e.target).closest("[data-canvas-control]") ||
             e.button !== 0
           )
             return;
@@ -1397,14 +1559,10 @@ class Board {
           ),
         ),
       );
-      Object.assign(item.el.style, {
-        left: n.x + "px",
-        top: n.y + "px",
-        width: n.width + "px",
-        height: n.height + "px",
-      });
-      item.el.style.zIndex =
-        (n.type === "group" ? (n.folio?.kind === "column" ? 2 : 0) : 4) + "";
+      Object.assign(item.el.style, { left: n.x + "px", top: n.y + "px" });
+      // The size goes through variables so measuring classes can override it (see .fc-frame in board.css).
+      item.el.style.setProperty("--fc-frame-w", n.width + "px");
+      item.el.style.setProperty("--fc-frame-h", n.height + "px");
       // DOM order within each layer follows file order, including undo and reorder.
       if (item.order !== index) {
         this.world.append(item.el);
@@ -1412,6 +1570,8 @@ class Board {
       }
       item.el.classList.toggle("is-picked", this.selected.has(n.id));
       item.el.classList.toggle("fc-group", n.type === "group");
+      // Layers: groups at the back, containers above them, cards on top (see .fc-frame in board.css).
+      item.el.classList.toggle("fc-column-frame", n.type === "group" && n.folio?.kind === "column");
       item.el.classList.toggle("fc-mindmap-frame", n.folio?.kind === "mindmap");
       item.el.style.removeProperty("translate");
       for (const k of Object.keys(item.node))
@@ -1422,6 +1582,7 @@ class Board {
         item.body.replaceChildren();
         // eslint-disable-next-line @typescript-eslint/no-this-alias -- the card context methods below need the board
         const board = this;
+        /** @type {import("./types").CardContext} */
         const ctx = {
           app: this.view.app,
           file: this.session.file,
@@ -1529,6 +1690,7 @@ class Board {
     this.renderContext();
     if (!this.searchPanel.hidden) this.updateSearch();
   }
+  /** @param {CanvasNode[]} [nodes] @param {Set<string>|null} [moved] */
   lines(nodes = this.nodes, moved = null) {
     const edges = allEdges(this.data);
     this.renderedZoom = this.camera.z;
@@ -1539,6 +1701,7 @@ class Board {
       this.routedData !== this.data ||
       this.routedDuringGesture !== this.gesture
     ) {
+      /** @type {Parameters<typeof routeEdges>[3]} */
       const options = {
         zoom: this.camera.z,
         optimize: !this.gesture,
@@ -1554,12 +1717,14 @@ class Board {
         const routes = new Map(this.routes);
         for (const [id, route] of routeEdges(nodes, touched, this.routes, options)) routes.set(id, route);
         this.routes = routes;
+        /** @type {string|null} */
         this.routedKey = null;
       } else {
         const key = this.gesture ? null : routingKey(nodes, edges, this.camera.z);
         if (!key || key !== this.routedKey) this.routes = routeEdges(nodes, edges, this.routes, options);
         this.routedKey = key;
       }
+      /** @type {CanvasNode[]} */
       this.routedNodes = nodes;
       this.routedData = this.data;
       this.routedZoom = this.camera.z;
@@ -1575,9 +1740,11 @@ class Board {
    * Handles of the selected edge: both ends, the bend and (with a label) the label. Every drag shows
    * the line it will make while the pointer moves; the label slides along the line.
    */
+  /** @param {CanvasEdge} e @param {Route} r */
   drawEdgeHandles(e, r) {
     const z = this.camera.z;
-    const group = () => [...this.edgeLayer.children].find((g) => g.dataset.edgeId === e.id);
+    const group = () => [...this.edgeLayer.children].find((g) => /** @type {SVGGElement} */ (g).dataset.edgeId === e.id);
+    /** @param {CanvasEdge} edge @param {string} end @param {PointerEvent} at */
     const reshape = (edge, end, at) => {
       const p = this.point(at);
       if (end === "bend") {
@@ -1600,10 +1767,11 @@ class Board {
         delete edge.folio[end + "Float"];
       }
     };
+    /** @param {CanvasEdge} edge */
     const preview = (edge) => {
       const nodes = [endNode(edge, "from"), endNode(edge, "to")]
-        .map((id) => id && this.items.get(id)?.node).filter(Boolean);
-      const route = routeEdges(nodes, [edge], null, { zoom: z, topicRect: (n, t) => this.topicRect(n, t) }).get(edge.id);
+        .map((id) => id ? this.items.get(id)?.node : undefined).filter(node => node !== undefined);
+      const route = routeEdges(nodes, [edge], undefined, { zoom: z, topicRect: (n, t) => this.topicRect(n, t) }).get(edge.id);
       if (route) this.connectionPreview.setAttribute("d", route.d);
       return route;
     };
@@ -1616,7 +1784,7 @@ class Board {
       this.connectionPreview.classList.remove("is-reshaping");
       this.connectionPreview.removeAttribute("d");
     };
-    for (const [part, x, y] of [["from", r.x1, r.y1], ["to", r.x2, r.y2], ["bend", r.bendX ?? r.labelX, r.bendY ?? r.labelY]]) {
+    for (const [part, x, y] of /** @type {const} */ ([["from", r.x1, r.y1], ["to", r.x2, r.y2], ["bend", r.bendX ?? r.labelX, r.bendY ?? r.labelY]])) {
       const h = svg(this.dom, "circle", { cx: x, cy: y, r: 6 / z, class: "fc-port", "data-part": part });
       this.handles.append(h);
       h.addEventListener("pointerdown", (ev) => {
@@ -1629,8 +1797,8 @@ class Board {
           ev,
           (move) => {
             const p = this.point(move);
-            h.setAttribute("cx", p.x);
-            h.setAttribute("cy", p.y);
+            h.setAttribute("cx", String(p.x));
+            h.setAttribute("cy", String(p.y));
             if (part !== "bend") this.showConnectionPin(this.connectionTarget(move, this.dom.elementFromPoint(move.clientX, move.clientY)));
             const draft = structuredClone(e);
             reshape(draft, part, move);
@@ -1660,9 +1828,9 @@ class Board {
         );
       });
     }
-    const text = e.label && group()?.querySelector("text");
+    const text = /** @type {SVGTextElement | null} */ (e.label && group()?.querySelector("text"));
     const box = text?.getBBox?.();
-    if (!box || !box.width) return;
+    if (!text || !box || !box.width) return;
     // The label: drag it along the line; a double-click edits it.
     const pad = 4 / z;
     const grab = svg(this.dom, "rect", {
@@ -1679,6 +1847,7 @@ class Board {
     grab.addEventListener("pointerdown", (ev) => {
       if (ev.button !== 0 || this.space) return;
       ev.stopPropagation();
+      /** @type {number|null} */
       let t = null;
       this.track(
         ev,
@@ -1686,25 +1855,29 @@ class Board {
           const hit = alongPath(r.samples || [], this.point(move));
           if (!hit) return;
           t = clamp(hit.t, 0.04, 0.96);
-          text.setAttribute("x", hit.point.x);
-          text.setAttribute("y", hit.point.y);
-          grab.setAttribute("x", hit.point.x - box.width / 2 - pad);
-          grab.setAttribute("y", hit.point.y - box.height / 2 - pad);
+          text.setAttribute("x", String(hit.point.x));
+          text.setAttribute("y", String(hit.point.y));
+          grab.setAttribute("x", String(hit.point.x - box.width / 2 - pad));
+          grab.setAttribute("y", String(hit.point.y - box.height / 2 - pad));
         },
         () => {
           if (t === null) return;
+          const labelT = Math.round(t * 1000) / 1000;
           this.commit((d) => {
             const edge = allEdges(d).find((a) => a.id === e.id);
-            if (edge) edge.folio = { ...edge.folio, labelT: Math.round(t * 1000) / 1000 };
+            if (edge) edge.folio = { ...edge.folio, labelT };
           });
         },
       );
     });
   }
   /** Draws each edge in its own group, rebuilding only the groups whose look has changed. */
+  /** @param {CanvasEdge[]} edges */
   paintEdges(edges) {
-    const cache = (this.edgeDom ??= new Map());
+    /** @type {Map<string,{look:string,g:SVGGElement}>} */
+    const cache = (/** @type {Board & BoardCaches} */ (this).edgeDom ??= new Map());
     const seen = new Set();
+    /** @type {SVGGElement|null} */
     let previous = null;
     for (const e of edges) {
       const r = this.routes.get(e.id);
@@ -1718,7 +1891,7 @@ class Board {
             prior = isTo ? r.samples?.at(-2) : r.samples?.[1];
           const a = tip && prior
             ? (Math.atan2(tip.y - prior.y, tip.x - prior.x) * 180) / Math.PI
-            : ({ left: 0, right: 180, top: 90, bottom: -90 }[r[side + "Side"]] ?? 0);
+            : ({ left: 0, right: 180, top: 90, bottom: -90 }[/** @type {import("./types").Side} */ (r[/** @type {"fromSide"|"toSide"} */ (side + "Side")])] ?? 0);
           return [isTo ? r.x2 : r.x1, isTo ? r.y2 : r.y1, a];
         });
       const width = e.folio?.width || 2;
@@ -1759,6 +1932,7 @@ class Board {
       }
       seen.add(e.id);
       // Keep file order, which is also the paint order.
+      /** @type {ChildNode|null} */
       const next = previous ? previous.nextSibling : this.edgeLayer.firstChild;
       if (entry.g !== next) this.edgeLayer.insertBefore(entry.g, next);
       previous = entry.g;
@@ -1767,12 +1941,13 @@ class Board {
       entry.g.remove();
       cache.delete(id);
     }
-    for (const node of [...this.edgeLayer.childNodes]) if (!node.dataset?.edgeId || !seen.has(node.dataset.edgeId)) node.remove();
+    for (const node of /** @type {SVGElement[]} */ ([...this.edgeLayer.childNodes])) if (!node.dataset?.edgeId || !seen.has(node.dataset.edgeId)) node.remove();
   }
   /** One listener per event type for every edge: the edge is looked up when the event comes. */
   bindEdgeEvents() {
+    /** @param {MouseEvent} ev */
     const edgeOf = (ev) => {
-      const id = ev.target.closest?.(".fc-hit") && ev.target.closest("[data-edge-id]")?.dataset.edgeId;
+      const id = /** @type {Element} */ (ev.target).closest?.(".fc-hit") && /** @type {SVGElement} */ (/** @type {Element} */ (ev.target).closest("[data-edge-id]"))?.dataset.edgeId;
       return id ? allEdges(this.data).find((edge) => edge.id === id) : null;
     };
     this.edgeLayer.addEventListener("contextmenu", (ev) => {
@@ -1798,6 +1973,7 @@ class Board {
       this.stage.focus();
     });
   }
+  /** @param {PointerEvent} e @param {TrackPointer} move @param {TrackPointer} finish @param {()=>void} [cancel] */
   track(e, move, finish, cancel) {
     this.endGesture?.();
     this.closeToolMenus();
@@ -1809,6 +1985,7 @@ class Board {
       this.gesture = false;
       this.clearConnectionPreview();
       this.columnDropMark.hidden = true;
+      /** @type {(() => void) | null} */
       this.endGesture = null;
     };
     this.endGesture = () => {
@@ -1837,12 +2014,14 @@ class Board {
     );
     this.dom.addEventListener("pointercancel", () => this.endGesture?.(), opts);
   }
+  /** @param {string} id @param {PointerEvent} e @param {{onClick?:()=>void}} [options] */
   move(id, e, { onClick } = {}) {
     if (e.button !== 0 || this.space) return;
     this.stage.focus({ preventScroll: true });
     const ids = this.expanded(this.selected),
       start = this.point(e);
     const dragContainer = this.nodes.some(n => ids.has(n.id) && n.type === "group");
+    /** @param {PointerEvent} event */
     const dropAt = (event) => {
       const p = this.point(event);
       return dragContainer ? undefined : columnDropTarget(this.nodes, ids, p.x, p.y);
@@ -1851,12 +2030,14 @@ class Board {
     // A lone text card dropped on a note becomes the note's last paragraph.
     const single = ids.size === 1 ? this.nodes.find(n => ids.has(n.id)) : null;
     const mergeable = single && single.type === "text" && TEXT_FIT_KINDS.has(single.folio?.kind || "note");
+    /** @param {PointerEvent} event */
     const mergeAt = (event) => {
       if (!mergeable || event.altKey) return null;
       const p = this.point(event);
       const target = noteAt(this.nodes, p.x, p.y, single.id);
       return target && !columnDropTarget(this.nodes, ids, p.x, p.y) ? target : null;
     };
+    /** @param {PointerLike} p */
     const delta = (p) => {
       const q = this.point(p);
       const v = { x: Math.round(q.x - start.x), y: Math.round(q.y - start.y) };
@@ -1869,6 +2050,7 @@ class Board {
     };
     // ⌥ drag leaves the originals in place and drops a copy.
     const copying = e.altKey && !!bounds;
+    /** @type {HTMLElement[]|null} */
     let ghosts = null;
     const clearGhosts = () => {
       for (const ghost of ghosts || []) ghost.remove();
@@ -1879,8 +2061,8 @@ class Board {
       const v = delta(p);
       if (!ghosts) {
         this.stage.classList.add("is-copying");
-        ghosts = [...ids].map(k => this.items.get(k)?.el).filter(Boolean).map(el => {
-          const ghost = el.cloneNode(true);
+        ghosts = [...ids].map(k => this.items.get(k)?.el).filter(el => el !== undefined).map(el => {
+          const ghost = /** @type {HTMLElement} */ (el.cloneNode(true));
           ghost.classList.add("fc-copy-ghost");
           ghost.removeAttribute("data-id");
           ghost.setAttribute("aria-hidden", "true");
@@ -1935,8 +2117,8 @@ class Board {
         }
         if (!v.x && !v.y) return this.lines();
         const merge = mergeAt(p);
-        if (merge) return this.mergeIntoNote(single.id, merge.id);
-        this.commit((d) => {
+        if (merge && single) return this.mergeIntoNote(single.id, merge.id);
+        this.commitNodes((d) => {
           for (const n of d.nodes)
             if (ids.has(n.id)) {
               n.x += v.x;
@@ -1945,25 +2127,28 @@ class Board {
           fitGroups(
             this.nodes,
             d.nodes,
-            layoutColumns(this.nodes, d.nodes, ids, { drop: dropAt(p) }),
+            layoutColumns(this.nodes, d.nodes, ids, { drop: dropAt(p) ?? undefined }),
             { movedIds: ids },
           );
         });
       },
     );
   }
+  /** @param {CanvasNode|null} target */
   paintMergeTarget(target) {
     for (const [id, item] of this.items) item.el.classList.toggle("fc-merge-target", id === target?.id);
   }
   /** Appends a text card to a note as a new paragraph and removes the card, as one undo step. */
+  /** @param {string} sourceId @param {string} targetId */
   mergeIntoNote(sourceId, targetId) {
     const source = this.nodes.find(n => n.id === sourceId);
     if (!source) return;
-    this.commit((d) => {
+    this.commitNodes((d) => {
       const target = d.nodes.find(n => n.id === targetId);
       if (!target) return;
       target.text = mergeNoteText(target.text, source.text);
       // Lines between the two cards are dropped; other lines to the merged card now end at the note.
+      /** @param {CanvasEdge} edge */
       const between = (edge) => [edge.fromNode, edge.toNode].every(id => id === sourceId || id === targetId) &&
         (edge.fromNode === sourceId || edge.toNode === sourceId);
       if (d.edges) d.edges = d.edges.filter(edge => !between(edge));
@@ -1982,14 +2167,17 @@ class Board {
    * A paragraph dragged out of a card: into the note under the point, or else a new card of the
    * source's kind there. The source keeps the rest of its text (and goes if nothing is left).
    */
+  /** @param {string} sourceId @param {Point} p @param {string} block @param {string} rest */
   dropParagraph(sourceId, p, block, rest) {
     this.paintMergeTarget(null);
     const source = this.nodes.find(n => n.id === sourceId);
     if (!source) return;
     const target = noteAt(this.nodes, p.x, p.y, sourceId);
+    /** @type {FolioNodeData} */
     const folio = {};
     if (source.folio?.kind) folio.kind = source.folio.kind;
     if (source.folio?.markdown === true) folio.markdown = true;
+    /** @type {CanvasNode | null} */
     const created = target ? null : {
       id: uid(), type: "text", text: block,
       x: this.snap(Math.round(p.x - 16)), y: this.snap(Math.round(p.y - 16)),
@@ -1997,16 +2185,17 @@ class Board {
       ...(source.color !== undefined && { color: source.color }),
       ...(Object.keys(folio).length && { folio }),
     };
-    const landed = created?.id ?? target.id;
+    const landed = created?.id ?? target?.id;
+    if (!landed) return;
     const emptied = isBlankText(rest);
-    this.commit((d) => {
+    this.commitNodes((d) => {
       const s = d.nodes.find(n => n.id === sourceId);
       if (!s) return false;
       if (target) {
         const t = d.nodes.find(n => n.id === target.id);
         if (!t) return false;
         t.text = mergeNoteText(t.text, block);
-      } else d.nodes.push(created);
+      } else if (created) d.nodes.push(created);
       if (emptied) this.deleteObjects(d, new Set([sourceId]));
       else {
         s.text = rest;
@@ -2017,19 +2206,24 @@ class Board {
     this.growToText(landed);
   }
   // Let Markdown render first. Grow overflowing cards together, retaining intentional extra space.
+  /** @param {string} columnId @param {Set<string>} members */
   growColumnText(columnId, members) {
     const column = this.items.get(columnId)?.ctrl;
     this.dom.defaultView.setTimeout(() => {
       if (!column || column !== this.items.get(columnId)?.ctrl) return;
+      /** @type {Map<string, number>} */
       const heights = new Map();
       for (const node of this.columnTextMembers(columnId)) {
         if (!members.has(node.id)) continue;
         const height = this.items.get(node.id)?.ctrl?.columnGrowth();
-        if (height > node.height) heights.set(node.id, height);
+        if (height !== undefined && height > node.height) heights.set(node.id, height);
       }
       if (!heights.size) return;
-      this.commit(d => {
-        for (const node of d.nodes) if (heights.has(node.id)) node.height = heights.get(node.id);
+      this.commitNodes(d => {
+        for (const node of d.nodes) {
+          const height = heights.get(node.id);
+          if (height !== undefined) node.height = height;
+        }
         const changed = layoutColumns(this.nodes, d.nodes, new Set(heights.keys()));
         fitGroups(this.nodes, d.nodes, changed, { quiet: true });
       }, { history: false }, columnId);
@@ -2039,6 +2233,7 @@ class Board {
    * Text in a container is as tall as its lines: the container's gaps space its cards, so no blank
    * stays under the text. Quiet, so undoing the edit takes the card back to before it.
    */
+  /** @param {string} id */
   fitColumnText(id) {
     this.dom.defaultView.setTimeout(() => {
       const item = this.items.get(id);
@@ -2054,6 +2249,7 @@ class Board {
     }, 0);
   }
   /** Grow a text card with its edit, without an undo step of its own. */
+  /** @param {string} id */
   growToText(id) {
     const item = this.items.get(id);
     const node = item?.node;
@@ -2068,6 +2264,7 @@ class Board {
     this.patch(id, { height }, { history: false });
     return true;
   }
+  /** @param {HTMLElement} parent @param {string} [id] */
   mountResizeHandles(parent, id) {
     for (const [side, label] of [
       ["se", "右下角"], ["s", "下边"], ["sw", "左下角"], ["w", "左边"],
@@ -2093,24 +2290,32 @@ class Board {
    * A mind map branch dropped outside its own map: onto a topic of another map it joins that
    * topic; onto open canvas it becomes a map of its own there. One undo step either way.
    */
+  /** @param {string} sourceId @param {string} topicId @param {PointerLike} pointer @param {HTMLElement|null} targetEl */
   dropTopic(sourceId, topicId, pointer, targetEl) {
     const source = this.nodes.find(n => n.id === sourceId);
     const mm = source && readMindmap(source.folio);
     const taken = mm && extractTopic(mm, topicId);
     if (!taken) return false;
-    const targetFrame = targetEl?.closest(".fc-frame");
+    const targetFrame = /** @type {HTMLElement} */ (targetEl?.closest(".fc-frame"));
     const target = targetFrame && targetFrame.dataset.id !== sourceId && this.nodes.find(n => n.id === targetFrame.dataset.id);
     const targetMap = target && readMindmap(target.folio);
-    const update = (draft, node, before, after) =>
-      Object.assign(draft.nodes.find(n => n.id === node.id), mindmapPatch(node, before, after));
+    /** @param {CanvasWithNodes} draft @param {CanvasNode} node @param {MindmapData} before @param {MindmapData} after */
+    const update = (draft, node, before, after) => {
+      const current = draft.nodes.find(n => n.id === node.id);
+      if (!current) return false;
+      Object.assign(current, mindmapPatch(node, before, after));
+      return true;
+    };
     if (targetMap) {
-      const grafted = graftTopic(targetMap, targetEl.dataset.topicId, taken.topic, taken.extras);
+      const destination = targetEl?.dataset.topicId;
+      if (!destination) return false;
+      const grafted = graftTopic(targetMap, destination, taken.topic, taken.extras);
       if (!grafted) return false;
-      this.commit((d) => {
-        update(d, source, mm, taken.mm);
-        update(d, target, targetMap, grafted);
+      const moved = this.commitNodes((d) => {
+        if (!update(d, source, mm, taken.mm) || !update(d, target, targetMap, grafted)) return false;
         fitGroups(this.nodes, d.nodes, new Set([source.id, target.id]));
       });
+      if (!moved) return false;
       this.select([target.id]);
       return true;
     }
@@ -2125,11 +2330,12 @@ class Board {
       id, ...fields, x: Math.round(p.x - fields.folio.ox), y: Math.round(p.y - fields.folio.oy),
       ...(source.color !== undefined && { color: source.color }),
     };
-    this.commit((d) => {
-      update(d, source, mm, taken.mm);
+    const split = this.commitNodes((d) => {
+      if (!update(d, source, mm, taken.mm)) return false;
       d.nodes.push(node);
       fitGroups(this.nodes, d.nodes, new Set([source.id, id]));
     });
+    if (!split) return false;
     this.select([id]);
     return true;
   }
@@ -2143,6 +2349,7 @@ class Board {
    * place: text to its lines, a mind map to its topics, a table to its cells, a picture to its
    * proportions, a group to its members; other cards to what their content measures.
    */
+  /** @param {string} id @param {string} side */
   fitToContent(id, side) {
     const node = this.items.get(id)?.node;
     if (!node) return false;
@@ -2159,6 +2366,7 @@ class Board {
     return this.applyFit(node, this.measureContent(id, side), side);
   }
   /** Fits each selected card (or `ids`) to its content, as one undo step. */
+  /** @param {string[]} [ids] */
   fitSelectedToContent(ids = [...this.selected]) {
     const targets = ids.filter((id) => this.items.has(id));
     if (!targets.length) return false;
@@ -2170,11 +2378,11 @@ class Board {
     return true;
   }
   /** The size a card's content takes when its box does not constrain it. */
+  /** @param {string} id @param {string} side */
   measureContent(id, side) {
-    const frame = this.items.get(id)?.el;
-    const body = frame?.querySelector(".folio-card-body");
-    const node = this.items.get(id)?.node;
-    if (!body || !node) return null;
+    const item = this.items.get(id);
+    if (!item || !item.el.querySelector(".folio-card-body")) return null;
+    const { el: frame, node } = item;
     // Let the card take the size its content asks for (percentage heights inside then follow the
     // content too), and read that.
     const saved = { width: frame.style.width, height: frame.style.height };
@@ -2195,6 +2403,7 @@ class Board {
     }
   }
   /** Patch a fitted size, keeping the edge opposite `side` where it was. */
+  /** @param {CanvasNode} node @param {(Partial<CanvasNode> & Pick<Rect,"width"|"height">) | null} fields @param {string} [side] */
   applyFit(node, fields, side = "se") {
     if (!fields) return false;
     const next = { ...fields };
@@ -2206,6 +2415,7 @@ class Board {
     this.patch(node.id, next);
     return true;
   }
+  /** @param {string} id @param {string} side */
   fitToText(id, side) {
     const item = this.items.get(id);
     const node = item?.node;
@@ -2229,7 +2439,7 @@ class Board {
         x: side.includes("w") ? node.x + node.width - width : node.x,
         y: side.includes("n") ? node.y + node.height - height : node.y,
       };
-      if (["x", "y", "width", "height"].every(key => fields[key] === node[key])) return false;
+      if (/** @type {(keyof Rect)[]} */ (["x", "y", "width", "height"]).every(key => fields[key] === node[key])) return false;
       frame.classList.remove("fc-measure-flat", "fc-measure-wide");
       Object.assign(frame.style, saved);
       this.patch(id, fields);
@@ -2269,9 +2479,10 @@ class Board {
    * itself and the corners stay for resizing.
    */
   mountConnectDots() {
-    const layer = this.connectDots = this.world.createDiv({ cls: "fc-connect-dots" });
+    const layer = this.world.createDiv({ cls: "fc-connect-dots" });
     layer.hidden = true;
-    this.connectDot = layer.createDiv({ cls: "fc-connect-dot" });
+    const dot = layer.createDiv({ cls: "fc-connect-dot" });
+    /** @type {Connection | null} */
     this.hoverPort = null;
     this.bind(this.stage, "pointermove", (e) => this.showHoverPort(this.hoverPortAt(e)));
     this.bind(this.stage, "pointerleave", () => this.showHoverPort(null));
@@ -2287,14 +2498,16 @@ class Board {
       this.stage.focus({ preventScroll: true });
       this.updateConnection(e);
     }, { capture: true });
+    return { layer, dot };
   }
   /** The card edge whose outer band the pointer is in, as a connection start; or null. */
+  /** @param {PointerEvent} e @param {boolean} [pressing] @returns {PinnedConnection | null} */
   hoverPortAt(e, pressing = false) {
     if (!this.prefs.connectHover || (!pressing && e.buttons) || this.gesture || this.penMode || this.connecting || this.placement ||
       this.space || this.viewer || this.stage.classList.contains("is-cropping")) return null;
     const target = e.target;
     if (target !== this.connectDot && (this.isCanvasTool(target) ||
-      target?.closest?.(".fc-frame,.fc-resize,.fc-tool-popover,.fc-viewer,.fc-crop,.fc-handles"))) return null;
+      /** @type {Element} */ (target)?.closest?.(".fc-frame,.fc-resize,.fc-tool-popover,.fc-viewer,.fc-crop,.fc-handles"))) return null;
     const p = this.point(e), z = this.camera.z;
     const inner = 6 / z, outer = 24 / z, corner = 14 / z;
     let best = null;
@@ -2328,6 +2541,7 @@ class Board {
     }[pin.side];
     return { id: n.id, side: pin.side, t, anchor };
   }
+  /** @param {PinnedConnection|null} port */
   showHoverPort(port) {
     this.hoverPort = port;
     this.connectDots.hidden = !port;
@@ -2337,11 +2551,15 @@ class Board {
   positionConnectDots() {
     if (this.hoverPort && (this.gesture || this.penMode || this.connecting || this.placement)) this.showHoverPort(null);
   }
+  /** @param {HTMLElement} el @param {Rect} options */
   paintBounds(el, { x, y, width, height }) {
     Object.assign(el.style, { left: x + "px", top: y + "px", width: width + "px", height: height + "px" });
   }
+  /** @param {string | undefined} id @param {string} side @param {PointerEvent} e */
   resize(id, side, e) {
-    const roots = id ? [this.items.get(id).node] : this.selectionRoots();
+    const single = id ? this.items.get(id)?.node : null;
+    if (id && !single) return;
+    const roots = single ? [single] : this.selectionRoots();
     const bounds = extent(roots);
     if (!bounds?.w || !bounds?.h) return;
     const start = this.point(e);
@@ -2351,14 +2569,17 @@ class Board {
     const minimumY = Math.max(...resized.map(n => Math.min(30, n.height) / Math.max(1, n.height)));
     // Dragging a plain text card by a corner scales its type with it, like a picture.
     const scaled = id && side.length === 2 && resized[0]?.type === "text" && resized[0].folio?.kind === "text" ? resized[0] : null;
-    const scaledCard = scaled && this.items.get(id)?.el.querySelector(".folio-card");
-    const baseFont = scaled && (Number.isFinite(scaled.folio.fontSize) ? scaled.folio.fontSize
-      : Number.parseFloat(this.dom.defaultView.getComputedStyle(scaledCard).fontSize) || 16);
+    const scaledCard = /** @type {HTMLElement|null} */ (scaled && this.items.get(scaled.id)?.el.querySelector(".folio-card"));
+    const size = scaled?.folio?.fontSize;
+    const baseFont = typeof size === "number" && Number.isFinite(size) ? size
+      : (scaledCard && Number.parseFloat(this.dom.defaultView.getComputedStyle(scaledCard).fontSize)) || 16;
+    /** @param {number} factor */
     const fontFor = (factor) => Math.max(8, Math.min(144, Math.round(baseFont * factor)));
     // Images (and cards set to keep proportions) always scale evenly; Shift does it for any card.
     const keepRatio = resized.some(locksRatio) || !!scaled;
     const horizontal = side.includes("w") ? -1 : side.includes("e") ? 1 : 0;
     const vertical = side.includes("n") ? -1 : side.includes("s") ? 1 : 0;
+    /** @param {PointerEvent} p */
     const geometry = (p) => {
       const q = this.point(p);
       if (this.prefs.snap) {
@@ -2383,23 +2604,28 @@ class Board {
         x: Math.round(x + (n.x - bounds.x) * sx), y: Math.round(y + (n.y - bounds.y) * sy),
         width: Math.round(n.width * sx), height: Math.round(n.height * sy),
         ...(n.folio?.kind === "mindmap" && { folio: {
-          ...n.folio, ox: Number.isFinite(n.folio.ox) ? Math.round(n.folio.ox * sx) : n.folio.ox,
-          oy: Number.isFinite(n.folio.oy) ? Math.round(n.folio.oy * sy) : n.folio.oy,
+          ...n.folio, ox: typeof n.folio.ox === "number" && Number.isFinite(n.folio.ox) ? Math.round(n.folio.ox * sx) : n.folio.ox,
+          oy: typeof n.folio.oy === "number" && Number.isFinite(n.folio.oy) ? Math.round(n.folio.oy * sy) : n.folio.oy,
         } }),
         ...(n === scaled && fontFor(sx) !== baseFont && { folio: { ...n.folio, fontSize: fontFor(sx) } }),
       }]));
     };
     this.track(e, (p) => {
       const changes = geometry(p);
-      const font = scaled && changes.get(id).folio?.fontSize;
-      if (font) scaledCard.style.setProperty("--folio-card-font-size", font + "px");
-      for (const [id, size] of changes) this.paintBounds(this.items.get(id).el, size);
+      const font = scaled && changes.get(scaled.id)?.folio?.fontSize;
+      if (font && scaledCard) scaledCard.style.setProperty("--folio-card-font-size", font + "px");
+      for (const [id, size] of changes) {
+        const frame = this.items.get(id)?.el;
+        if (frame) this.paintBounds(frame, size);
+      }
       this.lines(this.nodes.map(node => changes.has(node.id) ? { ...node, ...changes.get(node.id) } : node), new Set(changes.keys()));
     }, (p) => {
       if (p.clientX === e.clientX && p.clientY === e.clientY) return this.refresh();
       const changes = geometry(p);
-      if (id) this.patch(id, changes.get(id));
-      else this.commit(draft => {
+      if (id) {
+        const change = changes.get(id);
+        if (change) this.patch(id, change);
+      } else this.commitNodes(draft => {
         for (const n of draft.nodes) if (changes.has(n.id)) Object.assign(n, changes.get(n.id));
         const ids = new Set(changes.keys());
         fitGroups(this.nodes, draft.nodes, layoutColumns(this.nodes, draft.nodes, ids, { resizeColumns: true }), { movedIds: ids });
@@ -2407,6 +2633,7 @@ class Board {
       this.refresh();
     });
   }
+  /** @param {PointerEvent} e */
   background(e) {
     if (e.defaultPrevented || isInput(e.target)) return;
     if (this.isCanvasTool(e.target)) return;
@@ -2414,7 +2641,7 @@ class Board {
     if (
       !this.space &&
       e.button !== 1 &&
-      e.target.closest(".fc-frame,.fc-edges")
+      /** @type {Element} */ (e.target).closest(".fc-frame,.fc-edges")
     )
       return;
     e.preventDefault();
@@ -2431,9 +2658,12 @@ class Board {
         initial = additive ? new Set(this.selected) : new Set();
       const marquee = this.world.createDiv({ cls: "fc-marquee" });
       // While the box is drawn, the cards it will pick light up (groups only when wholly inside).
+      /** @type {Set<string>} */
       const lit = new Set();
+      /** @param {import("./types").Box} r */
       const light = (r) => {
         const right = r.x + r.w, bottom = r.y + r.h;
+        /** @type {Set<string>} */
         const next = new Set();
         if (r.w > 0 || r.h > 0) for (const n of this.nodes) {
           const hit = n.type === "group"
@@ -2450,6 +2680,7 @@ class Board {
         for (const id of lit) this.items.get(id)?.el.classList.remove("fc-marquee-hit");
         lit.clear();
       };
+      /** @param {PointerLike} p */
       const rect = (p) => {
         const q = this.point(p);
         return {
@@ -2477,6 +2708,7 @@ class Board {
           unlight();
           if (Math.hypot(up.clientX - x, up.clientY - y) >= 3) {
             const right = r.x + r.w, bottom = r.y + r.h;
+            /** @type {(node:Rect)=>boolean} */
             const intersects = n => n.x < right && n.y < bottom && n.x + n.width > r.x && n.y + n.height > r.y;
             for (const n of this.nodes) {
               const matches = n.type === "group"
@@ -2485,8 +2717,12 @@ class Board {
               if (!matches) continue;
               if (n.folio?.kind === "mindmap") {
                 const item = this.items.get(n.id);
-                const all = [...(item?.ctrl?.visibleTopics?.() ?? [])];
-                const topics = all.filter(id => intersects(this.topicRect(n, id)));
+                if (!item) continue;
+                const all = [...(item.ctrl?.visibleTopics?.() ?? [])];
+                const topics = all.filter(id => {
+                  const rect = this.topicRect(n, id);
+                  return rect && intersects(rect);
+                });
                 if (!topics.length) continue;
                 // Some of a map's topics (not all of them): those topics are picked inside it.
                 if (topics.length < all.length || topics.length === 1) item.marqueeTopic = topics;
@@ -2506,7 +2742,7 @@ class Board {
       this.endGesture = () => {
         marquee.remove();
         unlight();
-        cancel();
+        cancel?.();
       };
       return;
     }
@@ -2520,6 +2756,7 @@ class Board {
       () => {},
     );
   }
+  /** @param {Iterable<string>} ids */
   expanded(ids) {
     const out = new Set(ids);
     for (const id of ids) {
@@ -2529,43 +2766,41 @@ class Board {
     }
     return out;
   }
+  /** @param {string | CardSeed} kind @returns {CardFields} */
   cardFields(kind) {
-    let fields = { type: "text", text: "", folio: { kind } };
-    if (kind === "table")
-      fields = tableFromGrid([
-        ["列一", "列二"],
-        ["", ""],
-      ]);
-    if (kind === "mindmap") fields = newMindmapFields();
-    if (kind === "swatch") fields = newSwatchFields();
-    if (kind === "checklist") fields = { type: "text", text: "- [ ] ", folio: { kind } };
+    if (typeof kind === "object") return { width: 250, height: 140, ...kind };
     if (kind === "kanban") return { width: 880, height: 380, type: "text", text: newKanbanText(), folio: { kind } };
     if (kind === "calendar") return { width: 640, height: 520, ...newCalendarFields() };
-    if (typeof kind === "object") fields = kind;
-    if (["group", "column"].includes(kind))
+    /** @type {CardSeed} */
+    let fields;
+    if (kind === "table") fields = tableFromGrid([["列一", "列二"], ["", ""]]);
+    else if (kind === "mindmap") fields = newMindmapFields();
+    else if (kind === "swatch") fields = newSwatchFields();
+    else if (kind === "group" || kind === "column") {
       fields = {
         type: "group",
         label: kind === "group" ? "群组" : "容器",
         ...(kind === "column" ? { folio: { kind: "column" } } : {}),
       };
-    if (TEXT_CREATE_KINDS.includes(kind)) fields = { ...fields, folio: this.textVC(kind) };
-    return {
-      width: kind === "mindmap" ? 360 : 250,
-      height: 140,
-      ...fields,
-    };
+    } else {
+      fields = { type: "text", text: kind === "checklist" ? "- [ ] " : "", folio: this.textVC(isTextKind(kind) ? kind : "note") };
+    }
+    return { width: kind === "mindmap" ? 360 : 250, height: 140, ...fields };
   }
   /** A new text card's `folio`: its kind, plus the default font size when the settings change it. */
+  /** @param {import("./types").CardKind} kind */
   textVC(kind) {
     const size = Number(this.prefs.fontSize);
     return size >= 8 && size <= 144 && size !== 16 ? { kind, fontSize: size } : { kind };
   }
+  /** @param {string} kind @param {string} label @param {HTMLButtonElement} anchor @param {boolean} [drag] */
   startPlacement(kind, label, anchor, drag = false) {
     const same = this.placement?.kind === kind;
     this.stopPlacement();
     if (same && !drag) return;
     if (this.connecting) this.setConnectionMode(false);
     if (this.penMode) this.setPenMode(false);
+    /** @type {{kind:string, anchor:HTMLButtonElement, fields:CardFields} | null} */
     this.placement = { kind, anchor, fields: this.cardFields(kind) };
     this.paintPlacePreview(kind, label);
     anchor?.setAttribute("aria-pressed", "true");
@@ -2574,6 +2809,7 @@ class Board {
     if (!drag) this.stage.focus({ preventScroll: true });
   }
   /** The placement ghost: a sketch of the card type with its name, so the drop target is clear. */
+  /** @param {string|Partial<CanvasNode>} kind @param {string} label */
   paintPlacePreview(kind, label) {
     const el = this.placePreview;
     el.replaceChildren();
@@ -2619,6 +2855,7 @@ class Board {
     this.status.textContent = "";
     this.placePreview.hidden = true;
   }
+  /** @param {MouseEvent} e */
   previewPlacement(e) {
     const fields = this.placement?.fields;
     if (!fields || this.isCanvasTool(e.target)) {
@@ -2645,14 +2882,15 @@ class Board {
    * (its body, while it has none). Near a card's top or bottom edge counts too, since the gaps are
    * narrow; the end below the last card is the tab's. A container not picked offers nothing.
    */
+  /** @param {MouseEvent} e @param {{end?:boolean}} [options] */
   columnSlot(e, { end = false } = {}) {
     if (e.buttons || this.connecting || this.connectionClick || this.penMode || this.placement || this.space) return null;
     const column = this.pickedColumn();
     if (!column) return null;
-    const target = e.target;
+    const target = /** @type {HTMLElement} */ (e.target);
     if (!target?.closest || target.closest(".folio-group-title, .folio-column-description.has-description, .fc-resize, [data-editing='true'], [data-canvas-control], input, textarea")) return null;
     const members = columnContents(this.nodes).get(column.id) || [];
-    const frame = target.closest(".fc-frame");
+    const frame = /** @type {HTMLElement} */ (target.closest(".fc-frame"));
     const member = frame && members.find((n) => n.id === frame.dataset.id);
     if (frame ? frame.dataset.id !== column.id && !member : target !== this.stage && target !== this.world) return null;
     const p = this.point(e);
@@ -2666,9 +2904,10 @@ class Board {
     this.columnHint.hidden = this.columnPlus.hidden = true;
     this.columnPlusSlot = null;
   }
+  /** @param {PointerEvent} e */
   paintColumnHint(e) {
     // Over the + (or the icon inside it) the line stays as it is.
-    if (this.columnPlus.contains(e.target)) return;
+    if (this.columnPlus.contains(/** @type {Node | null} */ (e.target))) return;
     const slot = this.columnSlot(e);
     // Drawn at canvas scale, the line goes when too far out to read.
     if (!slot || this.camera.z < 0.35) return this.hideColumnHint();
@@ -2680,6 +2919,7 @@ class Board {
     this.columnHint.hidden = this.columnPlus.hidden = false;
   }
   /** A double click on a container's free space writes its body, or adds text at that slot. */
+  /** @param {MouseEvent} e */
   columnDoubleClick(e) {
     const slot = this.columnSlot(e, { end: true });
     if (!slot) return false;
@@ -2693,6 +2933,7 @@ class Board {
     return true;
   }
   /** A borderless text card at `index` of a container's cards, being edited; left empty, it goes again. */
+  /** @param {string} columnId @param {number} index */
   insertColumnText(columnId, index) {
     const column = this.nodes.find((n) => n.id === columnId);
     if (!column) return null;
@@ -2701,7 +2942,7 @@ class Board {
       id, ...this.cardFields("text"),
       x: column.x + 12, y: column.y + column.height, width: Math.max(40, column.width - 24), height: 34,
     };
-    this.commit((d) => {
+    this.commitNodes((d) => {
       const before = this.nodes;
       d.nodes.push(card);
       fitGroups(before, d.nodes, layoutColumns(before, d.nodes, new Set([id]), { drop: { id: columnId, index } }));
@@ -2711,25 +2952,16 @@ class Board {
     this.items.get(id)?.ctrl?.edit?.();
     return id;
   }
+  /** @param {string | CardSeed} kind @param {Point} [p] @param {CardFields} [fields] */
   add(kind, p, fields = this.cardFields(kind)) {
     const port = this.viewport();
     p ??= { x: port.x + port.width / 2, y: port.y + port.height / 2 };
-    return this.insertCard({ id: uid(), ...fields }, true, p);
+    return this.insertCard({ id: uid(), ...fields, x: 0, y: 0 }, true, p);
   }
+  /** @param {CanvasNode} n @param {boolean} [select] @param {Point} [center] */
   insertCard(n, select = true, center) {
     const { id } = n;
-    if (n.folio?.kind === "table") {
-      const probe = this.world.createDiv({ cls: "fc-frame" });
-      probe.style.width = n.width + "px";
-      probe.classList.add("fc-measure-hidden");
-      try {
-        const table = renderTable(probe, n, { isSelected: () => false });
-        Object.assign(n, table.measure());
-        table.dispose();
-      } finally {
-        probe.remove();
-      }
-    }
+    if (n.folio?.kind === "table") Object.assign(n, measureTable(this.world, n));
     if (center) {
       n.x = this.snap(Math.round(center.x - n.width / 2));
       n.y = this.snap(Math.round(center.y - n.height / 2));
@@ -2747,7 +2979,7 @@ class Board {
       r = extent(members);
     if (!r) return this.add("group");
     const id = uid();
-    this.commit((d) => {
+    this.commitNodes((d) => {
       d.nodes.unshift({
         id,
         type: "group",
@@ -2760,28 +2992,34 @@ class Board {
     });
     this.select([id]);
   }
+  /** @param {CanvasNode} node @param {string} topicId */
   topicRect(node, topicId) {
     const rect = this.items.get(node.id)?.ctrl?.topicRect?.(topicId);
     return rect ? { ...rect, x: node.x + rect.x, y: node.y + rect.y } : null;
   }
+  /** @param {string} id @param {Connection} from @param {Connection} to @returns {EditableEdge} */
   connectionEdge(id, from, to) {
+    /** @type {EditableEdge} */
     const edge = { id, fromNode: "", toNode: "", folio: {} };
-    for (const [name, anchor] of [["from", from], ["to", to]]) {
+    for (const [name, anchor] of /** @type {[string,Connection][]} */ ([["from", from], ["to", to]])) {
       if (anchor?.free) edge.folio[name] = { x: Math.round(anchor.point.x), y: Math.round(anchor.point.y) };
       else if (anchor) this.writeConnectionAnchor(edge, name, anchor);
     }
     return edge;
   }
+  /** @param {CanvasEdge} edge @param {string} name @param {CardConnection} anchor */
   writeConnectionAnchor(edge, name, anchor) {
+    edge.folio ??= {};
     edge[name + "Node"] = anchor.id;
     if (anchor.side) {
       edge[name + "Side"] = anchor.side;
-      edge.folio[name + "T"] = Math.round(anchor.t * 1000) / 1000;
+      edge.folio[name + "T"] = Math.round((anchor.t ?? 0.5) * 1000) / 1000;
       edge.folio.autoRoute = false;
       delete edge.folio[name + "Float"];
     } else edge.folio[name + "Float"] = true;
     if (anchor.topic) edge.folio[name + "Topic"] = anchor.topic;
   }
+  /** @param {Connection} from @param {Connection} to */
   makeEdge(from, to) {
     const duplicate = this.duplicateEdge(from, to);
     if (duplicate) {
@@ -2789,7 +3027,7 @@ class Board {
       return this.select([], duplicate.id);
     }
     const edge = this.connectionEdge(uid(), from, to);
-    if (["straight", "curve", "elbow"].includes(this.prefs.edgeRoute)) edge.folio.route = this.prefs.edgeRoute;
+    if (isEdgeRoute(this.prefs.edgeRoute)) edge.folio.route = this.prefs.edgeRoute;
     this.commit((d) => {
       // A line with a free end is stored with the other free lines in `folio.lines`, not in `edges`.
       if (from.free || to.free) ((d.folio ??= {}).lines ??= []).push(edge);
@@ -2798,15 +3036,18 @@ class Board {
     this.select([], edge.id);
   }
   /** An existing edge joining the same two ends (same cards, topics and sides), either way round. */
+  /** @param {Connection} from @param {Connection} to */
   duplicateEdge(from, to) {
     if (from.free || to.free) return null;
+    /** @param {CanvasEdge} edge @param {"from" | "to"} name */
     const end = (edge, name) => {
       return {
-        id: edge[name + "Node"],
-        topic: edge.folio?.[name + "Topic"] ?? undefined,
-        side: edge[name + "Side"] ?? undefined,
+        id: edge[/** @type {"fromNode" | "toNode"} */ (name + "Node")],
+        topic: edge.folio?.[/** @type {"fromTopic" | "toTopic"} */ (name + "Topic")] ?? undefined,
+        side: edge[/** @type {"fromSide" | "toSide"} */ (name + "Side")] ?? undefined,
       };
     };
+    /** @param {Partial<CardConnection>} a @param {Partial<CardConnection>} b */
     const same = (a, b) => a.id === b.id && (a.topic || undefined) === (b.topic || undefined) &&
       (a.side || undefined) === (b.side || undefined);
     return allEdges(this.data).find((edge) => {
@@ -2820,6 +3061,7 @@ class Board {
     else if (from) this.setConnectionMode(true, from);
     this.stage.focus({ preventScroll: true });
   }
+  /** @param {boolean} active @param {Connection|null} [start] */
   setConnectionMode(active, start = null) {
     this.connecting = active;
     this.connectionStart = start;
@@ -2831,14 +3073,16 @@ class Board {
     this.connectButton.setAttribute("aria-pressed", String(active));
     this.positionContext();
   }
+  /** @param {EventTarget | null} target */
   isCanvasTool(target) {
-    return Boolean(target?.closest(".fc-tools,.fc-view-controls,.fc-context-tools,.fc-pen-dock"));
+    return Boolean(/** @type {Element | null} */ (target)?.closest(".fc-tools,.fc-view-controls,.fc-context-tools,.fc-pen-dock"));
   }
   mountPenDock() {
-    const dock = this.penDock = this.stage.createDiv({ cls: "fc-pen-dock" });
+    const dock = this.stage.createDiv({ cls: "fc-pen-dock" });
     dock.hidden = true;
     dock.setAttribute("role", "toolbar");
     dock.setAttribute("aria-label", "画笔工具");
+    /** @type {[string,HTMLButtonElement][]} */
     const tools = [];
     for (const [mode, label, icon] of [["pen", "钢笔", "pen"], ["highlight", "荧光笔", "highlighter"], ["erase", "橡皮", "eraser"]]) {
       const button = this.addTool(dock, {
@@ -2878,6 +3122,7 @@ class Board {
     dock.createDiv({ cls: "fc-pen-sep" });
     this.addTool(dock, { label: "完成绘制", icon: "check", compact: true, run: () => this.setPenMode(false) })
       .classList.add("fc-pen-done");
+    return dock;
   }
   /** The pen's options stand beside the creation toolbar, level with the pen button. */
   positionPenDock() {
@@ -2903,13 +3148,16 @@ class Board {
       else dock.style.left = rail.left - stage.left - gap - dock.offsetWidth + "px";
     }
   }
+  /** @param {boolean} active */
   setPenMode(active) {
     this.endGesture?.();
     this.closeToolMenus();
     this.penMode = active;
     // Strokes of one pen session that start near each other form one drawing card.
+    /** @type {string | null} */
     this.penSketch = null;
     if (this.penTarget) this.items.get(this.penTarget)?.el.classList.remove("is-pen-target");
+    /** @type {string | null} */
     this.penTarget = null;
     this.penButton.setAttribute("aria-pressed", String(active));
     this.penDock.hidden = !active;
@@ -2927,18 +3175,20 @@ class Board {
     this.positionContext();
   }
   /** Pen mode drawing into one drawing card ("继续画"), even when it was resized. */
+  /** @param {string} id */
   keepDrawing(id) {
     const node = this.nodes.find((n) => n.id === id);
     if (node?.folio?.kind !== "drawing") return false;
     this.setPenMode(true);
     // Keep drawing means the pen, not the highlighter or eraser.
-    if (this.pen.mode !== "pen") this.penDock.querySelector('[aria-label="钢笔"]')?.click();
+    if (this.pen.mode !== "pen") /** @type {HTMLButtonElement} */ (this.penDock.querySelector('[aria-label="钢笔"]'))?.click();
     this.penTarget = id;
     this.penSketch = id;
     this.items.get(id)?.el.classList.add("is-pen-target");
     this.status.textContent = "继续画在这张笔迹卡上 · Esc 退出";
     return true;
   }
+  /** @param {PointerEvent} e */
   drawPointerDown(e) {
     if (!this.penMode || this.space || e.button !== 0 || this.isCanvasTool(e.target)) return;
     e.preventDefault();
@@ -2949,17 +3199,20 @@ class Board {
       return;
     }
     const highlight = this.pen.mode === "highlight";
+    /** @type {import("./types").PenStroke} */
     const stroke = {
       points: [], width: this.pen.width * (highlight ? 3 : 1),
       color: this.pen.color || (highlight ? "#e6aa25" : "currentColor"), highlight,
     };
     const path = svg(this.dom, "path", { class: "fc-pen-live" });
+    /** @type {TrackPointer} */
     const sample = event => {
       const p = this.point(event);
       const last = stroke.points.at(-1);
       if (!last || Math.hypot(p.x - last.x, p.y - last.y) * this.camera.z >= 1)
         stroke.points.push({ ...p, pressure: event.pointerType === "pen" ? Math.round(event.pressure * 100) / 100 : 0 });
     };
+    /** @param {PointerEvent} event */
     const paint = (event) => {
       const points = event.getCoalescedEvents?.();
       for (const point of points?.length ? points : [event]) sample(point);
@@ -2970,12 +3223,12 @@ class Board {
       path.remove();
       // "继续画": every pen stroke goes into the chosen drawing, wherever it starts.
       const target = !highlight && this.penTarget && this.nodes.find(node => node.id === this.penTarget);
-      const sketch = target || (!highlight && this.penSketch && this.nodes.find(node => node.id === this.penSketch));
+      const sketch = /** @type {CanvasNode | undefined} */ (target || (!highlight && this.penSketch && this.nodes.find(node => node.id === this.penSketch)));
       const grown = sketch?.folio?.kind === "drawing" && stroke.points.length &&
         (target || nearDrawing(sketch, stroke.points[0], JOIN_DISTANCE))
         ? appendStroke(sketch, stroke, { scaled: Boolean(target) }) : null;
-      if (grown) {
-        this.commit((d) => {
+      if (grown && sketch) {
+        this.commitNodes((d) => {
           const node = d.nodes.find(item => item.id === sketch.id);
           if (!node) return false;
           Object.assign(node, grown);
@@ -2989,12 +3242,15 @@ class Board {
     paint(e);
     this.connectionLayer.append(path);
     const cancel = this.endGesture;
-    this.endGesture = () => { path.remove(); cancel(); };
+    this.endGesture = () => { path.remove(); cancel?.(); };
   }
+  /** @param {PointerEvent} e */
   eraseDrawings(e) {
     const drawings = this.nodes.filter(node => node.folio?.kind === "drawing");
+    /** @type {Map<string, Set<number>>} */
     const marked = new Map();
     let previous = this.point(e);
+    /** @type {TrackPointer} */
     const mark = event => {
       const end = this.point(event);
       const steps = Math.max(1, Math.ceil(Math.hypot(end.x - previous.x, end.y - previous.y) * this.camera.z / 6));
@@ -3003,8 +3259,12 @@ class Board {
         for (const node of drawings) {
           const matches = strokesAt(node, point, 7 / this.camera.z);
           if (!matches.length) continue;
-          if (!marked.has(node.id)) marked.set(node.id, new Set());
-          for (const index of matches) marked.get(node.id).add(index);
+          let indices = marked.get(node.id);
+          if (!indices) {
+            indices = new Set();
+            marked.set(node.id, indices);
+          }
+          for (const index of matches) indices.add(index);
           this.items.get(node.id)?.el.classList.add("is-erasing-stroke");
         }
       }
@@ -3017,11 +3277,12 @@ class Board {
       mark(up);
       clear();
       if (!marked.size) return;
-      this.commit((draft) => {
+      this.commitNodes((draft) => {
+        /** @type {Set<string>} */
         const removed = new Set();
         for (const node of draft.nodes) {
           const indexes = marked.get(node.id);
-          if (!indexes) continue;
+          if (!indexes || !Array.isArray(node.folio?.strokes)) continue;
           const strokes = node.folio.strokes.filter((_, index) => !indexes.has(index));
           if (!strokes.length) removed.add(node.id);
           else {
@@ -3034,21 +3295,24 @@ class Board {
     });
     mark(e);
     const cancel = this.endGesture;
-    this.endGesture = () => { clear(); cancel(); };
+    this.endGesture = () => { clear(); cancel?.(); };
   }
   clearConnectionPreview() {
     this.connectionPin.removeAttribute("r");
     this.connectionPreview.removeAttribute("d");
   }
-  connectionTarget(e, surface = e.target) {
+  /** @param {PointerEvent} e @param {Element|null} [surface] @returns {CardConnection | null} */
+  connectionTarget(e, surface = e.target instanceof this.dom.defaultView.Element ? e.target : null) {
     if (this.isCanvasTool(surface)) return null;
     const p = this.point(e);
     const threshold = 12 / this.camera.z;
-    const hit = this.items.get(surface?.closest(".fc-frame")?.dataset.id);
-    const hitTopic = surface?.closest("[data-topic-id]")?.dataset.topicId;
+    const hitId = surface?.closest(".fc-frame")?.getAttribute("data-id");
+    const hit = hitId ? this.items.get(hitId) : undefined;
+    const hitTopic = surface?.closest("[data-topic-id]")?.getAttribute("data-topic-id") ?? undefined;
     // A foreground edge remains hittable from the outside, including over its parent group.
+    /** @param {CanvasNode} node @param {string|undefined} topic @param {Rect|null} rect */
     const near = (node, topic, rect) => {
-      if (!(rect.width > 0 && rect.height > 0) ||
+      if (!rect || !(rect.width > 0 && rect.height > 0) ||
           p.x < rect.x - threshold || p.x > rect.x + rect.width + threshold ||
           p.y < rect.y - threshold || p.y > rect.y + rect.height + threshold) return null;
       const pin = nearestPort(rect, p);
@@ -3056,7 +3320,7 @@ class Board {
     };
     const atHit = () => {
       if (!hit) return null;
-      const rect = this.topicRect(hit.node, hitTopic) || hit.node;
+      const rect = (hitTopic && this.topicRect(hit.node, hitTopic)) || hit.node;
       return near(hit.node, hitTopic, rect) || { id: hit.node.id, topic: hitTopic };
     };
     if (hitTopic || (hit && hit.node.type !== "group" && hit.node.folio?.kind !== "mindmap")) return atHit();
@@ -3078,6 +3342,7 @@ class Board {
     }
     return groupPin || atHit();
   }
+  /** @param {Connection|null} target */
   canConnectTo(target) {
     const from = this.connectionStart;
     return target && (!from || from.free || from.id !== target.id ||
@@ -3092,10 +3357,11 @@ class Board {
     const n = this.items.get(from.id)?.node;
     return n && { x: n.x + n.width / 2, y: n.y + n.height / 2 };
   }
+  /** @param {PointerEvent} e */
   connectionPointerDown(e) {
     this.connectionClick = false;
     if (!this.connecting || this.space || e.button !== 0 ||
-      e.target.closest(".fc-tools,.fc-view-controls,.fc-context-tools")) return;
+      /** @type {Element} */ (e.target).closest(".fc-tools,.fc-view-controls,.fc-context-tools")) return;
     this.connectionClick = true;
     e.preventDefault();
     e.stopPropagation();
@@ -3103,6 +3369,7 @@ class Board {
     const target = this.connectionTarget(e);
     if (this.connectionStart) return this.finishConnection(target, e);
     // Pressing empty canvas starts a line with a free end there.
+    /** @type {Connection|null} */
     const start = this.canConnectTo(target) ? target : { free: true, point: this.point(e) };
     this.setConnectionMode(true, start);
     this.connectionPress = { id: e.pointerId, x: e.clientX, y: e.clientY };
@@ -3113,10 +3380,11 @@ class Board {
    * short distance (a short slip off a card is not a line) and never between two free ends that
    * are almost the same point.
    */
+  /** @param {Connection|null} target @param {PointerEvent|null} [e] */
   finishConnection(target, e = null) {
     const from = this.connectionStart;
     if (!from) return;
-    if (this.canConnectTo(target)) {
+    if (target && this.canConnectTo(target)) {
       this.setConnectionMode(false);
       return this.makeEdge(from, target);
     }
@@ -3128,6 +3396,7 @@ class Board {
     this.setConnectionMode(false);
     this.makeEdge(from, { free: true, point });
   }
+  /** @param {PointerEvent} e */
   updateConnection(e) {
     if (!this.connecting || this.space) return;
     const hit = this.connectionTarget(e);
@@ -3135,22 +3404,23 @@ class Board {
     this.showConnectionPin(target);
     if (!this.connectionStart) return;
     const edge = this.connectionEdge("preview", this.connectionStart, target || { free: true, point: this.point(e) });
-    const nodes = [this.connectionStart.id, target?.id].map(id => id && this.items.get(id)?.node).filter(Boolean);
-    const preview = routeEdges(nodes, [edge], null, {
+    const nodes = [this.connectionStart.id, target?.id].map(id => id ? this.items.get(id)?.node : undefined).filter(node => node !== undefined);
+    const preview = routeEdges(nodes, [edge], undefined, {
       zoom: this.camera.z,
       topicRect: (node, id) => this.topicRect(node, id),
     }).get(edge.id);
     if (preview) this.connectionPreview.setAttribute("d", preview.d);
   }
+  /** @param {Connection|null} target */
   showConnectionPin(target) {
     const pin = this.connectionPin;
     if (!target?.anchor) {
       pin.removeAttribute("r");
       return;
     }
-    pin.setAttribute("cx", target.anchor.x);
-    pin.setAttribute("cy", target.anchor.y);
-    pin.setAttribute("r", 5 / this.camera.z);
+    pin.setAttribute("cx", String(target.anchor.x));
+    pin.setAttribute("cy", String(target.anchor.y));
+    pin.setAttribute("r", String(5 / this.camera.z));
   }
   remove() {
     const ids = new Set(this.selected),
@@ -3159,14 +3429,17 @@ class Board {
     this.commit((d) => this.deleteObjects(d, ids, edge));
     this.select([]);
   }
+  /** @param {CanvasData} d @param {Set<string>} ids @param {string|null} [edge] */
   deleteObjects(d, ids, edge = null) {
     if (!ids.size && !edge) return;
-    d.nodes = (d.nodes || []).filter(n => !ids.has(n.id));
+    if (d.nodes) d.nodes = d.nodes.filter(n => !ids.has(n.id));
+    /** @param {CanvasEdge} e */
     const keep = (e) => e.id !== edge && !ids.has(e.fromNode) && !ids.has(e.toNode);
     if (d.edges) d.edges = d.edges.filter(keep);
     if (d.folio?.lines) d.folio.lines = d.folio.lines.filter(keep);
-    fitGroups(this.nodes, d.nodes, layoutColumns(this.nodes, d.nodes, ids));
+    if (d.nodes) fitGroups(this.nodes, d.nodes, layoutColumns(this.nodes, d.nodes, ids));
   }
+  /** @param {boolean} redo */
   history(redo) {
     this.finishCrop(false);
     this.closeViewer();
@@ -3175,10 +3448,13 @@ class Board {
       this.view.scheduleSave();
     }
   }
+  /** @param {Element} target */
   editFocusedTopic(target) {
-    const id = target.closest?.(".fc-frame")?.dataset.id;
+    const id = /** @type {HTMLElement} */ (target.closest?.(".fc-frame"))?.dataset.id;
+    if (!id) return;
     return this.items.get(id)?.ctrl?.editFocusedTopic?.(target);
   }
+  /** @param {KeyboardEvent} e */
   keys(e) {
     if (e.defaultPrevented || e.isComposing || isInput(e.target)) return;
     if (this.viewer) {
@@ -3210,7 +3486,9 @@ class Board {
     if (mod && !e.altKey && (key === "z" || key === "y")) this.history(key === "y" || e.shiftKey);
     else if (mod && e.key.toLowerCase() === "a")
       this.select(this.nodes.map((n) => n.id));
-    else if (command && !(command.startsWith("tool-") && e.repeat) && this.runShortcut(command));
+    else if (command && !(command.startsWith("tool-") && e.repeat) && this.runShortcut(command)) {
+      // A handled shortcut consumes the event below, without also running a built-in key.
+    }
     else if (!mod && !e.altKey && arrows[e.key] && this.selected.size) this.nudge(arrows[e.key], e.shiftKey ? 10 : 1);
     else if (e.key === "Delete" || e.key === "Backspace") this.remove();
     else if (e.key === "Enter" && this.selected.size === 1)
@@ -3227,9 +3505,10 @@ class Board {
     e.stopPropagation();
     return true;
   }
+  /** @param {number[]} options @param {number} step */
   nudge([dx, dy], step) {
     const ids = this.expanded(this.selected);
-    this.commit((draft) => {
+    this.commitNodes((draft) => {
       for (const n of draft.nodes) if (ids.has(n.id)) {
         n.x += dx * step;
         n.y += dy * step;
@@ -3245,6 +3524,7 @@ class Board {
     this.commit(draft => this.deleteObjects(draft, ids));
     this.select(members);
   }
+  /** @param {string} type @param {ClipboardEvent} e @param {Point} [at] */
   clip(type, e, at) {
     if (e.defaultPrevented) return;
     const item =
@@ -3259,7 +3539,7 @@ class Board {
     if ((type === "copy" || type === "cut") && item?.ctrl?.handleCopy?.(e, type === "cut")) return;
     if (isInput(e.target)) return;
     if (type === "copy" || type === "cut") {
-      if (!this.selected.size) return;
+      if (!this.selected.size || !e.clipboardData) return;
       const ids = type === "cut" ? this.selected : this.expanded(this.selected);
       const packet = this.session.doc.fragment(ids);
       e.clipboardData.setData(clipboardType, packet);
@@ -3272,7 +3552,7 @@ class Board {
     let bundle = e.clipboardData?.getData(clipboardType);
     if (!bundle && /^\s*\{/.test(plain)) {
       try {
-        if (Array.isArray(JSON.parse(plain).nodes)) bundle = plain;
+        if (Array.isArray(/** @type {(input:string)=>CanvasData} */ (JSON.parse)(plain).nodes)) bundle = plain;
       } catch {
         /* ordinary text */
       }
@@ -3281,7 +3561,7 @@ class Board {
       try {
         this.insertFragment(bundle, at);
       } catch (error) {
-        new Notice(error.message);
+        new Notice(/** @type {Error} */ (error).message);
       }
       e.preventDefault();
       return;
@@ -3303,7 +3583,7 @@ class Board {
       e.preventDefault();
       void this.importFiles([...e.clipboardData.files], at || this.viewCenter());
     } else if (at && plain) {
-      const kind = TEXT_CREATE_KINDS.includes(this.prefs.pasteText) ? this.prefs.pasteText : "note";
+      const kind = isTextKind(this.prefs.pasteText) ? this.prefs.pasteText : "note";
       this.add({ type: "text", text: plain, folio: this.textVC(kind) }, at);
       e.preventDefault();
     }
@@ -3313,6 +3593,7 @@ class Board {
     return { x: vp.x + vp.width / 2, y: vp.y + vp.height / 2 };
   }
   /** Store outside files as attachments next to this canvas, then add them as cards. */
+  /** @param {File[]} files @param {Point} at */
   async importFiles(files, at) {
     const app = this.view.app;
     const manager = app?.fileManager;
@@ -3337,8 +3618,10 @@ class Board {
     if (!this.life.signal.aborted) this.placeFiles(saved, at);
   }
   /** Notes and attachments already in the vault, laid out in a row. */
+  /** @param {import("obsidian").TFile[]} files @param {Point} at */
   async addVaultFiles(files, at) {
     const win = this.dom.defaultView;
+    /** @param {import("obsidian").TFile} file */
     const resource = (file) => this.view.app?.vault?.getResourcePath?.(file);
     const entries = await Promise.all(files.map(async (file) => {
       const kind = mediaKind(file.path);
@@ -3348,10 +3631,12 @@ class Board {
     }));
     if (!this.life.signal.aborted) this.placeFiles(entries, at);
   }
+  /** @param {{path:string,size:ReturnType<typeof fitSize>}[]} entries @param {Point} at */
   placeFiles(entries, at) {
     if (!entries.length) return;
     const rects = layoutRow(entries.map((entry) => entry.size), at);
     // New pictures show just the picture; the file name stays one setting away.
+    /** @type {CanvasNode[]} */
     const nodes = entries.map((entry, i) => ({
       id: uid(), type: "file", file: entry.path, ...rects[i],
       ...(mediaKind(entry.path) === "image" && { folio: { showName: false } }),
@@ -3369,14 +3654,16 @@ class Board {
     this.insertFragment(this.session.doc.fragment(this.expanded(this.selected)));
     this.stage.focus({ preventScroll: true });
   }
+  /** @param {string} bundle @param {Point} [at] */
   insertFragment(bundle, at) {
     // Keep large integers inside foreign extensions on the copy/paste path.
-    const payload = JSON.parse(bundle, (k, v, context) =>
+    const payload = /** @type {FragmentParser} */ (JSON.parse)(bundle, (k, v, context) =>
       typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v) &&
-      context?.source && JSON.rawJSON ? JSON.rawJSON(context.source) : v,
+      context?.source && /** @type {JSON & {rawJSON?:(source:string)=>{rawJSON:string}}} */ (JSON).rawJSON ? /** @type {JSON & {rawJSON?:(source:string)=>{rawJSON:string}}} */ (JSON).rawJSON(context.source) : v,
     );
     this.insertBundle(payload, at);
   }
+  /** @param {CanvasData} payload @param {Point} [at] */
   insertBundle(payload, at) {
     if (!Array.isArray(payload.nodes) || !payload.nodes.length) return;
     const bounds = at && extent(payload.nodes);
@@ -3384,26 +3671,36 @@ class Board {
       x: Math.round(at.x - bounds.x - bounds.w / 2),
       y: Math.round(at.y - bounds.y - bounds.h / 2),
     } : { x: 32, y: 32 };
-    const ids = new Map(payload.nodes.map((n) => [n.id, uid()]));
+    const nodes = payload.nodes;
+    const ids = new Map(nodes.map((n) => [n.id, uid()]));
+    /** @param {string} id */
+    const mappedId = id => {
+      const next = ids.get(id);
+      if (!next) throw Error("粘贴的画布包含失联端点");
+      return next;
+    };
     const existing = new Map(this.nodes.map((node) => [node.id, node]));
+    /** @param {CanvasEdge} original */
     const edge = (original) => {
+      /** @type {CanvasEdge} */
       const mapped = { ...original, id: uid() };
       if (original.folio) mapped.folio = { ...original.folio };
-      for (const end of ["from", "to"]) {
-        const connected = original[end + "Node"];
-        if (connected) mapped[end + "Node"] = ids.get(connected);
+      for (const end of /** @type {const} */ (["from", "to"])) {
+        const key = /** @type {const} */ (`${end}Node`);
+        const connected = original[key];
+        if (connected) mapped[key] = mappedId(connected);
         // A free end keeps its point, moved with the pasted cards.
         const free = mapped.folio?.[end];
-        if (!connected && Number.isFinite(free?.x) && Number.isFinite(free?.y))
+        if (!connected && mapped.folio && free && Number.isFinite(free.x) && Number.isFinite(free.y))
           mapped.folio[end] = { ...free, x: free.x + offset.x, y: free.y + offset.y };
       }
       return mapped;
     };
     this.commit((d) => {
       (d.nodes ??= []).push(
-        ...payload.nodes.map((n) => remapGroupExclusions({
+        ...nodes.map((n) => remapGroupExclusions({
           ...n,
-          id: ids.get(n.id),
+          id: mappedId(n.id),
           x: n.x + offset.x,
           y: n.y + offset.y,
         }, ids, existing)),
@@ -3425,6 +3722,7 @@ class Board {
     );
     return selected.filter((n) => !childIds.has(n.id));
   }
+  /** @param {boolean} distribute @param {"x" | "y"} [axis] @param {number} [fraction] */
   arrange(distribute, axis = distribute ? "x" : "y", fraction = 0) {
     const size = axis === "x" ? "width" : "height";
     const roots = this.selectionRoots().sort((a, b) => a[axis] - b[axis]);
@@ -3434,6 +3732,7 @@ class Board {
     const span = max - min;
     const gap =
       (span - roots.reduce((s, n) => s + n[size], 0)) / (roots.length - 1);
+    /** @type {Map<string,number>} */
     const deltas = new Map();
     let cursor = min;
     for (const node of roots) {
@@ -3443,9 +3742,11 @@ class Board {
       for (const id of this.expanded([node.id]))
         if (!deltas.has(id)) deltas.set(id, diff);
     }
-    this.commit((d) => {
-      for (const n of d.nodes)
-        if (deltas.has(n.id)) n[axis] += deltas.get(n.id);
+    this.commitNodes((d) => {
+      for (const n of d.nodes) {
+        const delta = deltas.get(n.id);
+        if (delta !== undefined) n[axis] += delta;
+      }
       fitGroups(this.nodes, d.nodes, deltas.keys());
     });
   }
@@ -3463,12 +3764,13 @@ class Board {
    * press outside or 完成 applies; Escape or 取消 leaves it as it was. Only folio.crop and the card's
    * box change, so the shown part stays where it was on the board.
    */
+  /** @param {string} id */
   startCrop(id) {
     this.finishCrop(true);
     const node = this.nodes.find((n) => n.id === id);
     const item = this.items.get(id);
-    const picture = item?.el.querySelector("img.folio-file-preview");
-    if (!node || !picture?.naturalWidth) return false;
+    const picture = /** @type {HTMLImageElement} */ (item?.el.querySelector("img.folio-file-preview"));
+    if (!node || !item || !picture?.naturalWidth) return false;
     if (!this.selected.has(id) || this.selected.size !== 1) this.select([id]);
     const z = this.camera.z;
     const outer = item.el.getBoundingClientRect(), r = picture.getBoundingClientRect();
@@ -3478,6 +3780,7 @@ class Board {
     const flip = flipOf(node);
     const seen = visiblePart(box, natural, cropOf(node), fit);
     const whole = wholeRect(seen.shown, seen.crop, flip);
+    /** @type {{id:string,node:CanvasNode,box:typeof box,flip:typeof flip,whole:typeof whole,frame:typeof whole,start:typeof whole,ratio:number,cleanup?:()=>void,layer?:HTMLElement,seen?:typeof seen}} */
     const state = { id, node, box, flip, whole, frame: { ...seen.shown }, start: { ...seen.shown }, ratio: 0 };
     this.closeToolMenus();
     this.stage.classList.add("is-cropping");
@@ -3507,12 +3810,14 @@ class Board {
       Object.assign(frame.style, place);
       Object.assign(hole.style, place);
     };
+    /** @param {string} side @param {PointerEvent} e */
     const drag = (side, e) => {
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
       const from = { ...state.frame }, at = this.point(e);
-      const win = this.stage.ownerDocument.defaultView;
+      const win = /** @type {ViewWindow} */ (this.stage.ownerDocument.defaultView);
+      /** @param {PointerEvent} ev */
       const move = (ev) => {
         const p = this.point(ev);
         // Shift keeps the frame's proportions from a corner when no ratio is chosen.
@@ -3532,19 +3837,23 @@ class Board {
 
     const bar = layer.createDiv({ cls: "fc-crop-bar" });
     bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    /** @type {[string,string,number,number][]} */
     const ratios = [["free", "自由", 0, 0], ["original", "原图", natural.w, natural.h], ["1:1", "1:1", 1, 1],
       ["4:3", "4:3", 4, 3], ["3:4", "3:4", 3, 4], ["16:9", "16:9", 16, 9]];
     optionStrip(bar, {
       field: "cropRatio", value: "free", compact: true,
       options: ratios.map(([value, label, w, h]) => ({ value, label: label === "自由" ? "自由比例" : label === "原图" ? "原图比例" : label, art: art.aspect(w, h), text: label })),
       onChange: (value) => {
-        const [, , w, h] = ratios.find(([key]) => key === value);
+        const ratio = ratios.find(([key]) => key === value);
+        if (!ratio) return;
+        const [, , w, h] = ratio;
         state.ratio = w && h ? w / h : 0;
         if (state.ratio) state.frame = ratioFrame(whole, state.ratio, state.frame);
         paint();
       },
     });
     const actions = bar.createDiv({ cls: "fc-crop-actions" });
+    /** @param {string} label @param {()=>void} run @param {string} [cls] */
     const action = (label, run, cls = "") => {
       const b = actions.createEl("button", { cls: "fc-crop-action " + cls, text: label });
       b.type = "button";
@@ -3556,7 +3865,7 @@ class Board {
     };
     action("还原", () => {
       state.ratio = 0;
-      bar.querySelector('[data-appearance-field="cropRatio"] button[data-value="free"]')?.click();
+      /** @type {HTMLButtonElement} */ (bar.querySelector('[data-appearance-field="cropRatio"] button[data-value="free"]'))?.click();
       state.frame = { ...whole };
       paint();
     });
@@ -3565,8 +3874,9 @@ class Board {
     paint();
 
     // A press anywhere else on the board applies the crop.
+    /** @param {PointerEvent} e */
     const outside = (e) => {
-      if (!layer.contains(e.target)) this.finishCrop(true);
+      if (!layer.contains(/** @type {Node | null} */ (e.target))) this.finishCrop(true);
     };
     this.stage.addEventListener("pointerdown", outside, true);
     state.cleanup = () => {
@@ -3583,6 +3893,7 @@ class Board {
   }
 
   /** The system's own file dialog: one file, or null when it was closed without one. */
+  /** @param {string} accept @returns {Promise<File | null>} */
   pickFile(accept) {
     return new Promise((resolve) => {
       const input = this.dom.createElement("input");
@@ -3590,6 +3901,7 @@ class Board {
       if (accept) input.accept = accept;
       input.hidden = true;
       let done = false;
+      /** @param {File | null | undefined} file */
       const finish = (file) => {
         if (done) return;
         done = true;
@@ -3603,12 +3915,14 @@ class Board {
     });
   }
   /** A picked file's place in the vault, when it is already there (Electron knows its path). */
+  /** @param {File} file */
   vaultPathOf(file) {
     try {
       const win = this.dom.defaultView;
-      const absolute = win.require?.("electron")?.webUtils?.getPathForFile?.(file) || file.path || "";
-      const base = this.view.app?.vault?.adapter?.getBasePath?.() || this.view.app?.vault?.adapter?.basePath || "";
+      const absolute = /** @type {ElectronWindow} */ (win).require?.("electron")?.webUtils?.getPathForFile?.(file) || /** @type {File & {path?:string}} */ (file).path || "";
+      const base = /** @type {import("obsidian").FileSystemAdapter & {basePath?:string}} */ (this.view.app?.vault?.adapter)?.getBasePath?.() || /** @type {import("obsidian").FileSystemAdapter & {basePath?:string}} */ (this.view.app?.vault?.adapter)?.basePath || "";
       if (!absolute || !base) return "";
+      /** @param {string} value */
       const normal = (value) => value.replace(/\\/g, "/").replace(/\/+$/, "");
       const root = normal(base) + "/";
       const full = normal(absolute);
@@ -3623,6 +3937,7 @@ class Board {
    * 更改文件: pick another file with the system dialog. A file from outside the vault is saved as an
    * attachment first. A bare picture keeps its width and takes the new picture's proportions.
    */
+  /** @param {string} id */
   async replaceFile(id) {
     const node = this.nodes.find((n) => n.id === id);
     if (!node || node.type !== "file") return;
@@ -3658,18 +3973,22 @@ class Board {
     this.applyReplacement(id, path, natural);
   }
   /** Obsidian's fuzzy file picker over the vault; resolves to the chosen path, or null. */
+  /** @returns {Promise<string | null>} */
   pickVaultFile(current = "") {
-    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the modal subclass below has its own this
-    const board = this;
+    const session = this.session;
     return new Promise((resolve) => {
+      /** @type {string|null} */
       let chosen = null;
-      const modal = new (class extends FuzzySuggestModal {
+      /** @extends {FuzzySuggestModal<import("obsidian").TFile>} */
+      class FilePicker extends FuzzySuggestModal {
         getItems() {
-          return this.app.vault.getFiles().filter((f) => f.path !== board.session.file?.path && f.path !== current);
+          return this.app.vault.getFiles().filter((f) => f.path !== session.file?.path && f.path !== current);
         }
+        /** @param {import("obsidian").TFile} file */
         getItemText(file) {
           return file.path;
         }
+        /** @param {import("obsidian").TFile} file */
         onChooseItem(file) {
           chosen = file.path;
         }
@@ -3678,13 +3997,15 @@ class Board {
           // Obsidian closes the picker before it reports the choice.
           window.setTimeout(() => resolve(chosen), 0);
         }
-      })(this.view.app);
+      }
+      const modal = new FilePicker(this.view.app);
       modal.setPlaceholder?.("选择库内的笔记或附件");
       modal.open();
     });
   }
+  /** @param {string} id @param {string} path @param {{width:number,height:number}|null} natural */
   applyReplacement(id, path, natural) {
-    this.commit((d) => {
+    this.commitNodes((d) => {
       const target = d.nodes.find((n) => n.id === id);
       if (!target) return;
       target.file = path;
@@ -3702,6 +4023,7 @@ class Board {
     });
   }
   /** A closer look at a picture: over the board (and no larger), on a dim backdrop. */
+  /** @param {string} id @param {{src:string,alt:string}} image */
   viewImage(id, image) {
     this.closeViewer();
     const node = this.nodes.find((n) => n.id === id);
@@ -3738,6 +4060,7 @@ class Board {
       const natural = picture.naturalWidth || 1;
       state.fitted = picture.getBoundingClientRect().width / Math.max(0.01, state.scale) / natural;
     };
+    /** @param {number} factor @param {number} [cx] @param {number} [cy] */
     const zoomAt = (factor, cx, cy) => {
       const rect = stagePicture.getBoundingClientRect();
       const ox = (cx ?? rect.left + rect.width / 2) - (rect.left + rect.width / 2);
@@ -3754,7 +4077,7 @@ class Board {
       state.x = state.y = 0;
       paint();
     };
-    this.viewer = { layer, zoom: (factor) => zoomAt(factor), fit };
+    this.viewer = { layer, zoom: (/** @type {number} */ factor) => zoomAt(/** @type {number} */ factor), fit };
     picture.addEventListener("load", () => { measure(); paint(); }, { once: true });
     if (picture.complete) { measure(); paint(); }
     layer.addEventListener("wheel", (e) => {
@@ -3769,9 +4092,10 @@ class Board {
     });
     layer.addEventListener("pointerdown", (e) => {
       e.stopPropagation();
-      if (e.button !== 0 || e.target.closest(".fc-viewer-close")) return;
+      if (e.button !== 0 || /** @type {Element} */ (e.target).closest(".fc-viewer-close")) return;
       const start = { x: e.clientX, y: e.clientY, ox: state.x, oy: state.y };
       let moved = false;
+      /** @param {PointerEvent} ev */
       const move = (ev) => {
         if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 3) moved = true;
         if (!moved) return;
@@ -3780,6 +4104,7 @@ class Board {
         layer.classList.add("is-panning");
         paint();
       };
+      /** @param {PointerEvent} ev */
       const up = (ev) => {
         this.dom.removeEventListener("pointermove", move);
         this.dom.removeEventListener("pointerup", up);
@@ -3806,14 +4131,16 @@ class Board {
     const state = this.cropping;
     if (!state) return false;
     this.cropping = null;
-    state.cleanup();
+    /** @type {typeof state & {cleanup:()=>void}} */ (state).cleanup();
     if (!apply) return true;
+    /** @param {number} a @param {number} b */
     const near = (a, b) => Math.abs(a - b) < 1e-3;
     const f = state.frame, s = state.start;
     if (near(f.x, s.x) && near(f.y, s.y) && near(f.w, s.w) && near(f.h, s.h)) return true;
     const node = this.nodes.find((n) => n.id === state.id);
     if (!node) return true;
     const next = cropFromFrame(state.whole, f, state.flip);
+    /** @param {number} value */
     const tidy = (value) => Math.round(value * 1e6) / 1e6;
     const folio = { ...node.folio };
     // A frame that shows the whole picture is stored as no crop at all.
@@ -3821,7 +4148,7 @@ class Board {
     else folio.crop = { x: tidy(next.x), y: tidy(next.y), w: tidy(next.w), h: tidy(next.h) };
     const fields = { ...cardFor(node, state.box, f), folio };
     // A plain commit (not patch): the card draws itself again with the new crop.
-    this.commit((d) => {
+    this.commitNodes((d) => {
       const before = this.nodes;
       const target = d.nodes.find((n) => n.id === state.id);
       if (!target) return false;
@@ -3831,33 +4158,39 @@ class Board {
     return true;
   }
 
+  /** @param {string} command */
   arrangeBy(command) {
     const roots = this.selectionRoots().filter((n) => command !== "stack" || n.type !== "group");
     if (roots.length < 2) return;
     const boxes = new Map(roots.map((n) => [n.id, { id: n.id, x: n.x, y: n.y, w: n.width, h: n.height }]));
     const key = roots.map((n) => n.id).sort().join(",");
+    /** @type {boolean} */
     const reversed = this.lastArrange?.command === command && this.lastArrange.key === key && !this.lastArrange.reversed;
     const index = new Map(this.nodes.map((n, i) => [n.id, i]));
-    const byIndex = (a, b) => index.get(a.id) - index.get(b.id);
+    /** @param {CanvasNode} a @param {CanvasNode} b */
+    const byIndex = (a, b) => (index.get(a.id) ?? -1) - (index.get(b.id) ?? -1);
     const gap = this.arrangeGap;
     const origin = {
       x: this.snap(Math.min(...roots.map((n) => n.x))),
       y: this.snap(Math.min(...roots.map((n) => n.y))),
     };
     const aspect = Math.max(0.2, (this.stage.clientWidth || 4) / Math.max(1, this.stage.clientHeight || 3));
+    /** @param {(a:CanvasNode,b:CanvasNode)=>number} compare */
     const ordered = (compare) => {
-      const sorted = [...roots].sort(compare).map((n) => boxes.get(n.id));
+      const sorted = [...roots].sort(compare).map((n) => boxes.get(n.id)).filter(box => box !== undefined);
       return reversed ? sorted.reverse() : sorted;
     };
     let placement;
     if (command === "by-name") placement = packToAspect(ordered(compareNames), aspect, gap, origin);
     else if (command === "by-added") placement = packToAspect(ordered(byIndex), aspect, gap, origin);
     else if (command === "by-path") placement = packToAspect(ordered(comparePaths), aspect, gap, origin);
-    else if (command === "random") placement = packToAspect(shuffle([...boxes.values()], this.arrangeSeed ?? Date.now()), aspect, gap, origin);
+    else if (command === "random") placement = packToAspect(shuffle([...boxes.values()], /** @type {Board & BoardCaches} */ (this).arrangeSeed ?? Date.now()), aspect, gap, origin);
     else if (command === "stack") placement = stack(ordered(byIndex));
     else if (command.startsWith("push-")) placement = pushTogether([...boxes.values()], command.slice(5), gap);
     else return;
+    /** @type {{command:string,key:string,reversed:boolean}} */
     this.lastArrange = { command, key, reversed };
+    /** @type {Map<string,Point>} */
     const deltas = new Map();
     for (const n of roots) {
       const to = placement.get(n.id);
@@ -3866,26 +4199,31 @@ class Board {
       for (const id of this.expanded([n.id])) if (!deltas.has(id)) deltas.set(id, delta);
     }
     const raise = command === "stack" ? ordered(byIndex).map((b) => b.id) : null;
-    this.commit((draft) => {
-      for (const n of draft.nodes) if (deltas.has(n.id)) {
-        n.x += deltas.get(n.id).x;
-        n.y += deltas.get(n.id).y;
+    this.commitNodes((draft) => {
+      for (const n of draft.nodes) {
+        const delta = deltas.get(n.id);
+        if (!delta) continue;
+        n.x += delta.x;
+        n.y += delta.y;
       }
       // A stack is drawn in its order, above everything else.
       if (raise) {
-        const lifted = raise.map((id) => draft.nodes.find((n) => n.id === id)).filter(Boolean);
+        const lifted = raise.map((id) => draft.nodes.find((n) => n.id === id)).filter(n => n !== undefined);
         draft.nodes = [...draft.nodes.filter((n) => !raise.includes(n.id)), ...lifted];
       }
       fitGroups(this.nodes, draft.nodes, deltas.keys(), { movedIds: deltas.keys() });
     });
   }
+  /** @param {HTMLElement} el */
   arrangePanel(el) {
+    /** @param {string} command */
     const run = (command) => {
       this.closePopover(true);
       if (["row", "column", "grid"].includes(command)) this.packSelection(command);
       else this.arrangeBy(command);
       return false;
     };
+    /** @param {string} title @param {string[][]} list */
     const strip = (title, list) => optionStrip(el, {
       title, tiles: true, onChange: run,
       options: list.map(([value, label, text]) => ({ value, label, text, art: art.arrange(value) })),
@@ -3897,6 +4235,7 @@ class Board {
       ["push-up", "向上推齐", "向上"], ["push-down", "向下推齐", "向下"]]);
     el.createDiv({ cls: "fc-option-note", text: "同一排序再点一次会倒序。" });
   }
+  /** @param {string} direction */
   packSelection(direction) {
     const roots = this.selectionRoots().sort((a, b) => a.y - b.y || a.x - b.x);
     const bounds = extent(roots);
@@ -3906,6 +4245,7 @@ class Board {
     const rowLimit = direction === "grid" ? Math.max(
       Math.max(...roots.map(n => n.width)), Math.sqrt(roots.reduce((area, n) => area + (n.width + gap) * (n.height + gap), 0)),
     ) : Infinity;
+    /** @type {Map<string,Point>} */
     const deltas = new Map();
     for (const n of roots) {
       if (x > bounds.x && x + n.width - bounds.x > rowLimit) {
@@ -3919,23 +4259,26 @@ class Board {
       else x += n.width + gap;
       rowHeight = Math.max(rowHeight, n.height);
     }
-    this.commit(draft => {
-      for (const n of draft.nodes) if (deltas.has(n.id)) {
+    this.commitNodes(draft => {
+      for (const n of draft.nodes) {
         const d = deltas.get(n.id);
+        if (!d) continue;
         n.x += d.x;
         n.y += d.y;
       }
       fitGroups(this.nodes, draft.nodes, deltas.keys(), { movedIds: deltas.keys() });
     });
   }
+  /** @param {HTMLElement} el */
   batchColors(el) {
     const ids = new Set(this.selected);
     const nodes = this.nodes.filter(n => ids.has(n.id) && n.folio?.kind !== "mindmap");
     if (!nodes.length) return;
     const sample = nodes[0];
     const same = nodes.every(n => n.color === sample.color && n.folio?.palette === sample.folio?.palette);
+    if (!this.popover) return;
     this.popover.restore = cardColors(el, same ? sample : { color: "mixed" }, (color, palette) => {
-      this.commit(draft => {
+      this.commitNodes(draft => {
         for (const n of draft.nodes)
           if (ids.has(n.id) && n.folio?.kind !== "mindmap") Object.assign(n, cardColorPatch(n, color, palette));
       });
@@ -3943,6 +4286,7 @@ class Board {
       for (const node of nodes) this.items.get(node.id)?.ctrl?.previewFill(color);
     });
   }
+  /** @param {MouseEvent} origin */
   blankMenu(origin) {
     this.rightMenu(origin, { blank: true });
   }
@@ -3950,12 +4294,14 @@ class Board {
    * Right-click menus hold what the toolbars do not: view, clipboard, layers, links between cards,
    * conversions. Grouped, each item with its shortcut; an item with › opens its panel in place.
    */
+  /** @param {MouseEvent} origin @param {{blank?:boolean}} [options] */
   rightMenu(origin, { blank = false } = {}) {
     const at = this.point(origin);
     const edge = !blank && this.activeEdge && allEdges(this.data).find((item) => item.id === this.activeEdge);
     const ids = blank ? [] : [...this.selected].filter((id) => this.items.has(id));
     const label = edge ? "连线菜单" : ids.length > 1 ? "多选菜单" : ids.length ? "卡片菜单" : "画布菜单";
     const spot = { clientX: origin.clientX, clientY: origin.clientY };
+    /** @type {MenuItem[][]} */
     const groups = edge ? this.edgeMenu(edge, spot)
       : ids.length > 1 ? this.selectionMenu(ids, spot)
         : ids.length ? this.cardMenu(ids[0], at)
@@ -3969,6 +4315,7 @@ class Board {
             item.grid(el);
             continue;
           }
+          if (!item.label || !item.run) continue;
           const button = this.menuChoice(el, item.label, item.run, item.icon || null);
           button.classList.add("fc-context-choice");
           if (!item.icon) button.classList.add("has-icon", "no-icon");
@@ -3983,17 +4330,20 @@ class Board {
     });
   }
   /** A shortcut as the menus show it: the user's own key for a command, or a fixed one. */
+  /** @param {string} id */
   menuKey(id) {
     return this.shortcuts.get(id) || "";
   }
   /** A panel opened from a menu item, where the menu was. */
+  /** @param {PointerLike} spot @param {string} label @param {BuildMenu} build */
   menuPanel(spot, label, build) {
     return () => this.showPopover(spot, label, build);
   }
+  /** @param {Point} at @param {PointerLike} spot */
   canvasMenu(at, spot) {
     return [
       [{ label: "粘贴到此处", icon: "clipboard-paste", key: "Mod+V", run: () => this.pasteAt(at) }],
-      [{ grid: (el) => {
+      [{ grid: (/** @type {HTMLElement} */ el) => {
         el.createDiv({ cls: "fc-popover-caption", text: "新建" });
         const grid = el.createDiv({ cls: "fc-menu-create" });
         for (const [kind, label, icon] of creationTools) {
@@ -4017,12 +4367,13 @@ class Board {
       ],
     ];
   }
+  /** @param {string} id @param {Point} at */
   cardMenu(id, at) {
     const node = this.nodes.find((n) => n.id === id);
     if (!node) return [];
     const kind = node.type === "text" ? node.folio?.kind || "note" : node.type;
     const column = [...columnContents(this.nodes)].find(([, members]) => members.some((m) => m.id === id))?.[0];
-    const file = node.type === "file" && this.view.app?.vault?.getAbstractFileByPath?.(node.file);
+    const file = node.type === "file" && node.file ? this.view.app?.vault?.getAbstractFileByPath?.(node.file) : null;
     const card = node.type !== "group";
     return [
       [
@@ -4045,7 +4396,7 @@ class Board {
         ...(column ? [{ label: "移出容器", icon: "fc-column-out", run: () => this.moveOutOfColumn(id, column) }] : []),
       ],
       [
-        ...(file ? [
+        ...(isVaultFile(file) ? [
           { label: "在新标签页打开", icon: "file-plus", run: () => this.view.app.workspace.getLeaf("tab").openFile(file) },
           { label: "在文件列表中显示", icon: "folder-open", run: () => this.revealFile(file) },
         ] : []),
@@ -4061,6 +4412,7 @@ class Board {
       [{ label: node.type === "group" ? "删除群组" : "删除卡片", icon: "trash-2", key: "Delete", danger: true, run: () => this.remove() }],
     ];
   }
+  /** @param {string[]} ids @param {PointerLike} spot */
   selectionMenu(ids, spot) {
     const nodes = this.nodes.filter((n) => ids.includes(n.id));
     const count = this.selectionRoots().length;
@@ -4087,8 +4439,10 @@ class Board {
       [{ label: "删除选中对象", icon: "trash-2", key: "Delete", danger: true, run: () => this.remove() }],
     ];
   }
+  /** @param {CanvasEdge} edge @param {PointerLike} spot */
   edgeMenu(edge, spot) {
     const route = edge.folio?.route || "curve";
+    /** @type {[EdgeRoute, string, string][]} */
     const routes = [["straight", "直线", "fc-route-straight"], ["curve", "曲线", "fc-route-curve"], ["elbow", "折线", "fc-route-elbow"]];
     return [
       [{ label: "反向", icon: "fc-reverse", run: () => this.reverseEdge() }],
@@ -4105,6 +4459,7 @@ class Board {
     ];
   }
   /** Cards on the clipboard as the canvas copies them, so a paste anywhere brings them back. */
+  /** @param {boolean} cut */
   async menuCopy(cut) {
     if (!this.selected.size) return;
     const packet = this.session.doc.fragment(cut ? this.selected : this.expanded(this.selected));
@@ -4116,6 +4471,7 @@ class Board {
     }
     if (cut && !this.life.signal.aborted) this.remove();
   }
+  /** @param {CanvasNode[]} nodes */
   plainTextOf(nodes) {
     return nodes.map((node) => {
       if (node.type === "file") return "[[" + node.file + "]]";
@@ -4123,7 +4479,9 @@ class Board {
       if (node.type !== "text") return node.label || "";
       const mm = node.folio?.kind === "mindmap" && readMindmap(node.folio);
       if (mm) {
+        /** @type {string[]} */
         const lines = [];
+        /** @param {MindmapTopic} topic @param {number} depth */
         const walk = (topic, depth) => {
           lines.push("  ".repeat(depth) + (depth ? "- " : "") + topic.text);
           for (const child of topic.children) walk(child, depth + 1);
@@ -4134,6 +4492,7 @@ class Board {
       return node.text || "";
     }).filter((text) => text.trim()).join("\n\n");
   }
+  /** @param {CanvasNode[]} nodes */
   async copyPlainText(nodes) {
     try {
       await this.dom.defaultView.navigator.clipboard.writeText(this.plainTextOf(nodes));
@@ -4142,9 +4501,10 @@ class Board {
     }
   }
   /** Several cards to the top (or bottom) of the stack in one step, keeping their order among themselves. */
+  /** @param {string[]} ids @param {boolean} front */
   reorderCards(ids, front) {
     const picked = new Set(ids);
-    this.commit((d) => {
+    this.commitNodes((d) => {
       const indexes = d.nodes.map((node, i) => node.type === "group" ? -1 : i).filter((i) => i >= 0);
       const cards = indexes.map((i) => d.nodes[i]);
       const moving = cards.filter((node) => picked.has(node.id));
@@ -4156,16 +4516,19 @@ class Board {
     });
   }
   /** A new text to the right of a card, joined to it by a line, in one step. */
+  /** @param {string} id */
   addConnected(id) {
     const node = this.nodes.find((n) => n.id === id);
     if (!node) return;
     const kind = TEXT_CREATE_KINDS.includes(this.prefs.doubleClick) ? this.prefs.doubleClick : "note";
     const fields = this.cardFields(kind);
-    const card = { id: uid(), ...fields };
-    card.x = this.snap(Math.round(node.x + node.width + 80));
-    card.y = this.snap(Math.round(node.y + node.height / 2 - card.height / 2));
+    const card = {
+      id: uid(), ...fields,
+      x: this.snap(Math.round(node.x + node.width + 80)),
+      y: this.snap(Math.round(node.y + node.height / 2 - fields.height / 2)),
+    };
     const edge = this.connectionEdge(uid(), { id, side: "right", t: 0.5 }, { id: card.id, side: "left", t: 0.5 });
-    if (["straight", "curve", "elbow"].includes(this.prefs.edgeRoute)) edge.folio.route = this.prefs.edgeRoute;
+    if (isEdgeRoute(this.prefs.edgeRoute)) edge.folio.route = this.prefs.edgeRoute;
     this.commit((d) => {
       (d.nodes ??= []).push(card);
       (d.edges ??= []).push(edge);
@@ -4174,26 +4537,30 @@ class Board {
     this.dom.defaultView.setTimeout(() => this.items.get(card.id)?.ctrl?.edit?.(), 0);
   }
   /** A card out of its container: beside it, the container closing the gap. */
+  /** @param {string} id @param {string} columnId */
   moveOutOfColumn(id, columnId) {
     const column = this.nodes.find((n) => n.id === columnId);
     if (!column) return;
-    this.commit((d) => {
+    this.commitNodes((d) => {
       const node = d.nodes.find((n) => n.id === id);
       if (!node) return;
       node.x = Math.round(column.x + column.width + 40);
     });
     this.select([id]);
   }
+  /** @param {import("obsidian").TFile} file */
   revealFile(file) {
-    const explorer = this.view.app?.internalPlugins?.getEnabledPluginById?.("file-explorer");
+    const explorer = /** @type {ExplorerApp} */ (this.view.app)?.internalPlugins?.getEnabledPluginById?.("file-explorer");
     if (explorer?.revealInFolder) explorer.revealInFolder(file);
     else new Notice("文件列表未启用。");
   }
   /** A text card as a table or a mind map, or a table back to text: the same place, one step. */
+  /** @param {string} id @param {string} to */
   convertCard(id, to) {
     const node = this.nodes.find((n) => n.id === id);
     if (!node || node.type !== "text") return;
     const text = node.text || "";
+    /** @type {Partial<CanvasNode>} */
     let fields;
     if (to === "table") {
       const lines = text.split(/\r?\n/).filter((line) => line.trim());
@@ -4203,18 +4570,9 @@ class Board {
     } else if (to === "mindmap") fields = mindmapFromOutline(text);
     else fields = { text, folio: { kind: "note" } };
     if (to === "table") {
-      const probe = this.world.createDiv({ cls: "fc-frame" });
-      probe.style.width = node.width + "px";
-      probe.classList.add("fc-measure-hidden");
-      try {
-        const table = renderTable(probe, { ...node, ...fields, width: node.width }, { isSelected: () => false });
-        Object.assign(fields, table.measure());
-        table.dispose();
-      } finally {
-        probe.remove();
-      }
+      Object.assign(fields, measureTable(this.world, { ...node, ...fields, width: node.width }));
     }
-    this.commit((d) => {
+    this.commitNodes((d) => {
       const target = d.nodes.find((n) => n.id === id);
       if (!target) return;
       const { folio: _vc, ...rest } = fields;
@@ -4227,6 +4585,7 @@ class Board {
     this.select([id]);
   }
   reverseEdge() {
+    /** @template T @param {Record<string,T>} object @param {string} a @param {string} b */
     const swap = (object, a, b) => {
       if (!object) return;
       const hasA = a in object, hasB = b in object;
@@ -4244,6 +4603,7 @@ class Board {
       if (typeof edge.folio.labelT === "number") edge.folio.labelT = Math.round((1 - edge.folio.labelT) * 1000) / 1000;
     });
   }
+  /** @param {Point} at */
   async pasteAt(at) {
     const win = this.dom.defaultView;
     const clipboard = win.navigator.clipboard;
@@ -4270,27 +4630,33 @@ class Board {
       if (!this.life.signal.aborted) new Notice("无法读取剪贴板，请使用系统粘贴快捷键。");
     }
   }
+  /** @param {Origin} origin */
   menu(origin) {
     const context = !origin.getBoundingClientRect;
     const commands = this.contextCommands();
     this.showPopover(origin, context ? "选区工具" : "更多画布工具", (el) => {
+      /** @param {string} label @param {()=>boolean|void|Promise<void>} run @param {string|null} [icon] */
       const act = (label, run, icon) => this.menuChoice(el, label, run, icon);
       if (context && commands.sections.length) {
         for (const command of commands.sections.flat()) {
           if (command.disabled) continue;
-          act(command.label, () => command.run(this.toolAnchor(command.label) || origin));
+          const choice = act(command.label, () => {
+            const anchor = this.toolAnchor(command.label);
+            if (!anchor && command.openAt) return command.openAt(origin);
+            return command.run(anchor || choice);
+          });
         }
         return;
       }
       // The creation tools kept off the rail, in the order set in the settings.
       for (const [kind, label, icon] of this.orderedTools().filter(([kind]) => this.toolHidden(kind)))
-        act(label, () => this.createFromTool(kind), icon);
+        act(label, () => { void this.createFromTool(kind); }, icon);
     });
   }
   /** Asks for a web address and adds it as a link card. */
   askLink() {
-    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the modal subclass below has its own this
-    const board = this;
+    /** @param {string} url */
+    const addLink = url => this.add({ type: "link", url });
     new (class extends Modal {
       onOpen() {
         this.modalEl.addClass("fc-link-modal");
@@ -4307,6 +4673,7 @@ class Board {
         actions.createEl("button", { text: "添加", type: "submit", cls: "mod-cta" });
         input.oninput = () => {
           input.removeAttribute("aria-invalid");
+          field.removeClass("is-invalid");
           hint.removeClass("is-error");
           hint.setText("粘贴或输入网址，省略 https:// 时会自动补上。");
         };
@@ -4316,10 +4683,11 @@ class Board {
           try {
             const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : "https://" + text);
             if (!["https:", "http:"].includes(url.protocol) || !url.hostname.includes(".")) throw Error();
-            board.add({ type: "link", url: url.href });
+            addLink(url.href);
             this.close();
           } catch {
             input.setAttribute("aria-invalid", "true");
+            field.addClass("is-invalid");
             hint.addClass("is-error");
             hint.setText("请输入完整的网址，例如 example.com 或 https://example.com");
             input.focus();
@@ -4332,18 +4700,22 @@ class Board {
   /** The creation tools in the order chosen in the settings; tools not listed keep their place after. */
   orderedTools() {
     const order = Array.isArray(this.prefs.toolOrder) ? this.prefs.toolOrder : [];
+    /** @param {string} kind */
     const rank = (kind) => { const i = order.indexOf(kind); return i < 0 ? order.length + creationTools.findIndex(([k]) => k === kind) : i; };
     return [...creationTools].sort(([a], [b]) => rank(a) - rank(b));
   }
+  /** @param {string} kind */
   toolHidden(kind) {
     return (Array.isArray(this.prefs.hiddenTools) ? this.prefs.hiddenTools : MORE_TOOLS).includes(kind);
   }
   /** A creation tool chosen from a menu: a card at the centre of the view, or the picker it needs. */
+  /** @param {string} kind */
   createFromTool(kind) {
     if (kind === "file") return this.pickVaultFile().then((path) => path && this.add({ type: "file", file: path }));
     if (kind === "link") return this.askLink();
     this.add(kind);
   }
+  /** @param {HTMLElement} parent @param {string} label @param {()=>boolean|void|Promise<void>} run @param {string|null} [icon] */
   menuChoice(parent, label, run, icon = null) {
     const button = parent.createEl("button", { type: "button", cls: "fc-menu-choice" });
     if (icon) {
@@ -4353,18 +4725,20 @@ class Board {
     button.createSpan({ text: label });
     button.onclick = () => {
       this.closePopover(true);
-      run();
+      void run();
     };
     return button;
   }
+  /** @param {string} label @param {string} icon @param {BuildMenu} build @param {boolean} [disabled] */
   popupTool(label, icon, build, disabled = false) {
-    return {
-      label, icon, popup: true, disabled,
-      run: (anchor) => this.showPopover(anchor, label, build),
-    };
+    /** @param {Origin} anchor */
+    const openAt = anchor => this.showPopover(anchor, label, build);
+    return { label, icon, popup: true, disabled, run: openAt, openAt };
   }
+  /** @returns {{ mode: string, sections: (ToolCommand & {openAt?:(anchor:Origin)=>void})[][] }} */
   contextCommands() {
     const createCopy = { label: "建副本", icon: "copy", run: () => this.duplicate() };
+    /** @param {string} label */
     const erase = (label) => ({
       label, icon: "trash-2", run: () => this.remove(), compact: true, danger: true,
     });
@@ -4401,11 +4775,12 @@ class Board {
     }
     const item = this.items.get([...this.selected][0]);
     if (!item) return { mode: "", sections: [] };
+    /** @type {ToolCommand[]} */
     const tools = (item.ctrl?.getTools?.() ?? []).map((command) => ({
       ...command,
       run: (anchor) => {
         this.closePopover();
-        command.run(anchor);
+        void command.run(anchor);
       },
     }));
     // Every card's toolbar has the same three parts: its own tools; the shared look (text, colour,
@@ -4423,7 +4798,9 @@ class Board {
       ].filter((section) => section.length),
     };
   }
+  /** @param {HTMLElement} el @param {boolean} distribute */
   arrangeMenu(el, distribute) {
+    /** @type {[string,"x"|"y",number?][]} */
     const choices = distribute ? [
       ["水平分布", "x"], ["垂直分布", "y"],
     ] : [
@@ -4434,25 +4811,28 @@ class Board {
     rows.forEach((row, index) => optionStrip(el, {
       title: distribute ? "分布" : index ? "纵向" : "横向",
       options: row.map(([label, axis, fraction]) => ({
-        value: label, label, art: distribute ? art.distribute(axis) : art.align(axis, fraction),
+        value: label, label, art: distribute ? art.distribute(axis) : art.align(axis, fraction ?? 0),
       })),
       onChange: (label) => {
-        const [, axis, fraction] = row.find(([name]) => name === label);
+        const [, axis, fraction] = /** @type {[string,"x"|"y",number?]} */ (row.find(([name]) => name === label));
         this.closePopover(true);
         this.arrange(distribute, axis, fraction);
         return false;
       },
     }));
   }
+  /** @param {(edge:EditableEdge)=>void} patch */
   applyEdge(patch) {
     this.commit((d) => {
       const edge = allEdges(d).find((item) => item.id === this.activeEdge);
       if (!edge) return;
       edge.folio = { ...edge.folio };
-      patch(edge);
+      patch(/** @type {EditableEdge} */ (edge));
     });
   }
+  /** @param {HTMLElement} el */
   routeMenu(el) {
+    /** @param {EditableEdge} edge */
     const reset = (edge) => {
       delete edge.folio.manualBend;
       delete edge.folio.bend;
@@ -4463,6 +4843,7 @@ class Board {
       options: [["straight", "直线"], ["curve", "曲线"], ["elbow", "折线"]]
         .map(([value, label]) => ({ value, label, art: art.route(value), text: label })),
       onChange: (route) => this.applyEdge((item) => {
+        if (!isEdgeRoute(route)) return;
         item.folio.route = route;
         reset(item);
       }),
@@ -4472,18 +4853,24 @@ class Board {
       onChange: () => { this.applyEdge(reset); return false; },
     });
   }
+  /** @param {HTMLElement} el @param {CanvasEdge} edge */
   styleMenu(el, edge) {
+    /** @param {string} label */
     const part = (label) => {
       const section = el.createDiv({ cls: "fc-popover-part" });
       section.createDiv({ cls: "fc-popover-caption", text: label });
       return section;
     };
     const colors = part("颜色").createDiv({ cls: "fc-edge-swatches" });
+    /** @type {[HTMLButtonElement,string][]} */
     const swatches = [];
+    /** @param {string} color @param {string} [palette] */
     const colorKey = (color, palette) => (color || "") + "|" + (palette === "light" && /^[1-6]$/.test(color) ? "light" : "");
+    /** @param {string} key */
     const markColor = (key) => {
       for (const [button, value] of swatches) button.setAttribute("aria-pressed", String(value === key));
     };
+    /** @param {string} palette @param {string[]} names @param {string[]} values */
     const addColors = (palette, names, values) => {
       for (const [i, name] of names.entries()) {
         const color = i === 6 ? "#595959" : String(i + 1);
@@ -4504,7 +4891,7 @@ class Board {
     };
     addColors("light", ["白", "灰", "雾蓝", "鼠尾草绿", "灰紫", "暖沙", "石墨灰"], inks);
     addColors("classic", ["红", "橙", "黄", "绿", "青", "紫"], classic);
-    markColor(colorKey(edge.color, edge.folio?.palette));
+    markColor(colorKey(edge.color ?? "", edge.folio?.palette));
     const line = part("线条");
     optionStrip(line, {
       title: "粗细", field: "edgeWidth", value: edge.folio?.width ?? 2,
@@ -4530,6 +4917,7 @@ class Board {
       }),
     });
   }
+  /** @param {HTMLElement} el @param {CanvasEdge} selected */
   edgeLabelMenu(el, selected) {
     const form = el.createEl("form", { cls: "fc-tool-form" });
     const label = form.createEl("label", { text: "连线标签" });
@@ -4547,6 +4935,7 @@ class Board {
       });
     };
   }
+  /** @param {HTMLElement} el @param {string[]} ids */
   geometryMenu(el, ids) {
     const selected = new Set(ids);
     const nodes = this.nodes.filter((node) => selected.has(node.id));
@@ -4554,6 +4943,7 @@ class Board {
     const [node] = nodes;
     const single = nodes.length === 1;
     const form = el.createEl("form", { cls: "fc-tool-form fc-dimension-form" });
+    /** @param {string} caption @param {keyof Rect} key @param {number} min */
     const inputFor = (caption, key, min) => {
       const label = form.createEl("label", { text: caption });
       const field = label.createEl("input", { type: "number" });
@@ -4574,13 +4964,14 @@ class Board {
     form.onsubmit = (e) => {
       e.preventDefault();
       if (!form.reportValidity()) return;
+      /** @type {Partial<CanvasNode>} */
       const fields = {};
       if (width.value !== "") fields.width = width.valueAsNumber;
       if (height.value !== "") fields.height = height.valueAsNumber;
       this.closePopover(true);
       if (!Object.keys(fields).length) return;
       if (single) this.patch(node.id, fields);
-      else this.commit((d) => {
+      else this.commitNodes((d) => {
         const resized = new Set();
         for (const item of d.nodes) {
           if (!selected.has(item.id) || Object.entries(fields).every(([k, value]) => item[k] === value)) continue;
@@ -4603,8 +4994,9 @@ class Board {
       });
     }
   }
+  /** @param {string} id @param {boolean} front */
   reorderCard(id, front) {
-    this.commit((d) => {
+    this.commitNodes((d) => {
       const indexes = d.nodes.map((node, i) => node.type === "group" ? -1 : i).filter((i) => i >= 0);
       const cards = indexes.map((i) => d.nodes[i]);
       const at = cards.findIndex((node) => node.id === id);
@@ -4630,7 +5022,7 @@ class Board {
       isInput(this.dom.activeElement) &&
       this.host.contains(this.dom.activeElement)
     )
-      this.dom.activeElement.blur();
+      /** @type {HTMLElement} */ (this.dom.activeElement).blur();
   }
   destroy() {
     this.hideTooltip?.();
@@ -4647,4 +5039,4 @@ class Board {
     this.host.replaceChildren();
   }
 }
-module.exports = { Board, arrangeCommands, backgroundStrip, boardShortcuts, DEFAULT_PREFERENCES, MORE_TOOLS, TEXT_CREATE_KINDS, creationTools, toolIcon };
+export { Board, arrangeCommands, backgroundStrip, boardShortcuts, DEFAULT_PREFERENCES, MORE_TOOLS, TEXT_CREATE_KINDS, creationTools, toolIcon };

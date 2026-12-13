@@ -1,8 +1,55 @@
-"use strict";
+/** @typedef {import("./types").CanvasData} CanvasData */
+/** @typedef {import("./types").CanvasNode} CanvasNode */
+
+/**
+ * A rewritten link: the replacement text plus a stable key for the
+ * (prior target, destination) pair, so repeated renames stay consistent.
+ * @typedef {object} LinkChange
+ * @property {string} value
+ * @property {string} key
+ */
+
+/**
+ * Rewrites one link target found in Markdown source. Returns null to leave the
+ * target untouched.
+ * @typedef {(target: string) => LinkChange | null} LinkRewriter
+ */
+
+/**
+ * A half-open character range in the Markdown source that must not be scanned
+ * for links (code fences, indented blocks, HTML literals).
+ * @typedef {object} LiteralRange
+ * @property {number} start
+ * @property {number} end
+ */
+
+/**
+ * Options for {@link createRewrite}.
+ * @typedef {object} RewriteOptions
+ * @property {boolean} [folder] Whether the renamed path is a folder.
+ * @property {string} [sourcePath] Path of the canvas file being rewritten.
+ * @property {(path: string, sourcePath: string) => string | { path?: string } | null | undefined} [resolve]
+ * Resolves a basename in the vault, for links without an explicit path.
+ */
+
+/**
+ * The pair of rewriters built from one rename: `storedPath` adjusts stored file
+ * paths, `link` adjusts `[[...]]` link targets.
+ * @typedef {object} PathRewrite
+ * @property {(path: string) => string} storedPath
+ * @property {LinkRewriter} link
+ */
 
 const MARKDOWN_KINDS = new Set(["note", "text", "sticky", "callout", "table", "swatch"]);
 const TICK = String.fromCharCode(96);
 
+/**
+ * Normalizes a vault-relative path, resolving `.` and `..` against `base`.
+ * Returns null for URLs, absolute system paths and malformed input.
+ * @param {unknown} path
+ * @param {string} [base]
+ * @returns {string | null}
+ */
 function canonicalPath(path, base = "") {
   if (typeof path !== "string" || !path || /[\\\0\r\n]/.test(path) || /^[a-z][\w+.-]*:/i.test(path)) return null;
   const parts = path.startsWith("/") || !base ? [] : base.split("/");
@@ -18,10 +65,19 @@ function canonicalPath(path, base = "") {
   return parts.join("/");
 }
 
+/**
+ * @param {string} path
+ * @returns {string}
+ */
 function parentPath(path) {
   return path?.slice(0, Math.max(0, path.lastIndexOf("/"))) ?? "";
 }
 
+/**
+ * @param {string} from
+ * @param {string} to
+ * @returns {string}
+ */
 function relativePath(from, to) {
   const base = from ? from.split("/") : [];
   const target = to.split("/");
@@ -30,15 +86,27 @@ function relativePath(from, to) {
   return (shared === base.length ? "./" : "../".repeat(base.length - shared)) + target.slice(shared).join("/");
 }
 
+/**
+ * @param {string} path
+ * @returns {boolean}
+ */
 function isMarkdown(path) {
   return /\.md$/i.test(path);
 }
 
+/**
+ * Builds the rewriters for one rename or move of a file or folder.
+ * @param {string} oldPath
+ * @param {string} newPath
+ * @param {RewriteOptions} [options]
+ * @returns {PathRewrite | null}
+ */
 function createRewrite(oldPath, newPath, { folder, sourcePath, resolve } = {}) {
   const old = canonicalPath(oldPath);
   const next = canonicalPath(newPath);
   if (!old || !next || old === next) return null;
   const isFolder = folder ?? (!/\.[^/]+$/.test(old) || oldPath.endsWith("/"));
+  /** @type {(path: string, from?: string, to?: string) => string} */
   const mapPath = (path, from = old, to = next) => {
     if (path === from || (isFolder && path.startsWith(from + "/"))) return to + path.slice(from.length);
     return path;
@@ -48,6 +116,12 @@ function createRewrite(oldPath, newPath, { folder, sourcePath, resolve } = {}) {
   const fromDirectory = parentPath(beforeSource);
   const toDirectory = parentPath(source);
 
+  /**
+   * Adjusts a stored path (a card's `file` or `background`), keeping any
+   * `#heading` or `|alias` suffix. Non-strings pass through unchanged.
+   * @param {string} path
+   * @returns {string}
+   */
   function storedPath(path) {
     if (typeof path !== "string") return path;
     const split = path.indexOf("#");
@@ -57,16 +131,23 @@ function createRewrite(oldPath, newPath, { folder, sourcePath, resolve } = {}) {
     return destination === value ? path : destination + suffix;
   }
 
+  /**
+   * Rewrites one `[[...]]` link target, choosing the representation (relative,
+   * absolute or basename) that keeps working from the canvas file's location.
+   * @param {string} path
+   * @returns {LinkChange | null}
+   */
   function link(path) {
     const absolute = path.startsWith("/");
     const relative = /^\.\.?\//.test(path);
     const normalized = canonicalPath(path, relative ? fromDirectory : "");
     if (!normalized || (relative && !source)) return null;
 
+    /** @type {string | undefined} */
     let prior;
     if (absolute || relative || normalized.includes("/")) {
       if (mapPath(normalized) !== normalized) prior = normalized;
-      if (isMarkdown(old) && normalized === old.slice(0, -3)) prior = old;
+      if (old && isMarkdown(old) && normalized === old.slice(0, -3)) prior = old;
     }
     if (!prior && !absolute && !relative && typeof resolve === "function") {
       const resolved = resolve(path, beforeSource);
@@ -92,6 +173,13 @@ function createRewrite(oldPath, newPath, { folder, sourcePath, resolve } = {}) {
   return { storedPath, link };
 }
 
+/**
+ * Applies `rewrite` to the target of one `[[...]]` inner text, preserving the
+ * alias and escaping around it.
+ * @param {string} raw
+ * @param {LinkRewriter} rewrite
+ * @returns {LinkChange | null}
+ */
 function targetChange(raw, rewrite) {
   const split = raw.search(/[|#]/);
   const escapedPipe = split > 0 && raw[split] === "|" && raw[split - 1] === "\\";
@@ -108,6 +196,12 @@ function targetChange(raw, rewrite) {
   };
 }
 
+/**
+ * End offset just past the inline-code span starting at `start`.
+ * @param {string} text
+ * @param {number} start
+ * @returns {number}
+ */
 function inlineCodeEnd(text, start) {
   let end = start;
   while (text[end] === TICK) end++;
@@ -121,6 +215,13 @@ function inlineCodeEnd(text, start) {
   return end;
 }
 
+/**
+ * End offset just past the literal starting at `start` (inline code, comment,
+ * HTML tag or raw block), or `start` when the position begins ordinary text.
+ * @param {string} text
+ * @param {number} start
+ * @returns {number}
+ */
 function literalEnd(text, start) {
   if (text[start] === TICK) return inlineCodeEnd(text, start);
   if (text.startsWith("<!--", start) || text.startsWith("%%", start)) {
@@ -144,6 +245,15 @@ function literalEnd(text, start) {
   return start;
 }
 
+/**
+ * Rewrites every `[[...]]` link in `text` outside the protected `ranges`,
+ * appending each applied change's key to `keys`.
+ * @param {string} text
+ * @param {LinkRewriter} rewrite
+ * @param {string[]} keys
+ * @param {LiteralRange[]} ranges
+ * @returns {string}
+ */
 function rewriteInline(text, rewrite, keys, ranges) {
   let output = "";
   let last = 0;
@@ -181,10 +291,20 @@ function rewriteInline(text, rewrite, keys, ranges) {
   return output + text.slice(last);
 }
 
+/**
+ * Rewrites links in one Markdown document, skipping fenced, indented and HTML
+ * literal ranges so links inside code stay untouched.
+ * @param {string} text
+ * @param {LinkRewriter} rewrite
+ * @returns {{ output: string, keys: string[] }}
+ */
 function rewriteMarkdown(text, rewrite) {
+  /** @type {string[]} */
   const keys = [];
+  /** @type {LiteralRange[]} */
   const ranges = [];
   let cursor = 0;
+  /** @type {string | undefined} */
   let fence;
   for (const line of text.match(/[^\r\n]+(?:\r\n|\n|\r)?|\r\n|\n|\r/g) ?? []) {
     const body = line.replace(/^(?:[ \t]{0,3}>[ \t]?)+/, "");
@@ -201,6 +321,13 @@ function rewriteMarkdown(text, rewrite) {
   return { output, keys };
 }
 
+/**
+ * Rewrites links inside one text-like card's Markdown body. Returns whether the
+ * card text changed. Non-Markdown cards and missing text are left alone.
+ * @param {CanvasNode} node
+ * @param {LinkRewriter} rewrite
+ * @returns {boolean}
+ */
 function relinkText(node, rewrite) {
   if (node.folio?.kind && !MARKDOWN_KINDS.has(node.folio.kind)) return false;
   if (typeof node.text !== "string") return false;
@@ -210,6 +337,16 @@ function relinkText(node, rewrite) {
   return true;
 }
 
+/**
+ * Updates every reference to `oldPath` in the parsed canvas `data`: Markdown
+ * link targets in text-like cards and stored `file`/`background` paths on the
+ * other cards. Returns whether anything changed.
+ * @param {CanvasData} data
+ * @param {string} oldPath
+ * @param {string} newPath
+ * @param {RewriteOptions} [options]
+ * @returns {boolean}
+ */
 function relink(data, oldPath, newPath, options) {
   const rewrite = createRewrite(oldPath, newPath, options);
   if (!rewrite || !Array.isArray(data?.nodes)) return false;
@@ -230,4 +367,4 @@ function relink(data, oldPath, newPath, options) {
   return changed;
 }
 
-module.exports = { relink };
+export { relink };

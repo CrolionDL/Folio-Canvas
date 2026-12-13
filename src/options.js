@@ -2,6 +2,15 @@
 // weight, a typeface) laid out in a row, instead of a native drop-down.
 const SVG = "http://www.w3.org/2000/svg";
 
+/**
+ * Creates an HTML element, sets its class and text, and appends it to parent.
+ * @template {keyof HTMLElementTagNameMap} [T="div"]
+ * @param {Element} parent
+ * @param {T} tag
+ * @param {string} [className]
+ * @param {string} [text]
+ * @returns {HTMLElementTagNameMap[T]}
+ */
 function el(parent, tag, className, text) {
   const node = parent.ownerDocument.createElement(tag);
   if (className) node.className = className;
@@ -10,6 +19,13 @@ function el(parent, tag, className, text) {
   return node;
 }
 
+/**
+ * Creates an SVG element, sets its attributes, and appends it to parent.
+ * @param {Element} parent
+ * @param {string} tag
+ * @param {SvgAttrs} [attributes]
+ * @returns {SVGElement}
+ */
 function draw(parent, tag, attributes = {}) {
   const node = parent.ownerDocument.createElementNS(SVG, tag);
   for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
@@ -17,6 +33,13 @@ function draw(parent, tag, attributes = {}) {
   return node;
 }
 
+/**
+ * An empty sample sheet with the shared option-art styling.
+ * @param {Element} parent
+ * @param {number} [width]
+ * @param {number} [height]
+ * @returns {SVGElement}
+ */
 function sheet(parent, width = 28, height = 20) {
   return draw(parent, "svg", {
     viewBox: `0 0 ${width} ${height}`, width, height, "aria-hidden": "true", class: "fc-option-art",
@@ -24,12 +47,57 @@ function sheet(parent, width = 28, height = 20) {
   });
 }
 
+/**
+ * True when both values stringify to the same text.
+ * @param {string | number | boolean | undefined} a
+ * @param {string | number | boolean | undefined} b
+ * @returns {boolean}
+ */
 const same = (a, b) => String(a ?? "") === String(b ?? "");
+
+/**
+ * SVG attributes for draw(): numbers and booleans are stringified onto the element.
+ * @typedef {Record<string, string | number | boolean>} SvgAttrs
+ */
+
+/**
+ * One choice in an option strip: the value it stands for, its tooltip label, and the sample drawn for it.
+ * @template {string | number | boolean} [Value=string]
+ * @typedef {object} StripOption
+ * @property {Value} value
+ * @property {string} label
+ * @property {(parent: HTMLElement) => void} [art]
+ * @property {string} [text]
+ * @property {Partial<CSSStyleDeclaration>} [style]
+ */
+
+/**
+ * The labelled row of drawn choices built by {@link optionStrip}.
+ * @template {string | number | boolean} [Value=string]
+ * @typedef {object} StripConfig
+ * @property {string} [title]
+ * @property {string} [field]
+ * @property {Array<StripOption<Value>>} options
+ * @property {Value} [value]
+ * @property {(value: Value, option: StripOption<Value>) => boolean | void} onChange
+ * @property {boolean} [wrap]
+ * @property {boolean} [compact]
+ * @property {boolean} [tiles]
+ */
+
+/**
+ * The strip element optionStrip returns: the div it builds, plus its current value as a string.
+ * @typedef {HTMLDivElement & { readonly value: string }} OptionStripElement
+ */
 
 /**
  * A labelled row of drawn choices.
  * options: [{ value, label, art?(svgParent, doc) , text? }]
  * Returns the strip element; `strip.value` reads the current choice.
+ * @template {string | number | boolean} [Value=string]
+ * @param {Element} parent
+ * @param {StripConfig<Value>} config
+ * @returns {OptionStripElement}
  */
 function optionStrip(parent, { title, field, options, value, onChange, wrap = false, compact = false, tiles = false }) {
   const block = el(parent, "div", "fc-option-block");
@@ -47,6 +115,7 @@ function optionStrip(parent, { title, field, options, value, onChange, wrap = fa
     strip.style.setProperty("--fc-option-columns", String(options.length));
   }
   let current = value;
+  /** @type {Array<{ button: HTMLButtonElement, option: StripOption<Value> }>} */
   const buttons = [];
   const paint = () => {
     const chosen = Math.max(0, buttons.findIndex(({ option }) => same(option.value, current)));
@@ -73,11 +142,12 @@ function optionStrip(parent, { title, field, options, value, onChange, wrap = fa
   }
   // The strip is one tab stop; arrows move between its choices.
   strip.addEventListener("keydown", (event) => {
+    /** @type {Record<string, number>} */
     const keys = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
     if (event.key === "Enter" || event.key === " ") event.stopPropagation();
     if (!(event.key in keys) && event.key !== "Home" && event.key !== "End") return;
     const list = buttons.map(b => b.button);
-    const at = list.indexOf(event.target);
+    const at = list.findIndex(button => button === event.target);
     if (at < 0) return;
     event.preventDefault();
     event.stopPropagation();
@@ -89,18 +159,38 @@ function optionStrip(parent, { title, field, options, value, onChange, wrap = fa
   Object.defineProperty(strip, "value", { get: () => String(current ?? "") });
   strip.dataset.canvasControl = "true";
   paint();
-  return strip;
+  return /** @type {OptionStripElement} */ (strip);
 }
 
 // ── drawn samples ──────────────────────────────────────────
 
+/**
+ * Draws one sample of an option into the option's button.
+ * @typedef {(parent: HTMLElement) => void} ArtFn
+ */
 const art = {
-  /** Samples for the 排列 panel: packs, sorts, a random scatter, a stack and the four pushes. */
+  /**
+   * Samples for the 排列 panel: packs, sorts, a random scatter, a stack and the four pushes.
+   * @param {string} kind
+   * @returns {ArtFn}
+   */
   arrange(kind) {
     if (["row", "column", "grid"].includes(kind)) return art.pack(kind);
     return (parent) => {
       const s = sheet(parent, 22, 22);
+      /**
+       * @param {number} x
+       * @param {number} y
+       * @param {number} w
+       * @param {number} h
+       * @param {SvgAttrs} [extra]
+       */
       const block = (x, y, w, h, extra = {}) => draw(s, "rect", { x, y, width: w, height: h, rx: 1.3, fill: "currentColor", stroke: "none", ...extra });
+      /**
+       * @param {number} x
+       * @param {number} y
+       * @param {string} text
+       */
       const letter = (x, y, text) => {
         const t = draw(s, "text", { x, y, "font-size": 7.5, "font-weight": 600, fill: "currentColor", stroke: "none", "text-anchor": "middle" });
         t.textContent = text;
@@ -110,7 +200,7 @@ const art = {
         letter(6, 19, "Z");
         draw(s, "path", { d: "M15 4 V18 M11.5 14.5 L15 18 L18.5 14.5", "stroke-width": 1.5 });
       } else if (kind === "by-added") {
-        [[4.5, "1"], [11, "2"], [17.5, "3"]].forEach(([y, n]) => {
+        /** @type {Array<[number, string]>} */ ([[4.5, "1"], [11, "2"], [17.5, "3"]]).forEach(([y, n]) => {
           letter(4.5, y + 2.6, n);
           draw(s, "path", { d: `M9 ${y} H19`, "stroke-width": 1.6 });
         });
@@ -136,24 +226,39 @@ const art = {
       }
     };
   },
-  /** Where the creation toolbar sits: a canvas outline with the bar on one side. */
+  /**
+   * Where the creation toolbar sits: a canvas outline with the bar on one side.
+   * @param {string} side
+   * @returns {ArtFn}
+   */
   toolbarSide(side) {
     return (parent) => {
       const s = sheet(parent, 28, 20);
       draw(s, "rect", { x: 2, y: 2, width: 24, height: 16, rx: 2.5, "stroke-width": 1.3 });
-      const bar = { right: [21, 5, 3, 10], left: [4, 5, 3, 10], top: [8, 4, 12, 3], bottom: [8, 13, 12, 3] }[side];
+      /** @type {number[]} */
+      const bar = { right: [21, 5, 3, 10], left: [4, 5, 3, 10], top: [8, 4, 12, 3], bottom: [8, 13, 12, 3] }[side] ?? [21, 5, 3, 10];
       draw(s, "rect", { x: bar[0], y: bar[1], width: bar[2], height: bar[3], rx: 1.5, fill: "currentColor", stroke: "none" });
     };
   },
-  /** Toolbar button size: one button drawn small, medium or large. */
+  /**
+   * Toolbar button size: one button drawn small, medium or large.
+   * @param {string} size
+   * @returns {ArtFn}
+   */
   toolbarSize(size) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
+      /** @type {number} */
       const r = { compact: 4.5, normal: 6.5, large: 8.5 }[size] || 6.5;
       draw(s, "circle", { cx: 11, cy: 11, r, "stroke-width": 1.4 });
       draw(s, "circle", { cx: 11, cy: 11, r: r * 0.35, fill: "currentColor", stroke: "none" });
     };
   },
+  /**
+   * A sample border: solid, dashed, dotted, or a faded crossed box for none.
+   * @param {string} style
+   * @returns {ArtFn}
+   */
   border(style) {
     return (parent) => {
       const s = sheet(parent);
@@ -169,18 +274,34 @@ const art = {
       });
     };
   },
+  /**
+   * A horizontal line drawn at the given stroke width.
+   * @param {number} width
+   * @returns {ArtFn}
+   */
   weight(width) {
     return (parent) => {
       const s = sheet(parent);
       draw(s, "path", { d: "M4 10 H24", "stroke-width": Math.min(7, Math.max(1, width)) });
     };
   },
+  /**
+   * A straight connector, solid or dashed.
+   * @param {boolean} dashed
+   * @returns {ArtFn}
+   */
   dash(dashed) {
     return (parent) => {
       const s = sheet(parent);
       draw(s, "path", { d: "M3 10 H25", "stroke-width": 2, ...(dashed ? { "stroke-dasharray": "4 3" } : {}) });
     };
   },
+  /**
+   * A connector with optional arrowheads at either end.
+   * @param {boolean} start
+   * @param {boolean} end
+   * @returns {ArtFn}
+   */
   arrows(start, end) {
     return (parent) => {
       const s = sheet(parent, 32, 20);
@@ -189,6 +310,11 @@ const art = {
       if (start) draw(s, "path", { d: "M9 5.5 L3.5 10 L9 14.5 Z", fill: "currentColor", "stroke-width": 1 });
     };
   },
+  /**
+   * A connector drawn straight, curved, or as an elbow.
+   * @param {string} kind
+   * @returns {ArtFn}
+   */
   route(kind) {
     return (parent) => {
       const s = sheet(parent);
@@ -198,6 +324,10 @@ const art = {
       draw(s, "circle", { cx: 24, cy: 4, r: 1.8, fill: "currentColor", stroke: "none" });
     };
   },
+  /**
+   * A dashed curve above the straight line it bends back to.
+   * @returns {ArtFn}
+   */
   resetBend() {
     return (parent) => {
       const s = sheet(parent);
@@ -205,6 +335,12 @@ const art = {
       draw(s, "path", { d: "M4 14 H24", "stroke-width": 1.8 });
     };
   },
+  /**
+   * Bars pushed against a guide at the given fraction along one axis.
+   * @param {string} axis
+   * @param {number} fraction
+   * @returns {ArtFn}
+   */
   align(axis, fraction) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -226,6 +362,11 @@ const art = {
       }
     };
   },
+  /**
+   * Evenly spaced bars across one axis.
+   * @param {string} axis
+   * @returns {ArtFn}
+   */
   distribute(axis) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -237,6 +378,11 @@ const art = {
       else draw(s, "path", { d: "M19.5 2 V20", opacity: 0.5 });
     };
   },
+  /**
+   * A row, column or grid of square cells.
+   * @param {string} kind
+   * @returns {ArtFn}
+   */
   pack(kind) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -246,6 +392,11 @@ const art = {
       for (const [x, y] of cells) draw(s, "rect", { x, y, width: size, height: size, rx: 1.3, fill: "currentColor", stroke: "none" });
     };
   },
+  /**
+   * Text lines aligned left, centred or right.
+   * @param {string} where
+   * @returns {ArtFn}
+   */
   textAlign(where) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -255,16 +406,27 @@ const art = {
       });
     };
   },
+  /**
+   * A filled dot sized for a stroke of the given width.
+   * @param {number} width
+   * @returns {ArtFn}
+   */
   dot(width) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
       draw(s, "circle", { cx: 11, cy: 11, r: Math.max(1, Math.min(9, width / 2 + 0.5)), fill: "currentColor", stroke: "none" });
     };
   },
+  /**
+   * A card shape: rectangle, small or large rounded corners, pill, underline, or the theme default.
+   * @param {string} kind
+   * @returns {ArtFn}
+   */
   shape(kind) {
     return (parent) => {
       const s = sheet(parent);
-      const rx = { rect: 0.5, "rounded-sm": 2.5, rounded: 4.5, pill: 7 }[kind];
+      /** @type {number} */
+      const rx = { rect: 0.5, "rounded-sm": 2.5, rounded: 4.5, pill: 7 }[kind] ?? 0;
       if (kind === "underline") {
         draw(s, "path", { d: "M5 15 H23", "stroke-width": 1.8 });
         draw(s, "path", { d: "M8 9 H20", opacity: 0.45 });
@@ -275,6 +437,11 @@ const art = {
       }
     };
   },
+  /**
+   * A card outline at one of three sizes.
+   * @param {number} level
+   * @returns {ArtFn}
+   */
   scale(level) {
     return (parent) => {
       const s = sheet(parent);
@@ -283,12 +450,23 @@ const art = {
       draw(s, "path", { d: `M${14 - w / 2 + 3} 10 H${14 + w / 2 - 3}`, opacity: 0.6 });
     };
   },
+  /**
+   * A text glyph with optional CSS style overrides.
+   * @param {string} text
+   * @param {Partial<CSSStyleDeclaration>} [style]
+   * @returns {ArtFn}
+   */
   glyph(text, style = {}) {
     return (parent) => {
       const span = el(parent, "span", "fc-option-glyph", text);
       Object.assign(span.style, style);
     };
   },
+  /**
+   * Two overlapping cards; front picks which one sits on top.
+   * @param {boolean} front
+   * @returns {ArtFn}
+   */
   layer(front) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -299,6 +477,11 @@ const art = {
       draw(s, "rect", { ...over, fill: "currentColor", "fill-opacity": 0.85, stroke: "currentColor" });
     };
   },
+  /**
+   * A filled square taking the given fraction of the sheet.
+   * @param {number} fraction
+   * @returns {ArtFn}
+   */
   size(fraction) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -307,6 +490,11 @@ const art = {
       draw(s, "rect", { x: 2.5, y: 19.5 - side, width: side, height: side, rx: 2, fill: "currentColor", "fill-opacity": 0.18, "stroke-width": 1.5 });
     };
   },
+  /**
+   * A locked (diagonal) or free aspect marker.
+   * @param {boolean} locked
+   * @returns {ArtFn}
+   */
   ratio(locked) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -315,7 +503,11 @@ const art = {
       else draw(s, "path", { d: "M19 11 H21 M11 16 V18.5 M16.5 16 L20 19", opacity: 0.6 });
     };
   },
-  /** A shape and its mirror image across a dashed axis ('h' mirrors left to right, 'v' top to bottom). */
+  /**
+   * A shape and its mirror image across a dashed axis ('h' mirrors left to right, 'v' top to bottom).
+   * @param {string} axis
+   * @returns {ArtFn}
+   */
   flip(axis) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -325,7 +517,12 @@ const art = {
       draw(g, "path", { d: "M13.5 6 L19 16 H13.5 Z", "stroke-width": 1.3 });
     };
   },
-  /** A frame of the given width:height, or free corners for no fixed proportions. */
+  /**
+   * A frame of the given width:height, or free corners for no fixed proportions.
+   * @param {number} width
+   * @param {number} height
+   * @returns {ArtFn}
+   */
   aspect(width, height) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -338,12 +535,22 @@ const art = {
       draw(s, "rect", { x: 11 - w / 2, y: 11 - h / 2, width: w, height: h, rx: 1.6, "stroke-width": 1.6 });
     };
   },
+  /**
+   * A corner arc of the given radius.
+   * @param {number} r
+   * @returns {ArtFn}
+   */
   radius(r) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
       draw(s, "path", { d: `M4 19 V${4 + r} ${r ? `Q4 4 ${4 + r} 4` : ""} H19`, "stroke-width": 1.8 });
     };
   },
+  /**
+   * A card with a soft shadow at one of two depths.
+   * @param {number} level
+   * @returns {ArtFn}
+   */
   shadow(level) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -352,6 +559,11 @@ const art = {
       draw(s, "rect", { x: 4, y: 4, width: 13, height: 11, rx: 2.5, fill: "var(--background-primary, #fff)", "stroke-width": 1.4 });
     };
   },
+  /**
+   * A card with or without its caption strip.
+   * @param {boolean} shown
+   * @returns {ArtFn}
+   */
   caption(shown) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -360,6 +572,11 @@ const art = {
       if (shown) draw(s, "path", { d: "M3 3.5 H12", "stroke-width": 1.8 });
     };
   },
+  /**
+   * A dots or lines grid over a faint card.
+   * @param {string} kind
+   * @returns {ArtFn}
+   */
   grid(kind) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -369,7 +586,11 @@ const art = {
       if (kind === "lines") draw(s, "path", { d: "M8.2 3 V19 M13.8 3 V19 M3 8.2 H19 M3 13.8 H19", "stroke-width": 0.9, opacity: 0.8 });
     };
   },
-  /** The 边框连线点 setting: a card, and (on) a point on its edge with a line leaving it. */
+  /**
+   * The 边框连线点 setting: a card, and (on) a point on its edge with a line leaving it.
+   * @param {boolean} drop
+   * @returns {ArtFn}
+   */
   emptyText(drop) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -378,6 +599,11 @@ const art = {
       else draw(s, "path", { d: "M7 11 H8", "stroke-width": 1.6 });
     };
   },
+  /**
+   * A card, and (on) a connector point appearing on its edge.
+   * @param {boolean} on
+   * @returns {ArtFn}
+   */
   connectHover(on) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -388,6 +614,11 @@ const art = {
       }
     };
   },
+  /**
+   * Grid dots with a snapped or free-floating square.
+   * @param {boolean} on
+   * @returns {ArtFn}
+   */
   snap(on) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -397,6 +628,10 @@ const art = {
       else draw(s, "rect", { x: 6.5, y: 8, width: 7, height: 7, rx: 1.4, "stroke-width": 1.3 });
     };
   },
+  /**
+   * A dashed container with two text lines.
+   * @returns {ArtFn}
+   */
   boundary() {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -405,6 +640,10 @@ const art = {
       draw(s, "rect", { x: 6, y: 12, width: 7, height: 3, rx: 1, fill: "currentColor", stroke: "none", opacity: 0.55 });
     };
   },
+  /**
+   * A mind-map summary: three bars, a brace, and a summary node.
+   * @returns {ArtFn}
+   */
   summary() {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -413,6 +652,11 @@ const art = {
       draw(s, "rect", { x: 15.5, y: 8.5, width: 5, height: 5, rx: 1.2, "stroke-width": 1.3 });
     };
   },
+  /**
+   * A container, tinted or not.
+   * @param {boolean} on
+   * @returns {ArtFn}
+   */
   tint(on) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -420,11 +664,18 @@ const art = {
         ...(on ? { fill: "currentColor", "fill-opacity": 0.16 } : {}) });
     };
   },
+  /**
+   * Three rows with one grown, shrunk or moved across a dashed span.
+   * @param {string} kind
+   * @returns {ArtFn}
+   */
   span(kind) {
     return (parent) => {
       const s = sheet(parent, 22, 22);
-      const covered = { "grow-start": [0, 2], "grow-end": [0, 2], "shrink-start": [1, 2], "shrink-end": [0, 1] }[kind];
-      const changed = { "grow-start": 0, "grow-end": 2, "shrink-start": 0, "shrink-end": 2 }[kind];
+      /** @type {number[]} */
+      const covered = { "grow-start": [0, 2], "grow-end": [0, 2], "shrink-start": [1, 2], "shrink-end": [0, 1] }[kind] ?? [0, 2];
+      /** @type {number} */
+      const changed = { "grow-start": 0, "grow-end": 2, "shrink-start": 0, "shrink-end": 2 }[kind] ?? 2;
       const grows = kind.startsWith("grow");
       [3, 9, 15].forEach((y, i) => draw(s, "rect", {
         x: 5, y: y + 0.5, width: 12, height: 3.5, rx: 1, stroke: "none",
@@ -434,7 +685,11 @@ const art = {
       draw(s, "rect", { x: 2.5, y: top, width: 17, height: bottom - top, rx: 2.5, "stroke-dasharray": "2.5 1.8", "stroke-width": 1.1 });
     };
   },
-  /** A miniature of a card kind, or a crossed-out card for "create nothing". */
+  /**
+   * A miniature of a card kind, or a crossed-out card for "create nothing".
+   * @param {string} kind
+   * @returns {ArtFn}
+   */
   card(kind) {
     return (parent) => {
       const s = sheet(parent, 28, 22);
@@ -474,7 +729,11 @@ const art = {
       draw(s, "path", { d: "M5 6 H23 M5 11 H21 M5 16 H15", "stroke-width": 1.5, opacity: 0.8 });
     };
   },
-  /** Dragging the blank board: a selection box, or a hand that pans. */
+  /**
+   * Dragging the blank board: a selection box, or a hand that pans.
+   * @param {string} mode
+   * @returns {ArtFn}
+   */
   blankDrag(mode) {
     return (parent) => {
       const s = sheet(parent, 28, 22);
@@ -487,7 +746,11 @@ const art = {
       draw(s, "path", { d: "M17 12 L17 20.5 L19.4 18.3 L21.2 21.8 L22.8 21 L21 17.6 L24.2 17.3 Z", fill: "currentColor", "stroke-width": 0.8 });
     };
   },
-  /** A grid spacing: two cells drawn at that pitch. */
+  /**
+   * A grid spacing: two cells drawn at that pitch.
+   * @param {number} size
+   * @returns {ArtFn}
+   */
   pitch(size) {
     return (parent) => {
       const s = sheet(parent, 28, 22);
@@ -497,6 +760,10 @@ const art = {
           draw(s, "circle", { cx: x, cy: y, r: 1, fill: "currentColor", stroke: "none" });
     };
   },
+  /**
+   * A circle split into light and dark halves.
+   * @returns {ArtFn}
+   */
   themeDefault() {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -514,16 +781,31 @@ const CARD = { x: 3.5, y: 4.5, width: 17, height: 15, rx: 3 };
 // A soft fill marks what sets each kind apart (a header row, a folded corner, a lead topic…).
 const TINT = { fill: "currentColor", "fill-opacity": 0.22, stroke: "none" };
 // Full-height marks share a 17-unit box centred on (12,12).
+/**
+ * The shared calendar header: a rounded frame with a tinted header band.
+ * @param {SVGElement} s
+ */
 function calendarFrame(s) {
   draw(s, "rect", { x: 3.5, y: 5.5, width: 17, height: 15, rx: 2.8 });
   draw(s, "path", { d: "M3.5 8.3 A2.8 2.8 0 0 1 6.3 5.5 H17.7 A2.8 2.8 0 0 1 20.5 8.3 V10 H3.5 Z", ...TINT });
   draw(s, "path", { d: "M3.5 10 H20.5 M8 3.5 V7 M16 3.5 V7" });
 }
+/**
+ * An open or closed padlock.
+ * @param {SVGElement} s
+ * @param {boolean} open
+ */
 function padlock(s, open) {
   draw(s, "path", { d: "M7.5 10.5 V8 A4.5 4.5 0 0 1 16.5 8" + (open ? "" : " V10.5") });
   draw(s, "rect", { x: 4.5, y: 10.5, width: 15, height: 10, rx: 2.6, fill: "currentColor", "fill-opacity": .12 });
   draw(s, "path", { d: "M12 14.5 V16.5" });
 }
+/**
+ * Draws one toolbar icon into a fresh 24-unit svg.
+ * @typedef {(s: SVGElement) => void} IconFn
+ */
+
+/** @type {Record<string, IconFn>} */
 const icons = {
   "fc-text": (s) => {
     draw(s, "rect", { ...CARD, "stroke-dasharray": "1.6 2.4", opacity: 0.45, "stroke-width": 1.2 });
@@ -655,7 +937,7 @@ const icons = {
 };
 // The same hand for the card toolbars and menus, under the names the code already asks for.
 const T = TINT;
-Object.assign(icons, {
+Object.assign(icons, /** @type {Record<string, IconFn>} */ ({
   "fc-style-font": (s) => {
     draw(s, "path", { d: "M5 7 V3.5 H19 V7 M12 3.5 V16 M9 16 H15" });
     draw(s, "path", { d: "M4.5 20.5 H19.5", stroke: "var(--fc-tool-paint, currentColor)", "stroke-width": 2 });
@@ -933,7 +1215,7 @@ Object.assign(icons, {
     draw(s, "circle", { cx: 19, cy: 6, r: 1.8, ...T });
     draw(s, "path", { d: "M6.8 18 H12 V6 H17.2" });
   },
-});
+}));
 // Markdown toolbar and slash menu use the same strokes as card actions.
 for (const [index, numeral] of [
   "M16 13 L18.5 11 V20 H16 M18.5 20 H21",
@@ -974,14 +1256,22 @@ icons["fc-duplicate"] = (s) => {
   draw(s, "path", { d: "M15 12.5 V17.5 M12.5 15 H17.5", "stroke-width": 1.4 });
 };
 
-/** Card kinds, file and link cards to their icons. */
+/**
+ * Card kinds, file and link cards to their icons.
+ * @type {Record<string, string>}
+ */
 const cardIcons = {
   text: "fc-text", note: "fc-note", sticky: "fc-sticky", callout: "fc-callout", checklist: "fc-checklist",
   table: "fc-table", mindmap: "fc-mindmap", kanban: "fc-kanban", calendar: "fc-calendar", column: "fc-column",
   swatch: "fc-swatch", file: "fc-file", link: "fc-link", group: "fc-group", drawing: "fc-pen",
 };
 
-/** Draws one of the toolbar icons into parent (an svg.svg-icon); false for unknown names. */
+/**
+ * Draws one of the toolbar icons into parent (an svg.svg-icon); false for unknown names.
+ * @param {Element} parent
+ * @param {string} name
+ * @returns {boolean}
+ */
 function drawIcon(parent, name) {
   const paint = icons[name];
   if (!paint) return false;
@@ -993,4 +1283,4 @@ function drawIcon(parent, name) {
   return true;
 }
 
-module.exports = { optionStrip, art, drawIcon, cardIcons };
+export { optionStrip, art, drawIcon, cardIcons };

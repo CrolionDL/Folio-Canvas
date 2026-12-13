@@ -1,5 +1,3 @@
-"use strict";
-
 /**
  * Kanban cards (`folio.kind: "kanban"`): the card's Markdown text is the
  * board. Each `## Column` heading starts a column and the list items under it are its cards
@@ -14,10 +12,43 @@ const HEADING = /^#{1,6}\s+(.*)$/;
 const ITEM = /^(\s*[-*+]\s+)(?:\[([ xX])\]\s*)?(.*)$/;
 const CONTINUATION = /^\s{2,}\S/;
 
+/** @typedef {import("./types").CanvasNode} CanvasNode */
+/** @typedef {import("./types").CardUi} CardUi */
+
+/**
+ * @typedef {object} KanbanItem
+ * @property {number} start First line of the card (inclusive).
+ * @property {number} end Line after the card (exclusive).
+ * @property {string} prefix The bullet and whitespace before the box.
+ * @property {boolean | null} done Checked state; null when the item has no box.
+ * @property {string} text The card's text (continuation lines joined with "\n").
+ */
+
+/**
+ * @typedef {object} KanbanColumn
+ * @property {string} title The heading text; "" for an untitled first column.
+ * @property {number} head Line of the heading; -1 when the column has none.
+ * @property {number} start First line of the column (inclusive).
+ * @property {number} end Line after the column (exclusive).
+ * @property {KanbanItem[]} items
+ */
+
+/**
+ * @typedef {object} KanbanBoard
+ * @property {string[]} lines The source split into lines.
+ * @property {KanbanColumn[]} columns
+ */
+
+/** @param {string | null | undefined} text
+ * @returns {KanbanBoard}
+ */
 function parseKanban(text) {
   const lines = String(text ?? "").split("\n");
+  /** @type {KanbanColumn[]} */
   const columns = [];
+  /** @type {KanbanColumn | null} */
   let column = null;
+  /** @type {KanbanItem | null} */
   let item = null;
   lines.forEach((line, index) => {
     const heading = HEADING.exec(line);
@@ -53,15 +84,26 @@ function parseKanban(text) {
   return { lines, columns };
 }
 
+/** @param {string[]} lines */
 const join = (lines) => lines.join("\n");
 
-/** The lines of a card: its first line keeps the bullet and box, the rest are indented. */
+/** The lines of a card: its first line keeps the bullet and box, the rest are indented.
+ * @param {string} prefix
+ * @param {boolean | null} done
+ * @param {string} text
+ * @returns {string[]}
+ */
 function itemLines(prefix, done, text) {
   const [first, ...rest] = String(text).split("\n");
   const box = done === null ? "" : done ? "[x] " : "[ ] ";
   return [`${prefix}${box}${first}`, ...rest.map((line) => `  ${line}`)];
 }
 
+/** @param {string | null | undefined} text
+ * @param {number} ci
+ * @param {number} ii
+ * @returns {{ board: KanbanBoard, column: KanbanColumn | undefined, item: KanbanItem | undefined }}
+ */
 function locate(text, ci, ii) {
   const board = parseKanban(text);
   const column = board.columns[ci];
@@ -69,6 +111,11 @@ function locate(text, ci, ii) {
   return { board, column, item };
 }
 
+/** @param {string} text
+ * @param {number} ci
+ * @param {number} ii
+ * @returns {string}
+ */
 function toggleItem(text, ci, ii) {
   const { board, item } = locate(text, ci, ii);
   if (!item || item.done === null) return text;
@@ -77,6 +124,12 @@ function toggleItem(text, ci, ii) {
   return join(lines);
 }
 
+/** @param {string} text
+ * @param {number} ci
+ * @param {number} ii
+ * @param {string} value
+ * @returns {string}
+ */
 function setItemText(text, ci, ii, value) {
   const { board, item } = locate(text, ci, ii);
   if (!item) return text;
@@ -85,6 +138,11 @@ function setItemText(text, ci, ii, value) {
   return join(lines);
 }
 
+/** @param {string} text
+ * @param {number} ci
+ * @param {number} ii
+ * @returns {string}
+ */
 function removeItem(text, ci, ii) {
   const { board, item } = locate(text, ci, ii);
   if (!item) return text;
@@ -93,12 +151,21 @@ function removeItem(text, ci, ii) {
   return join(lines);
 }
 
-/** Where a new card goes in a column: after its last card, else under its heading. */
+/** Where a new card goes in a column: after its last card, else under its heading.
+ * @param {KanbanColumn} column
+ * @returns {number}
+ */
 function insertionLine(column) {
-  return column.items.length ? column.items.at(-1).end : column.head + 1;
+  return column.items.length ? /** @type {KanbanItem} */ (column.items.at(-1)).end : column.head + 1;
 }
 
-/** Inserts `lines` as card `index` of column `ci` (the end of the column by default). */
+/** Inserts `lines` as card `index` of column `ci` (the end of the column by default).
+ * @param {string} text
+ * @param {number} ci
+ * @param {number} index
+ * @param {string[]} entry
+ * @returns {string}
+ */
 function insertLines(text, ci, index, entry) {
   const board = parseKanban(text);
   const column = board.columns[ci];
@@ -109,6 +176,12 @@ function insertLines(text, ci, index, entry) {
   return join(lines);
 }
 
+/** @param {string} text
+ * @param {number} ci
+ * @param {string} value
+ * @param {number} [index]
+ * @returns {string}
+ */
 function addItem(text, ci, value, index = Infinity) {
   const column = parseKanban(text).columns[ci];
   if (!column) return text;
@@ -117,7 +190,14 @@ function addItem(text, ci, value, index = Infinity) {
   return insertLines(text, ci, index, itemLines(prefix, false, value));
 }
 
-/** Moves card `ii` of column `ci` to position `index` of column `to` (positions before the move). */
+/** Moves card `ii` of column `ci` to position `index` of column `to` (positions before the move).
+ * @param {string} text
+ * @param {number} ci
+ * @param {number} ii
+ * @param {number} to
+ * @param {number} index
+ * @returns {string}
+ */
 function moveItem(text, ci, ii, to, index) {
   const { board, item } = locate(text, ci, ii);
   if (!item || !board.columns[to]) return text;
@@ -132,6 +212,11 @@ function moveItem(text, ci, ii, to, index) {
   return insertLines(join(lines), vanished && to > ci ? to - 1 : to, target, moved);
 }
 
+/** @param {string} text
+ * @param {number} ci
+ * @param {string} title
+ * @returns {string}
+ */
 function renameColumn(text, ci, title) {
   const board = parseKanban(text);
   const column = board.columns[ci];
@@ -143,6 +228,10 @@ function renameColumn(text, ci, title) {
   return join(lines);
 }
 
+/** @param {string} text
+ * @param {number} ci
+ * @returns {string}
+ */
 function removeColumn(text, ci) {
   const board = parseKanban(text);
   const column = board.columns[ci];
@@ -153,12 +242,18 @@ function removeColumn(text, ci) {
   return join(lines);
 }
 
-/** Swaps column `ci` with its neighbour (`step` -1 or 1); an untitled first column stays put. */
+/** Swaps column `ci` with its neighbour (`step` -1 or 1); an untitled first column stays put.
+ * @param {string} text
+ * @param {number} ci
+ * @param {number} step
+ * @returns {string}
+ */
 function moveColumn(text, ci, step) {
   const board = parseKanban(text);
   const a = board.columns[Math.min(ci, ci + step)];
   const b = board.columns[Math.max(ci, ci + step)];
   if (!a || !b || a.head < 0 || b.head < 0) return text;
+  /** @param {KanbanColumn} column */
   const core = (column) => {
     let end = column.end;
     while (end > column.start + 1 && board.lines[end - 1].trim() === "") end--;
@@ -173,6 +268,10 @@ function moveColumn(text, ci, step) {
   return join(lines);
 }
 
+/** @param {string | null | undefined} text
+ * @param {string} title
+ * @returns {string}
+ */
 function addColumn(text, title) {
   const source = String(text ?? "");
   const body = source.replace(/\s+$/, "");
@@ -180,6 +279,10 @@ function addColumn(text, title) {
   return (body ? `${body}\n\n` : "") + `## ${title}` + (tail.endsWith("\n") ? "\n" : "");
 }
 
+/** @param {string} text
+ * @param {number} ci
+ * @returns {string}
+ */
 function clearDone(text, ci) {
   const board = parseKanban(text);
   const column = board.columns[ci];
@@ -190,11 +293,17 @@ function clearDone(text, ci) {
   return join(lines);
 }
 
+/** @param {string[]} [titles]
+ * @returns {string}
+ */
 function newKanbanText(titles = ["待办", "进行中", "已完成"]) {
   return titles.map((title) => `## ${title}`).join("\n\n");
 }
 
-/** What the card shows when it is drawn small: column names and card counts. */
+/** What the card shows when it is drawn small: column names and card counts.
+ * @param {string | null | undefined} text
+ * @returns {string}
+ */
 function kanbanSummary(text) {
   return parseKanban(text).columns.map((column) => `${column.title || "未命名"} ${column.items.length}`).join(" · ");
 }
@@ -206,6 +315,9 @@ function kanbanSummary(text) {
  * helpers, `armOnPress` (in-card buttons act only once the card is selected), `selected()`,
  * `setText(text)` (one undo step), `panel(type, label, anchor, render)` for menus, `state`
  * (kept across redraws) and `markdown(host, text)` for inline Markdown.
+ * @param {HTMLElement} body
+ * @param {CanvasNode} node
+ * @param {CardUi} ui
  */
 function renderKanban(body, node, ui) {
   const text = String(node.text ?? "");
@@ -213,6 +325,7 @@ function renderKanban(body, node, ui) {
   const doc = body.ownerDocument;
   body.classList.add("folio-kanban");
   const board = ui.el(body, "div", "folio-kb-board");
+  /** @param {string} next */
   const save = (next) => {
     if (next !== text) ui.setText(next);
     else ui.redraw();
@@ -297,13 +410,14 @@ function renderKanban(body, node, ui) {
   });
 
   // A column just added opens its title for typing.
-  if (Number.isInteger(ui.state.renameColumn)) {
+  if (typeof ui.state.renameColumn === "number" && Number.isInteger(ui.state.renameColumn)) {
     const index = ui.state.renameColumn;
     ui.state.renameColumn = null;
     const title = board.querySelector(`.folio-kb-col[data-col="${index}"] .folio-kb-title`);
     if (title && ui.selected()) editTitle(title, index, columns[index]?.title || "");
   }
 
+  /** @param {HTMLElement} entry @param {HTMLElement} label @param {string} value @param {(value: string) => void} done */
   function editItem(entry, label, value, done) {
     const input = ui.control(doc.createElement("textarea"));
     input.className = "folio-kb-input";
@@ -314,13 +428,12 @@ function renderKanban(body, node, ui) {
     entry.classList.add("is-editing");
     ui.state.editing = true;
     const grow = () => {
-      input.classList.add("fc-measure-auto");
+      input.style.removeProperty("height");
       const height = input.scrollHeight;
-      input.classList.remove("fc-measure-auto");
       input.style.height = height + "px";
     };
     let finished = false;
-    const finish = (commit) => {
+    const finish = (/** @type {boolean} */ commit) => {
       if (finished) return;
       finished = true;
       ui.state.editing = false;
@@ -347,6 +460,7 @@ function renderKanban(body, node, ui) {
     input.setSelectionRange(input.value.length, input.value.length);
   }
 
+  /** @param {Element} title @param {number} ci @param {string} value */
   function editTitle(title, ci, value) {
     const input = ui.control(doc.createElement("input"));
     input.type = "text";
@@ -356,7 +470,7 @@ function renderKanban(body, node, ui) {
     title.replaceWith(input);
     ui.state.editing = true;
     let finished = false;
-    const finish = (commit) => {
+    const finish = (/** @type {boolean} */ commit) => {
       if (finished) return;
       finished = true;
       ui.state.editing = false;
@@ -375,8 +489,10 @@ function renderKanban(body, node, ui) {
     input.select();
   }
 
+  /** @param {HTMLElement} anchor @param {number} ci @param {KanbanColumn} column @param {number} count */
   function columnMenu(anchor, ci, column, count) {
     ui.panel(`kanban-column-${ci}`, column.title || "列操作", anchor, (drawer) => {
+      /** @param {string} label @param {string} icon @param {() => void} run @param {boolean} [danger] */
       const action = (label, icon, run, danger = false) => {
         const choice = ui.el(drawer, "button", "folio-type-option folio-menu-option");
         choice.type = "button";
@@ -402,17 +518,25 @@ function renderKanban(body, node, ui) {
     });
   }
 
-  /** Drags a card within its column or to another column (the card must be selected). */
+  /** Drags a card within its column or to another column (the card must be selected).
+   * @param {PointerEvent} event
+   * @param {HTMLElement} entry
+   * @param {number} ci
+   * @param {number} ii
+   */
   function dragItem(event, entry, ci, ii) {
     if (event.button !== 0 || ui.state.editing || !ui.selected()) return;
-    if (event.target.closest("input, button, textarea, a")) return;
+    if (/** @type {Element} */ (event.target).closest("input, button, textarea, a")) return;
     event.stopPropagation();
     const startX = event.clientX;
     const startY = event.clientY;
+    /** @type {HTMLElement | null} */
     let ghost = null;
+    /** @type {{ col: number, index: number } | null} */
     let target = null;
     const line = ui.el(doc.body, "div", "folio-kb-drop-line");
     line.hidden = true;
+    /** @param {PointerEvent} e */
     const move = (e) => {
       if (!ghost) {
         if (Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
@@ -422,12 +546,13 @@ function renderKanban(body, node, ui) {
       ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`;
       target = null;
       for (const list of board.querySelectorAll(".folio-kb-list")) {
-        const rect = list.closest(".folio-kb-col").getBoundingClientRect();
+        const rect = list.closest(".folio-kb-col")?.getBoundingClientRect();
+        if (!rect) continue;
         if (e.clientX < rect.left || e.clientX > rect.right) continue;
         const items = [...list.querySelectorAll(".folio-kb-item:not(.is-draft)")];
         const listRect = list.getBoundingClientRect();
         let index = items.length;
-        let y = items.length ? items.at(-1).getBoundingClientRect().bottom + 3 : listRect.top + 4;
+        let y = items.length ? /** @type {Element} */ (items.at(-1)).getBoundingClientRect().bottom + 3 : listRect.top + 4;
         for (let k = 0; k < items.length; k++) {
           const r = items[k].getBoundingClientRect();
           if (e.clientY < r.top + r.height / 2) {
@@ -436,7 +561,7 @@ function renderKanban(body, node, ui) {
             break;
           }
         }
-        target = { col: Number(list.dataset.col), index };
+        target = { col: Number(/** @type {HTMLElement} */ (list).dataset.col), index };
         Object.assign(line.style, { left: listRect.left + 4 + "px", top: y - 1 + "px", width: listRect.width - 8 + "px" });
         line.hidden = false;
         break;
@@ -459,7 +584,7 @@ function renderKanban(body, node, ui) {
   }
 }
 
-module.exports = {
+export {
   renderKanban,
   parseKanban, toggleItem, setItemText, removeItem, addItem, moveItem, renameColumn, removeColumn,
   moveColumn, addColumn, clearDone, newKanbanText, kanbanSummary,

@@ -1,5 +1,3 @@
-"use strict";
-
 /**
  * Live-preview Markdown editing with Obsidian's own editor: the CodeMirror live preview that
  * native Canvas cards use. Obsidian does not export its class, so it is taken from a throwaway
@@ -9,11 +7,149 @@
  * The editor edits the Markdown source itself, so the saved text is exactly what was typed.
  */
 
+/** @typedef {import("obsidian").App} ObsidianApp */
+/** @typedef {import("obsidian").TFile} TFile */
+
+/**
+ * The private `app.embedRegistry`: maps a file extension to the constructor of
+ * the embedded view that renders it.
+ * @typedef {object} EmbedRegistry
+ * @property {{ md?: EmbedConstructor } | undefined} [embedByExtension]
+ */
+
+/**
+ * Render context handed to the embedded view constructor when discovering the
+ * editor class; there is no real file behind it.
+ * @typedef {object} EmbedContext
+ * @property {ObsidianApp} app
+ * @property {HTMLElement} containerEl
+ * @property {Record<string, unknown>} state
+ */
+
+/**
+ * The throwaway embedded Markdown view; only the surface used to reach the
+ * editor class is described.
+ * @typedef {object} EmbedWidget
+ * @property {boolean} editable
+ * @property {() => void} showEditor
+ * @property {object} editMode
+ * @property {() => void} unload
+ */
+
+/**
+ * Constructor for the embedded Markdown view. Obsidian types it loosely, so
+ * the expected signature is described locally.
+ * @typedef {(context: EmbedContext, file: TFile | null, path: string) => EmbedWidget} EmbedConstructor
+ */
+
+/**
+ * Owner config the live editor base class expects, as wired by the embedded
+ * view's owner: the app, a scroll callback and a mode getter.
+ * @typedef {object} LiveOwnerConfig
+ * @property {ObsidianApp} app
+ * @property {() => void} onMarkdownScroll
+ * @property {() => string} getMode
+ */
+
+/**
+ * CodeMirror view update, narrowed to the flag the editor watches.
+ * @typedef {object} CmViewUpdate
+ * @property {boolean} [selectionSet]
+ */
+
+/**
+ * The private live-preview editor base class, lifted from the embedded view's
+ * prototype chain (two levels up from its `editMode`). Obsidian does not
+ * export it. Constructed as `new Base(app, container, config)`; the instance
+ * exposes the owner the workspace tracks, the CodeMirror-backed editor and
+ * `onUpdate`.
+ * @typedef {{
+ *   new (app: ObsidianApp, containerEl: HTMLElement, config: LiveOwnerConfig): LiveEditorInstance;
+ *   prototype: { onUpdate?: (update: CmViewUpdate | null, changed: boolean) => void };
+ * }} LiveEditorBase
+ */
+
+/**
+ * Obsidian's Editor wrapper: the public surface plus the private CodeMirror
+ * view in its `cm` field.
+ * @typedef {import("obsidian").Editor & {cm?: CmView}} ObsidianEditor
+ */
+
+/**
+ * The live editor instance itself.
+ * @typedef {{
+ *   owner: import("obsidian").MarkdownFileInfo & {editMode?: unknown, file: TFile | null},
+ *   editor: ObsidianEditor,
+ *   set(data: string, clear: boolean): void,
+ *   unload(): void,
+ *   destroy(): void,
+ *   onUpdate(update: CmViewUpdate | null, changed: boolean): void
+ * }} LiveEditorInstance
+ */
+
+/**
+ * The slice of CodeMirror's editor view the handle relies on. Mirrors
+ * `@codemirror/view`.EditorView; described locally because the plugin sources
+ * do not import the CodeMirror packages.
+ * @typedef {object} CmView
+ * @property {CmState} state
+ * @property {(spec: CmTransaction) => void} dispatch
+ * @property {HTMLElement} contentDOM
+ * @property {HTMLElement} scrollDOM
+ * @property {() => void} focus
+ * @property {(pos: number, side?: number) => { left: number, right: number, top: number, bottom: number } | null} coordsAtPos
+ */
+
+/**
+ * @typedef {object} CmState
+ * @property {{ length: number, toString(): string }} doc
+ * @property {{ main: { from: number, to: number } }} selection
+ */
+
+/**
+ * @typedef {object} CmTransaction
+ * @property {{ from: number, to: number, insert: string }} [changes]
+ * @property {{ anchor: number, head?: number }} [selection]
+ * @property {boolean} [scrollIntoView]
+ */
+
+/**
+ * The textarea-like handle the board edits through: `value` and selection
+ * getters, `setRangeText`, focus and event wiring (keydown listeners run in
+ * the capture phase, ahead of the editor's own keymap), plus the live
+ * editor's own `caretRect`, `dom`, `contentDOM` and `destroy`.
+ * @typedef {object} LiveTextHandle
+ * @property {HTMLElement} dom
+ * @property {HTMLElement} contentDOM
+ * @property {Document} ownerDocument
+ * @property {boolean} live
+ * @property {string} value
+ * @property {number} selectionStart
+ * @property {number} selectionEnd
+ * @property {boolean} isConnected
+ * @property {(start: number, end?: number) => void} setSelectionRange
+ * @property {(text: string, start?: number, end?: number, mode?: string) => void} setRangeText
+ * @property {() => void} focus
+ * @property {(name: string, next: string) => void} setAttribute
+ * @property {() => DOMRect} getBoundingClientRect
+ * @property {(offset: number) => { left: number, top: number, bottom: number }} caretRect
+ * @property {(type: string, listener: EventListener, options?: boolean | AddEventListenerOptions) => void} addEventListener
+ * @property {() => void} destroy
+ */
+
+/** @type {WeakMap<object, LiveEditorBase | null>} */
 const editorClasses = new WeakMap();
 
+/**
+ * Finds the live editor base class for this app, via a throwaway embedded
+ * Markdown view. Caches the result (including failure) per app.
+ * @param {ObsidianApp & { embedRegistry?: EmbedRegistry }} app
+ * @returns {LiveEditorBase | null}
+ */
 function resolveEditorClass(app) {
   if (!app || typeof app !== "object") return null;
-  if (editorClasses.has(app)) return editorClasses.get(app);
+  if (editorClasses.has(app)) return /** @type {LiveEditorBase | null} */ (editorClasses.get(app));
+  /** @type {LiveEditorBase | null} */
   let found = null;
   try {
     const embed = app.embedRegistry?.embedByExtension?.md;
@@ -21,7 +157,11 @@ function resolveEditorClass(app) {
       const widget = embed({ app, containerEl: createDiv(), state: {} }, null, "");
       widget.editable = true;
       widget.showEditor();
-      const base = Object.getPrototypeOf(Object.getPrototypeOf(widget.editMode))?.constructor;
+      const base = /** @type {LiveEditorBase | null | undefined} */ (
+        /** @type {(o: unknown) => object | null} */ (Object.getPrototypeOf)(
+          Object.getPrototypeOf(widget.editMode)
+        )?.constructor
+      );
       widget.unload();
       if (typeof base === "function" && typeof base.prototype.onUpdate === "function") found = base;
     }
@@ -37,6 +177,10 @@ function resolveEditorClass(app) {
  * and `selectionEnd`, `setSelectionRange`, `setRangeText`, `focus`, `addEventListener` (keydown
  * listeners run in the capture phase, ahead of the editor's own keymap), plus `caretRect(offset)`,
  * `dom`, `contentDOM` and `destroy()`.
+ * @param {ObsidianApp & { embedRegistry?: EmbedRegistry }} app
+ * @param {HTMLElement} parent
+ * @param {{ value?: string, file?: TFile | null, className?: string }} [options]
+ * @returns {LiveTextHandle | null}
  */
 function createLiveEditor(app, parent, { value = "", file = null, className = "" } = {}) {
   const Base = resolveEditorClass(app);
@@ -45,10 +189,13 @@ function createLiveEditor(app, parent, { value = "", file = null, className = ""
   const dom = doc.createElement("div");
   dom.className = ("folio-live-editor " + className).trim();
   parent.append(dom);
+  /** @type {Record<string, Set<EventListener>>} */
   const listeners = { input: new Set(), select: new Set() };
+  /** @type {(type: "input" | "select") => void} */
   const emit = (type) => {
     for (const listener of listeners[type]) listener(new Event(type));
   };
+  /** @type {LiveEditorInstance | undefined} */
   let editor;
   try {
     class LiveEditor extends Base {
@@ -58,6 +205,10 @@ function createLiveEditor(app, parent, { value = "", file = null, className = ""
         this.owner.editor = this.editor;
         if (file) this.owner.file = file;
       }
+      /**
+       * @param {CmViewUpdate | null} update
+       * @param {boolean} changed
+       */
       onUpdate(update, changed) {
         super.onUpdate(update, changed);
         if (changed) emit("input");
@@ -81,9 +232,12 @@ function createLiveEditor(app, parent, { value = "", file = null, className = ""
     if (app.workspace) app.workspace.activeEditor = editor.owner;
   };
   cm.contentDOM.addEventListener("focusin", activate);
+  /** @type {() => number} */
   const length = () => cm.state.doc.length;
+  /** @type {(offset: number) => number} */
   const clampOffset = (offset) => Math.max(0, Math.min(Number(offset) || 0, length()));
   let destroyed = false;
+  /** @type {LiveTextHandle} */
   const handle = {
     dom,
     contentDOM: cm.contentDOM,
@@ -163,9 +317,12 @@ function createLiveEditor(app, parent, { value = "", file = null, className = ""
   return handle;
 }
 
-/** Whether Markdown source uses syntax a plain-text card would show literally. */
+/** Whether Markdown source uses syntax a plain-text card would show literally.
+ * @param {string} source
+ * @returns {boolean}
+ */
 function hasMarkdownSyntax(source) {
   return /(^|\n)[ \t]{0,3}(#{1,6}[ \t]|[-*+][ \t]|\d+[.)][ \t]|>|```|~~~|(?:-[ \t]*){3,}$)|\*\*\S[\s\S]*?\*\*|(^|[^*\w])\*\S[^*\n]*\*|`[^`\n]+`|\[\[[^\]]+\]\]|\[[^\]\n]+\]\([^)\n]+\)|~~\S[^~\n]*~~|==\S[^=\n]*==/m.test(String(source));
 }
 
-module.exports = { createLiveEditor, hasMarkdownSyntax };
+export { createLiveEditor, hasMarkdownSyntax };

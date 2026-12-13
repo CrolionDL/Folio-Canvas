@@ -2,6 +2,13 @@
 // as "Mod+Alt+N" (Mod is Cmd on macOS, Ctrl elsewhere). An empty string turns a command's key off.
 // Undo, redo, select all, arrows, Delete, Enter, Escape and Space stay fixed.
 
+/**
+ * @typedef {{ id: string, group: string, label: string, key: string }} ShortcutCommand
+ */
+
+import { Platform } from "obsidian";
+
+/** @type {ShortcutCommand[]} */
 const shortcutCommands = [
   { id: "tool-select", group: "工具", label: "选择", key: "V" },
   { id: "tool-note", group: "工具", label: "文本", key: "T" },
@@ -38,11 +45,14 @@ const shortcutCommands = [
   { id: "push-down", group: "排列", label: "向下推齐", key: "Mod+ArrowDown" },
 ];
 
+/** @type {readonly string[]} */
 const MODIFIERS = ["Mod", "Alt", "Shift"];
+/** @type {Record<string, string>} */
 const codeKeys = { Equal: "=", Minus: "-", BracketLeft: "[", BracketRight: "]", Semicolon: ";", Quote: "'",
   Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Backquote: "`" };
 
 /** The character a physical letter or digit key prints ("KeyQ" → "Q", "Digit7" → "7"), or "". */
+/** @param {string} code @returns {string} */
 function physicalKey(code) {
   const tail = code.charAt(code.length - 1);
   if (code.length === 4 && code.startsWith("Key") && tail >= "A" && tail <= "Z") return tail;
@@ -51,6 +61,7 @@ function physicalKey(code) {
 }
 
 /** A key known by name (arrows, F-keys, Enter, …) as is, or a typed character in upper case. */
+/** @param {unknown} name @returns {string} */
 function namedKey(name) {
   if (typeof name !== "string" || !name) return "";
   if (/^Arrow|^F\d+$|^(Home|End|PageUp|PageDown|Tab|Backspace|Delete|Enter|Escape)$/.test(name)) return name;
@@ -62,6 +73,7 @@ function namedKey(name) {
  * The combination a key press stands for, or "" for a bare modifier. Letters and digits come from
  * the physical key, so Option on macOS and keyboard layouts do not change them.
  */
+/** @param {KeyboardEvent} e @returns {string} */
 function comboOf(e) {
   const key = physicalKey(e.code || "") || namedKey(e.key);
   if (!key || ["Meta", "Control", "Alt", "Shift"].includes(e.key)) return "";
@@ -73,7 +85,9 @@ function comboOf(e) {
 }
 
 /** Every command's combination after the user's changes (`overrides`: id → combo, "" for none). */
+/** @param {Record<string, string>} [overrides] @returns {Map<string, string>} */
 function resolveShortcuts(overrides = {}) {
+  /** @type {Map<string, string>} */
   const map = new Map();
   for (const command of shortcutCommands) {
     const own = overrides && Object.hasOwn(overrides, command.id) ? overrides[command.id] : command.key;
@@ -83,29 +97,27 @@ function resolveShortcuts(overrides = {}) {
 }
 
 /** The command a combination runs, if any. */
+/** @param {string} combo @param {Map<string, string>} resolved @returns {string | null} */
 function commandFor(combo, resolved) {
   if (!combo) return null;
   for (const [id, own] of resolved) if (own && own === combo) return id;
   return null;
 }
 
-/** Whether Obsidian runs on macOS. Loaded lazily so the module still runs outside Obsidian. */
-const isMac = () => {
-  try {
-    return !!require("obsidian").Platform?.isMacOS;
-  } catch {
-    return false;
-  }
-};
+/** Whether Obsidian runs on macOS. */
+const isMac = () => !!Platform?.isMacOS;
 
 /** A combination for display: ⌥⌘N on macOS, Ctrl+Alt+N elsewhere. */
+/** @param {string} combo @param {boolean} [mac] @returns {string} */
 function formatCombo(combo, mac = isMac()) {
   if (!combo) return "";
   const parts = combo.split("+");
   const key = parts.pop() || "+";
+  /** @type {Record<string, string>} */
   const arrows = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
   const shown = arrows[key] || key;
   if (mac) {
+    /** @type {Record<string, string>} */
     const marks = { Shift: "⇧", Alt: "⌥", Mod: "⌘" };
     return ["Alt", "Shift", "Mod"].filter((m) => parts.includes(m)).map((m) => marks[m]).join("") + shown;
   }
@@ -113,16 +125,18 @@ function formatCombo(combo, mac = isMac()) {
 }
 
 /** [modifiers, key] pairs for Obsidian's Scope, for every combination that uses a modifier. */
+/** @param {Map<string, string>} resolved @returns {Array<[import("obsidian").Modifier[], string]>} */
 function scopeBindings(resolved) {
+  /** @type {Array<[import("obsidian").Modifier[], string]>} */
   const pairs = [];
   for (const combo of resolved.values()) {
     if (!combo) continue;
     const parts = combo.split("+");
     const key = parts.pop();
-    if (!parts.length) continue;
-    pairs.push([parts.filter((m) => MODIFIERS.includes(m)), key]);
+    if (!parts.length || key === undefined) continue;
+    pairs.push([parts.filter(/** @returns {m is import("obsidian").Modifier} */ (m) => MODIFIERS.includes(m)), key]);
   }
   return pairs;
 }
 
-module.exports = { comboOf, commandFor, formatCombo, resolveShortcuts, scopeBindings, shortcutCommands };
+export { comboOf, commandFor, formatCombo, resolveShortcuts, scopeBindings, shortcutCommands };

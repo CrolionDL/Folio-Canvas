@@ -1,9 +1,23 @@
 // Files that arrive from outside the vault (Finder drops, pasted screenshots)
 // are stored as attachments and placed on the board as file cards.
 
+/**
+ * @typedef {import("./types").Point} Point
+ * @typedef {import("./types").Rect} Rect
+ * @typedef {import("./types").CanvasNode} CanvasNode
+ * @typedef {{ name: string, type: string }} DroppedFile
+ * @typedef {{ width: number, height: number }} MediaSize
+ */
+
+/** @param {import("obsidian").TAbstractFile | null | undefined} file @returns {file is import("obsidian").TFile} */
+export function isVaultFile(file) {
+  return !!file && "extension" in file;
+}
+
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
 const VIDEO = /\.(mp4|webm|mov|m4v|ogv)$/i;
 const AUDIO = /\.(mp3|wav|m4a|flac|ogg|oga|opus|aac)$/i;
+/** @type {Record<string, string>} */
 const MIME_EXTENSIONS = {
   "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/avif": "avif",
   "image/svg+xml": "svg", "image/bmp": "bmp", "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
@@ -11,6 +25,7 @@ const MIME_EXTENSIONS = {
   "application/pdf": "pdf",
 };
 /** Card sizes for media whose dimensions are not known yet: 4:3 pictures, 16:9 video, a strip for audio. */
+/** @type {Record<string, MediaSize>} */
 const DEFAULT_SIZE = {
   image: { width: 360, height: 270 },
   video: { width: 512, height: 288 },
@@ -19,6 +34,7 @@ const DEFAULT_SIZE = {
 };
 const GAP = 24;
 
+/** @param {string} name @returns {"image" | "video" | "audio" | "other"} */
 function mediaKind(name) {
   if (IMAGE.test(name)) return "image";
   if (VIDEO.test(name)) return "video";
@@ -27,6 +43,7 @@ function mediaKind(name) {
 }
 
 /** A vault-safe file name: NFC, without characters Obsidian rejects, within 200 bytes. */
+/** @param {string} name @returns {string} */
 function safeFileName(name) {
   let value = String(name || "").normalize("NFC").replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
   if (!value || value === "." || value === "..") value = "file";
@@ -36,11 +53,13 @@ function safeFileName(name) {
   return fitBytes(base, 200 - utf8Length(ext)).trim() + ext;
 }
 
+/** @param {string} text @returns {number} */
 function utf8Length(text) {
   return new TextEncoder().encode(text).length;
 }
 
 /** The longest start of `text`, whole characters only, within `budget` UTF-8 bytes; at least one character. */
+/** @param {string} text @param {number} budget @returns {string} */
 function fitBytes(text, budget) {
   const characters = [...text];
   let used = 0;
@@ -54,8 +73,9 @@ function fitBytes(text, budget) {
   return characters.slice(0, count).join("");
 }
 
+/** @param {Date} date @returns {string} */
 function stamp(date) {
-  const two = (n) => String(n).padStart(2, "0");
+  const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
   return date.getFullYear() + two(date.getMonth() + 1) + two(date.getDate()) +
     two(date.getHours()) + two(date.getMinutes()) + two(date.getSeconds());
 }
@@ -64,6 +84,7 @@ function stamp(date) {
  * The name to store a pasted or dropped file under. Clipboard images carry a
  * generic name ("image.png") or none: they get Obsidian's "Pasted image" form.
  */
+/** @param {DroppedFile} file @param {Date} [date] @returns {string} */
 function attachmentName(file, date = new Date()) {
   const name = String(file?.name || "");
   const generic = !name || /^image\.(png|jpe?g|gif|webp)$/i.test(name);
@@ -73,8 +94,9 @@ function attachmentName(file, date = new Date()) {
 }
 
 /** Fit natural media dimensions into a sensible card. */
+/** @param {string} kind @param {number | undefined} width @param {number | undefined} height @returns {MediaSize} */
 function fitSize(kind, width, height) {
-  if (!(width > 0 && height > 0)) return { ...(DEFAULT_SIZE[kind] || DEFAULT_SIZE.other) };
+  if (width === undefined || height === undefined || !(width > 0 && height > 0)) return { ...(DEFAULT_SIZE[kind] || DEFAULT_SIZE.other) };
   const max = kind === "image" ? 480 : 560;
   const scale = Math.min(1, max / Math.max(width, height));
   return {
@@ -84,6 +106,7 @@ function fitSize(kind, width, height) {
 }
 
 /** Cards in a row centred on `at`, in the given order. */
+/** @param {MediaSize[]} sizes @param {Point} at @returns {Rect[]} */
 function layoutRow(sizes, at) {
   const total = sizes.reduce((sum, size) => sum + size.width, 0) + GAP * Math.max(0, sizes.length - 1);
   let x = at.x - total / 2;
@@ -95,10 +118,13 @@ function layoutRow(sizes, at) {
 }
 
 /** Natural size of an image or video, from a Blob or a URL. Resolves null when unknown. */
+/** @param {Window & typeof globalThis} win @param {string} kind @param {string | Blob} source @param {number} [timeout]
+ * @returns {Promise<MediaSize | null>} */
 function measureMedia(win, kind, source, timeout = 2500) {
   if (kind !== "image" && kind !== "video") return Promise.resolve(null);
   return new Promise((resolve) => {
     const url = typeof source === "string" ? source : win.URL.createObjectURL(source);
+    /** @param {MediaSize | null} size */
     const done = (size) => {
       window.clearTimeout(timer);
       if (typeof source !== "string") win.URL.revokeObjectURL(url);
@@ -122,11 +148,12 @@ function measureMedia(win, kind, source, timeout = 2500) {
 }
 
 /** Whether resizing this card keeps its proportions: images do unless unlocked, other cards only when locked. */
+/** @param {CanvasNode} node @returns {boolean} */
 function locksRatio(node) {
   const locked = node?.folio?.lockRatio;
   if (typeof locked === "boolean") return locked;
   return node?.type === "file" && typeof node.file === "string" && mediaKind(node.file) === "image";
 }
 
-module.exports = {
+export {
   locksRatio, attachmentName, fitSize, layoutRow, measureMedia, mediaKind, safeFileName, DEFAULT_SIZE };

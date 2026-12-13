@@ -1,7 +1,13 @@
-"use strict";
+/** @typedef {import("./types").ViewWindow} ViewWindow */
+/** @typedef {"all" | "structure" | "format" | "fill"} TableSection */
+/** @typedef {import("./types").CanvasNode} CanvasNode */
+/** @typedef {{row:number, col:number}} CellPoint */
+/** @typedef {{top:number, bottom:number, left:number, right:number}} CellRange */
+/** @typedef {{grid:string[][], align:(string|null)[], background:(string|null)[][]}} TableModel */
+/** @typedef {import("./popup").PopupAnchor} MenuAnchor */
 
-const { positionPopup } = require("./popup");
-const { surfaceColors } = require("./cards");
+import { positionPopup } from "./popup.js";
+import { surfaceColors } from "./cards.js";
 const MIN_FONT = 10;
 const MAX_FONT = 64;
 const DEFAULT_FONT = 13;
@@ -10,6 +16,7 @@ const MIN_HEIGHT = 48;
 // Inline Markdown shown in cells: bold, italic, code and strikethrough. Source text is unchanged.
 const INLINE = /(\*\*\*(?=\S)([\s\S]*?\S)\*\*\*)|(\*\*(?=\S)([\s\S]*?\S)\*\*)|(__(?=\S)([\s\S]*?\S)__)|(\*(?=[^\s*])([\s\S]*?[^\s*])\*)|(_(?=\S)([\s\S]*?\S)_)|(`([^`]+)`)|(~~(?=\S)([\s\S]*?\S)~~)/;
 
+/** @param {HTMLElement} parent @param {string} text */
 function renderInline(parent, text) {
   const doc = parent.ownerDocument;
   let rest = String(text);
@@ -40,18 +47,20 @@ function renderInline(parent, text) {
       el = doc.createElement("del");
       renderInline(el, strikeText);
     }
-    parent.append(el);
+    parent.append(/** @type {HTMLElement} */ (el));
     rest = rest.slice(match.index + match[0].length);
   }
 }
 
 /** Whether a cell's whole text carries the mark: `**` for bold, `*` for italic. */
+/** @param {string} value @param {string} mark */
 function cellHasMark(value, mark) {
   const text = String(value).trim();
   if (mark === "**") return text.length > 4 && /^\*\*[\s\S]*\*\*$/.test(text) || /^__[\s\S]+__$/.test(text);
   return text.length > 2 && (/^\*\*\*[\s\S]+\*\*\*$/.test(text) || /^\*(?!\*)[\s\S]*[^*]\*$/.test(text) || /^_(?!_)[\s\S]*[^_]_$/.test(text));
 }
 
+/** @param {string} value @param {string} mark @param {boolean} on */
 function toggleCellMark(value, mark, on) {
   const source = String(value);
   const text = source.trim();
@@ -66,11 +75,13 @@ function toggleCellMark(value, mark, on) {
   return lead + next + tail;
 }
 
+/** @param {string[][]} rows */
 function rectangularGrid(rows) {
   const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
   return rows.map(row => Array.from({ length: width }, (_, col) => String(row[col] ?? "").replace(/\r\n?/g, "\n")));
 }
 
+/** @param {string[][]} rows */
 function trimGrid(rows) {
   let height = 0;
   let width = 0;
@@ -86,8 +97,10 @@ function trimGrid(rows) {
   return rectangularGrid(rows.slice(0, height).map(row => row.slice(0, width)));
 }
 
+/** @param {string} value */
 function parseTsv(value) {
   const text = String(value).replace(/^\uFEFF/, "");
+  /** @type {string[][]} */
   const rows = [[]];
   let field = "";
   let quoted = false;
@@ -110,7 +123,7 @@ function parseTsv(value) {
       quoted = true;
       quoteStart = index;
     } else if (char === "\t" || char === "\n" || char === "\r") {
-      rows.at(-1).push(field);
+      /** @type {string[]} */ (rows.at(-1)).push(field);
       field = "";
       if (char !== "\t") {
         if (char === "\r" && next === "\n") index++;
@@ -121,21 +134,22 @@ function parseTsv(value) {
     }
   }
 
-  rows.at(-1).push(quoted ? text.slice(quoteStart) : field);
+  /** @type {string[]} */ (rows.at(-1)).push(quoted ? text.slice(quoteStart) : field);
   return trimGrid(rows);
 }
 
+/** @param {Node} element @returns {string} */
 function readHtmlCell(element) {
   if (element.nodeType === 3) return element.nodeValue || "";
   if (element.nodeType !== 1) return "";
-  if (element.tagName === "BR") return "\n";
-  if (["SCRIPT", "STYLE", "TEMPLATE"].includes(element.tagName)) return "";
+  if (/** @type {Element} */ (element).tagName === "BR") return "\n";
+  if (["SCRIPT", "STYLE", "TEMPLATE"].includes(/** @type {Element} */ (element).tagName)) return "";
   return Array.from(element.childNodes, readHtmlCell).join("");
 }
 
+/** @param {string} html @param {DOMParser} [parser] */
 function parseHtmlTable(html, parser) {
-  const Parser = globalThis.DOMParser;
-  const domParser = parser || (Parser && new Parser());
+  const domParser = parser || (typeof DOMParser === "function" ? new DOMParser() : null);
   if (!html || !domParser) return [];
 
   const doc = domParser.parseFromString(html, "text/html");
@@ -143,6 +157,7 @@ function parseHtmlTable(html, parser) {
   if (!table) return [];
 
   const rows = Array.from(table.rows, row => {
+    /** @type {string[]} */
     const values = [];
     for (const cell of row.cells) {
       values.push(readHtmlCell(cell).replace(/\u00a0/g, " "));
@@ -153,10 +168,12 @@ function parseHtmlTable(html, parser) {
   return trimGrid(rows);
 }
 
+/** @param {string[][]} grid */
 function isMultipleCells(grid) {
   return grid.length > 1 || (grid[0]?.length || 0) > 1;
 }
 
+/** @param {DataTransfer|null} dataTransfer @param {DOMParser} [parser] */
 function gridFromClipboard(dataTransfer, parser) {
   if (!dataTransfer) return null;
 
@@ -167,6 +184,7 @@ function gridFromClipboard(dataTransfer, parser) {
   return isMultipleCells(fromText) ? fromText : null;
 }
 
+/** @param {string[][]} grid */
 function gridToTsv(grid) {
   return grid.map(row => row.map(value => {
     const cell = String(value ?? "");
@@ -174,10 +192,12 @@ function gridToTsv(grid) {
   }).join("\t")).join("\r\n");
 }
 
+/** @param {string} value */
 function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]);
+  return String(value ?? "").replace(/[&<>]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[/** @type {"&" | "<" | ">"} */ (char)]);
 }
 
+/** @param {string[][]} grid */
 function gridToHtml(grid) {
   const rows = grid.map(row => "<tr>" + row.map(value =>
     '<td style="white-space:pre-wrap">' + escapeHtml(value).replace(/\r\n?|\n/g, "<br>") + "</td>"
@@ -185,6 +205,7 @@ function gridToHtml(grid) {
   return "<table><tbody>" + rows.join("") + "</tbody></table>";
 }
 
+/** @param {string} line */
 function markdownCells(line) {
   const cells = [];
   let cell = "";
@@ -213,13 +234,15 @@ function markdownCells(line) {
   return leadingPipe ? cells.slice(1) : cells;
 }
 
+/** @param {string} cell */
 function decodeMarkdownCell(cell) {
-  return cell.replace(/^[ \t]+|[ \t]+$/g, "").replace(/<br\s*\/?>|&(amp|lt|gt|#32|#9);/gi, (token, entity) => {
+  return cell.replace(/^[ \t]+|[ \t]+$/g, "").replace(/<br\s*\/?>|&(amp|lt|gt|#32|#9);/gi, (token, /** @type {string} */ entity) => {
     if (!entity) return "\n";
-    return ({ amp: "&", lt: "<", gt: ">", "#32": " ", "#9": "\t" })[entity.toLowerCase()] || token;
+    return /** @type {Record<string,string>} */ (({ amp: "&", lt: "<", gt: ">", "#32": " ", "#9": "\t" }))[entity.toLowerCase()] || token;
   });
 }
 
+/** @param {string} cell */
 function encodeMarkdownCell(cell) {
   return escapeHtml(cell)
     .replace(/\\/g, "\\\\")
@@ -228,6 +251,7 @@ function encodeMarkdownCell(cell) {
     .replace(/\n/g, "<br>");
 }
 
+/** @param {string|undefined} value */
 function parseMarkdownTable(value) {
   const lines = String(value ?? "").trim().split(/\r\n?|\n/).map(line => line.trim());
   const separator = lines[1] ? markdownCells(lines[1]).map(cell => cell.trim()) : [];
@@ -246,45 +270,52 @@ function parseMarkdownTable(value) {
   });
   const body = lines.slice(2).filter(line => line.length).map(line => markdownCells(line).map(decodeMarkdownCell));
   const grid = rectangularGrid([header, ...body]);
-  if (grid.length === 1) grid.push(Array(grid[0].length).fill(""));
+  if (grid.length === 1) grid.push(/** @type {string[]} */ (Array(grid[0].length)).fill(""));
   return { grid, align: grid[0].map((_, col) => align[col] || null) };
 }
 
+/** @param {string[][]} grid @param {(string|null)[]} [align] */
 function gridToMarkdown(grid, align) {
-  const separator = grid[0].map((_, col) => ({
+  const separator = grid[0].map((_, col) => /** @type {Record<string,string>} */ ({
     left: ":---", center: ":---:", right: "---:"
-  })[align?.[col]] || "---");
+  })[/** @type {string} */ (align?.[col])] || "---");
+  /** @type {(cells:string[])=>string} */
   const row = cells => "| " + cells.join(" | ") + " |";
   return [row(grid[0].map(encodeMarkdownCell)), row(separator),
     ...grid.slice(1).map(cells => row(cells.map(encodeMarkdownCell)))].join("\n");
 }
 
+/** @param {string[][]} input @returns {{type:"text",text:string,folio:{kind:"table"}}} */
 function tableFromGrid(input) {
   const grid = rectangularGrid(input);
   if (!grid.length || !grid[0].length) grid.splice(0, grid.length, [""], [""]);
-  if (grid.length === 1) grid.push(Array(grid[0].length).fill(""));
+  if (grid.length === 1) grid.push(/** @type {string[]} */ (Array(grid[0].length)).fill(""));
   return { type: "text", text: gridToMarkdown(grid), folio: { kind: "table" } };
 }
 
+/** @param {Pick<CanvasNode,"text"|"folio">} node @returns {TableModel} */
 function readTable(node) {
-  const model = parseMarkdownTable(node.text);
+  const model = /** @type {TableModel} */ (parseMarkdownTable(node.text));
   model.background = model.grid.map((row, index) => row.map((_, col) =>
     typeof node.folio?.cellBg?.[index]?.[col] === "string" ? node.folio.cellBg[index][col] : null
   ));
   return model;
 }
 
+/** @param {TableModel} model */
 function appendEmptyRow(model) {
-  model.grid.push(Array(model.align.length).fill(""));
-  model.background.push(Array(model.align.length).fill(null));
+  model.grid.push(/** @type {string[]} */ (Array(model.align.length)).fill(""));
+  model.background.push(/** @type {(string|null)[]} */ (Array(model.align.length)).fill(null));
 }
 
+/** @param {TableModel} model */
 function appendEmptyColumn(model) {
   model.align.push(null);
   for (const row of model.grid) row.push("");
   for (const row of model.background) row.push(null);
 }
 
+/** @param {TableModel} model @param {string[][]} grid @param {number} top @param {number} left @param {boolean} replace */
 function pasteGrid(model, grid, top, left, replace) {
   if (replace) return readTable(tableFromGrid(grid));
 
@@ -296,6 +327,7 @@ function pasteGrid(model, grid, top, left, replace) {
   return model;
 }
 
+/** @param {TableModel} model @param {number} top @param {number} bottom */
 function deleteRows(model, top, bottom) {
   const firstBodyRow = Math.max(1, top);
   if (bottom < firstBodyRow) return;
@@ -305,6 +337,7 @@ function deleteRows(model, top, bottom) {
   if (model.grid.length === 1) appendEmptyRow(model);
 }
 
+/** @param {TableModel} model @param {number} left @param {number} right */
 function deleteColumns(model, left, right) {
   const length = right - left + 1;
   model.align.splice(left, length);
@@ -313,9 +346,14 @@ function deleteColumns(model, left, right) {
   if (!model.align.length) appendEmptyColumn(model);
 }
 
-function renderTable(host, node, ctx) {
+/** @typedef {{width:number, cols:number[]}} FixedColumns */
+
+/** Shared layout for visible tables and short-lived sizing probes.
+ * @param {HTMLElement} host @param {CanvasNode} node
+ */
+function tableSurface(host, node) {
   const doc = host.ownerDocument;
-  const win = doc.defaultView;
+  /** @template {keyof HTMLElementTagNameMap} K @param {K} tag @param {string} [className] */
   const make = (tag, className) => {
     const el = doc.createElement(tag);
     if (className) el.className = className;
@@ -327,6 +365,92 @@ function renderTable(host, node, ctx) {
   shell.setAttribute("aria-label", "表格卡片");
   const viewport = make("div", "fc-table-viewport");
   const table = make("table", "fc-table");
+  viewport.append(table);
+  shell.append(viewport);
+  host.append(shell);
+  const initialFontSize = Math.max(MIN_FONT, Math.min(MAX_FONT, Number(node.folio?.fontSize) || DEFAULT_FONT));
+
+  /** @param {TableModel} model @param {number} fontSize @param {FixedColumns | null} fixedColumns */
+  function drawRows(model, fontSize, fixedColumns) {
+    table.style.fontSize = fontSize + "px";
+    table.style.width = fixedColumns ? fixedColumns.width + "px" : "";
+    table.classList.toggle("is-fixed", !!fixedColumns);
+    const parts = [];
+
+    if (fixedColumns) {
+      const colgroup = make("colgroup");
+      for (const width of fixedColumns.cols) {
+        const col = make("col");
+        col.style.width = width + "px";
+        colgroup.append(col);
+      }
+      parts.push(colgroup);
+    }
+
+    const head = make("thead");
+    const body = make("tbody");
+    const cells = model.grid.map((row, rowIndex) => {
+      const tr = make("tr");
+      (rowIndex ? body : head).append(tr);
+      return row.map((value, colIndex) => {
+        const cell = make(rowIndex ? "td" : "th", "fc-table-cell");
+        cell.dataset.fcCell = "";
+        cell.dataset.row = String(rowIndex);
+        cell.dataset.col = String(colIndex);
+        if (!rowIndex) cell.scope = "col";
+        cell.style.textAlign = model.align[colIndex] || "left";
+        cell.style.backgroundColor = model.background[rowIndex][colIndex] || "";
+        const valueEl = make("span", "fc-table-value");
+        renderInline(valueEl, value);
+        cell.append(valueEl);
+        tr.append(cell);
+        return cell;
+      });
+    });
+    table.replaceChildren(...parts, head, body);
+    return cells;
+  }
+
+  /** @param {boolean} [growOnly] @returns {{width?:number,height?:number}} */
+  function measure(growOnly) {
+    if (!table.offsetHeight || !table.offsetWidth) return {};
+    const width = Math.ceil(table.offsetWidth + 12);
+    const height = Math.max(MIN_HEIGHT, Math.ceil(table.offsetHeight + 18));
+    const fields = {};
+    if (width > node.width) fields.width = width;
+    if (growOnly ? height > node.height : height !== node.height) fields.height = height;
+    return fields;
+  }
+
+  return { make, shell, viewport, table, initialFontSize, drawRows, measure };
+}
+
+/** Measure without installing controls, event listeners or observers.
+ * @param {HTMLElement} world @param {CanvasNode} node
+ */
+function measureTable(world, node) {
+  const probe = world.ownerDocument.createElement("div");
+  probe.className = "fc-frame fc-measure-hidden";
+  probe.style.width = node.width + "px";
+  world.append(probe);
+  try {
+    const surface = tableSurface(probe, node);
+    surface.drawRows(readTable(node), surface.initialFontSize, null);
+    return surface.measure();
+  } finally {
+    probe.remove();
+  }
+}
+
+/**
+ * @param {HTMLElement} host
+ * @param {import("./types").CanvasNode} node
+ * @param {import("./types").CardContext} ctx
+ */
+function renderTable(host, node, ctx) {
+  const doc = host.ownerDocument;
+  const win = /** @type {ViewWindow} */ (doc.defaultView);
+  const { make, shell, viewport, table, initialFontSize, drawRows, measure } = tableSurface(host, node);
   const handle = make("div", "fc-table-drag");
   handle.title = "拖动表格卡片";
   const menuButton = make("button", "fc-table-more");
@@ -337,23 +461,29 @@ function renderTable(host, node, ctx) {
   menuButton.setAttribute("aria-expanded", "false");
   const addRow = makeAdder("row", "在底部添加行", () => mutate(() => insertRow(model.grid.length)));
   const addColumn = makeAdder("column", "在右侧添加列", () => mutate(() => insertColumn(model.align.length)));
-  viewport.append(table);
-  shell.append(viewport, handle, addRow, addColumn, menuButton);
-  host.append(shell);
+  shell.append(handle, addRow, addColumn, menuButton);
 
   let model = readTable(node);
-  let fontSize = Math.max(MIN_FONT, Math.min(MAX_FONT, Number(node.folio?.fontSize) || DEFAULT_FONT));
+  let fontSize = initialFontSize;
   let hasFontSize = node.folio?.fontSize != null;
+  /** @type {HTMLTableCellElement[][]} */
   let cells = [];
   let active = { row: 0, col: 0 };
+  /** @type {{ anchor: CellPoint, focus: CellPoint } | null} */
   let selection = null;
   let selected = false;
+  /** @type {{ input: HTMLTextAreaElement, point: CellPoint } | null} */
   let editor = null;
   let editNeedsFit = false;
+  /** @type {FixedColumns | null} */
   let fixedColumns = null;
+  /** @type {{ id:number, x:number, y:number, point:CellPoint, extend:boolean, moved:boolean, shift:boolean, column:boolean, anchor:CellPoint } | null} */
   let pointer = null;
+  /** @type {HTMLElement | null} */
   let menu = null;
+  /** @type {HTMLElement | null} */
   let menuAnchor = null;
+  /** @type {HTMLElement | null} */
   let cellBar = null;
   let disposed = false;
   const resize = win.ResizeObserver ? new win.ResizeObserver(positionAdders) : null;
@@ -361,6 +491,7 @@ function renderTable(host, node, ctx) {
   resize?.observe(table);
   viewport.addEventListener("scroll", positionAdders);
 
+  /** @param {string} axis @param {string} label @param {()=>void} run */
   function makeAdder(axis, label, run) {
     const button = make("button", "fc-table-add fc-table-add-" + axis);
     button.type = "button";
@@ -406,11 +537,13 @@ function renderTable(host, node, ctx) {
     };
   }
 
+  /** @param {CellRange} range @param {CellPoint} point */
   function includes(range, point) {
     return point.row >= range.top && point.row <= range.bottom &&
       point.col >= range.left && point.col <= range.right;
   }
 
+  /** @param {CellPoint} point */
   function clamp(point) {
     return {
       row: Math.max(0, Math.min(point.row, model.grid.length - 1)),
@@ -418,16 +551,19 @@ function renderTable(host, node, ctx) {
     };
   }
 
+  /** @param {CellPoint} a @param {CellPoint} b */
   function samePoint(a, b) {
     return a.row === b.row && a.col === b.col;
   }
 
+  /** @param {EventTarget | null} target */
   function pointAt(target) {
-    const cell = target?.closest?.("[data-fc-cell]");
+    const cell = /** @type {Element | null} */ (target)?.closest?.("[data-fc-cell]");
     if (!cell || !table.contains(cell)) return null;
-    return { row: Number(cell.dataset.row), col: Number(cell.dataset.col) };
+    return { row: Number(/** @type {HTMLElement} */ (cell).dataset.row), col: Number(/** @type {HTMLElement} */ (cell).dataset.col) };
   }
 
+  /** @param {CellPoint} anchor @param {CellPoint} focus */
   function setSelection(anchor, focus) {
     const next = clamp(focus);
     active = next;
@@ -435,6 +571,7 @@ function renderTable(host, node, ctx) {
     paintSelection();
   }
 
+  /** @param {CellRange} range */
   function selectRange({ top, left, bottom, right }) {
     setSelection({ row: top, col: left }, { row: bottom, col: right });
   }
@@ -449,6 +586,7 @@ function renderTable(host, node, ctx) {
     updateCellBar();
   }
 
+  /** @param {CellRange} [range] */
   function rangeValues(range = getRange()) {
     const values = [];
     for (let row = range.top; row <= range.bottom; row++)
@@ -456,11 +594,13 @@ function renderTable(host, node, ctx) {
     return values;
   }
 
+  /** @param {string} mark */
   function hasMark(mark) {
     const filled = rangeValues().filter(value => String(value).trim());
     return filled.length > 0 && filled.every(value => cellHasMark(value, mark));
   }
 
+  /** @param {string} mark */
   function toggleMark(mark) {
     const on = !hasMark(mark);
     mutate(({ top, bottom, left, right }) => {
@@ -469,6 +609,7 @@ function renderTable(host, node, ctx) {
     });
   }
 
+  /** @param {HTMLElement} parent @param {string} label @param {string} icon @param {(anchor:HTMLElement)=>void} run @param {string} [fallback] */
   function cellBarButton(parent, label, icon, run, fallback) {
     const button = make("button", "fc-cellbar-button");
     button.type = "button";
@@ -506,7 +647,7 @@ function renderTable(host, node, ctx) {
     cellBar.replaceChildren();
     const group = () => {
       const el = make("div", "fc-cellbar-group");
-      cellBar.append(el);
+      /** @type {HTMLElement} */ (cellBar).append(el);
       return el;
     };
     const marks = group();
@@ -526,11 +667,12 @@ function renderTable(host, node, ctx) {
     const fill = cellBarButton(fills, "单元格底色", "paint-bucket", anchor => toggleCellMenu(anchor, "fill"), "底色");
     fill.classList.add("has-chip");
     const chip = make("span", "fc-cellbar-chip");
-    chip.style.background = current || "transparent";
+    if (current) chip.style.background = current;
     chip.classList.toggle("is-empty", !current);
     fill.append(chip);
     const size = group();
     size.classList.add("fc-cellbar-size");
+    /** @type {(delta:number)=>void} */
     const step = delta => mutate(() => {
       fontSize = Math.max(MIN_FONT, Math.min(MAX_FONT, fontSize + delta));
       hasFontSize = true;
@@ -546,6 +688,7 @@ function renderTable(host, node, ctx) {
     positionCellBar();
   }
 
+  /** @param {HTMLElement} anchor @param {TableSection} section */
   function toggleCellMenu(anchor, section) {
     if (menu && menuAnchor === anchor) return closeMenu();
     openMenu(anchor, section);
@@ -558,6 +701,7 @@ function renderTable(host, node, ctx) {
     const first = cells[range.top]?.[range.left]?.getBoundingClientRect();
     const last = cells[range.bottom]?.[range.right]?.getBoundingClientRect();
     if (!first || !last) return;
+    /** @type {CellRange & {width?:number,height?:number}} */
     const box = { left: first.left, top: first.top, right: last.right, bottom: last.bottom };
     box.width = box.right - box.left;
     box.height = box.bottom - box.top;
@@ -570,10 +714,11 @@ function renderTable(host, node, ctx) {
     cellBar.hidden = !!stage && (box.bottom < stage.top || box.top > stage.bottom || box.right < stage.left || box.left > stage.right);
   }
 
+  /** @param {CellPoint} point */
   function revealCell(point) {
     const cellBounds = cells[point.row][point.col].getBoundingClientRect();
     const viewportBounds = viewport.getBoundingClientRect();
-    const zoom = ctx.zoom() || 1;
+    const zoom = ctx.zoom?.() || 1;
     const right = viewportBounds.left + viewport.clientWidth * zoom;
     const bottom = viewportBounds.top + viewport.clientHeight * zoom;
     if (cellBounds.left < viewportBounds.left) viewport.scrollLeft += (cellBounds.left - viewportBounds.left) / zoom;
@@ -583,80 +728,38 @@ function renderTable(host, node, ctx) {
   }
 
   function draw() {
-    table.style.fontSize = fontSize + "px";
-    table.style.width = fixedColumns ? fixedColumns.width + "px" : "";
-    table.classList.toggle("is-fixed", !!fixedColumns);
-    const parts = [];
-
-    if (fixedColumns) {
-      const colgroup = make("colgroup");
-      for (const width of fixedColumns.cols) {
-        const col = make("col");
-        col.style.width = width + "px";
-        colgroup.append(col);
-      }
-      parts.push(colgroup);
-    }
-
-    const head = make("thead");
-    const body = make("tbody");
-    cells = model.grid.map((row, rowIndex) => {
-      const tr = make("tr");
-      (rowIndex ? body : head).append(tr);
-      return row.map((value, colIndex) => {
-        const cell = make(rowIndex ? "td" : "th", "fc-table-cell");
-        cell.dataset.fcCell = "";
-        cell.dataset.row = String(rowIndex);
-        cell.dataset.col = String(colIndex);
-        if (!rowIndex) cell.scope = "col";
-        cell.style.textAlign = model.align[colIndex] || "left";
-        cell.style.backgroundColor = model.background[rowIndex][colIndex] || "";
-        const valueEl = make("span", "fc-table-value");
-        renderInline(valueEl, value);
-        cell.append(valueEl);
-        tr.append(cell);
-        return cell;
-      });
-    });
-    table.replaceChildren(...parts, head, body);
+    cells = drawRows(model, fontSize, fixedColumns);
     paintSelection();
     positionAdders();
   }
 
-  function measure(growOnly) {
-    if (!table.offsetHeight || !table.offsetWidth) return {};
-    const width = Math.ceil(table.offsetWidth + 12);
-    const height = Math.max(MIN_HEIGHT, Math.ceil(table.offsetHeight + 18));
-    const fields = {};
-    if (width > node.width) fields.width = width;
-    if (growOnly ? height > node.height : height !== node.height) fields.height = height;
-    return fields;
-  }
-
   function persist(growOnly = false) {
+    /** @type {import("./types").FolioNodeData} */
     const folio = { ...node.folio, kind: "table" };
     if (hasFontSize) folio.fontSize = fontSize;
     if (folio.cellBg || model.background.some(row => row.some(Boolean))) folio.cellBg = model.background.map(row => row.slice());
     ctx.patch({ text: gridToMarkdown(model.grid, model.align), folio, ...measure(growOnly) });
   }
 
+  /** @param {boolean} growOnly */
   function fit(growOnly) {
     const fields = measure(growOnly);
     if (Object.keys(fields).length) ctx.patch(fields, { history: false });
   }
 
+  /** @param {boolean} growCard */
   function fitEditor(growCard) {
     if (!editor) return;
     const { input } = editor;
-    input.classList.add("fc-measure-collapsed");
+    // Measured at its natural height: the field's one row, or its text if that is taller.
+    input.style.removeProperty("height");
     const scrollHeight = input.scrollHeight;
-    input.classList.remove("fc-measure-collapsed");
     input.style.height = Math.max(scrollHeight, fontSize * 1.45) + "px";
     if (growCard) fit(true);
   }
 
   function freezeColumns() {
-    const zoom = ctx.zoom() || 1;
+    const zoom = ctx.zoom?.() || 1;
     const width = table.getBoundingClientRect().width / zoom;
     if (!width) return;
     fixedColumns = {
@@ -665,6 +768,7 @@ function renderTable(host, node, ctx) {
     };
   }
 
+  /** @param {CellPoint|null} [next] @param {{defer?:boolean,focus?:boolean}} [options] */
   function finishEdit(next, options = {}) {
     if (!editor) return;
     const current = editor;
@@ -687,6 +791,7 @@ function renderTable(host, node, ctx) {
     }
   }
 
+  /** @param {CellPoint} point */
   function beginEdit(point) {
     if (!fixedColumns) {
       freezeColumns();
@@ -703,6 +808,7 @@ function renderTable(host, node, ctx) {
     updateCellBar();
     const cell = cells[point.row][point.col];
     cell.replaceChildren(input);
+    cell.classList.add("has-editor");
     fitEditor(false);
     revealCell(point);
     input.focus({ preventScroll: true });
@@ -743,11 +849,12 @@ function renderTable(host, node, ctx) {
     paintSelection();
   }
 
+  /** @param {PointerEvent} event */
   function onPointerDown(event) {
     if (event.button !== 0 || ctx.boardOwnsPointer?.()) return;
     if (!ctx.isSelected() && (event.shiftKey || event.ctrlKey || event.metaKey)) return;
     event.stopPropagation();
-    if (event.target === editor?.input || event.target.closest("button")) return;
+    if (/** @type {Element} */ (event.target) === editor?.input || /** @type {Element} */ (event.target).closest("button")) return;
 
     if (!ctx.isSelected()) {
       // The board decides what the press picks (a container holding the table, or the table).
@@ -780,6 +887,7 @@ function renderTable(host, node, ctx) {
     else ctx.move(event);
   }
 
+  /** @param {PointerEvent} event */
   function onPointerMove(event) {
     if (!pointer || pointer.id !== event.pointerId) return;
     if (!pointer.moved && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) >= 3) pointer.moved = true;
@@ -791,6 +899,7 @@ function renderTable(host, node, ctx) {
     setSelection(pointer.anchor, point);
   }
 
+  /** @param {PointerEvent} event */
   function onPointerEnd(event) {
     if (!pointer || pointer.id !== event.pointerId) return;
     const current = pointer;
@@ -813,6 +922,7 @@ function renderTable(host, node, ctx) {
     if (!disposed) updateCellBar();
   }
 
+  /** @param {ClipboardEvent} event */
   function handleCopy(event) {
     if (!ctx.isSelected() || editor || !event.clipboardData) return false;
     const { top, left, bottom, right } = selection ? getRange() : allCells();
@@ -824,6 +934,7 @@ function renderTable(host, node, ctx) {
     return true;
   }
 
+  /** @param {ClipboardEvent} event */
   function handlePaste(event) {
     if (!ctx.isSelected()) return false;
     const grid = gridFromClipboard(event.clipboardData);
@@ -849,6 +960,7 @@ function renderTable(host, node, ctx) {
     return true;
   }
 
+  /** @param {KeyboardEvent} event */
   function onKeyDown(event) {
     if (event.isComposing) {
       event.stopPropagation();
@@ -915,6 +1027,7 @@ function renderTable(host, node, ctx) {
     event.stopPropagation();
   }
 
+  /** @param {(range:CellRange)=>void} update */
   function mutate(update) {
     finishEdit(null, { defer: true });
     update(getRange());
@@ -924,11 +1037,13 @@ function renderTable(host, node, ctx) {
     persist();
   }
 
+  /** @param {number} index */
   function insertRow(index) {
-    model.grid.splice(index, 0, Array(model.align.length).fill(""));
-    model.background.splice(index, 0, Array(model.align.length).fill(null));
+    model.grid.splice(index, 0, /** @type {string[]} */ (Array(model.align.length)).fill(""));
+    model.background.splice(index, 0, /** @type {(string|null)[]} */ (Array(model.align.length)).fill(null));
   }
 
+  /** @param {number} index */
   function insertColumn(index) {
     model.align.splice(index, 0, null);
     for (const row of model.grid) row.splice(index, 0, "");
@@ -946,20 +1061,23 @@ function renderTable(host, node, ctx) {
     if (!disposed) updateCellBar();
   }
 
+  /** @param {MenuAnchor} anchor @param {TableSection} [section] */
   function openMenu(anchor, section = "all") {
     closeMenu();
-    menu = make("div", "fc-table-menu");
-    menu.setAttribute("role", "dialog");
-    menu.setAttribute("aria-label", { all: "表格选项", structure: "行列", format: "格式", fill: "单元格底色" }[section]);
-    menu.addEventListener("pointerdown", event => event.stopPropagation());
-    menu.addEventListener("keydown", event => {
+    const panel = make("div", "fc-table-menu");
+    menu = panel;
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", { all: "表格选项", structure: "行列", format: "格式", fill: "单元格底色" }[section]);
+    panel.addEventListener("pointerdown", event => event.stopPropagation());
+    panel.addEventListener("keydown", event => {
       event.stopPropagation();
       if (event.key !== "Escape") return;
       closeMenu();
       (editor?.input || shell).focus({ preventScroll: true });
     });
 
-    const divider = () => menu.append(make("div", "fc-table-menu-divider"));
+    const divider = () => panel.append(make("div", "fc-table-menu-divider"));
+    /** @param {string} label @param {()=>void} run @param {string} icon */
     const action = (label, run, icon, danger = false) => {
       const button = make("button");
       button.type = "button";
@@ -971,7 +1089,7 @@ function renderTable(host, node, ctx) {
         run();
         (editor?.input || shell).focus({ preventScroll: true });
       });
-      menu.append(button);
+      panel.append(button);
     };
 
     if (section !== "format" && section !== "fill") {
@@ -986,10 +1104,11 @@ function renderTable(host, node, ctx) {
     }
 
     if (section === "fill") {
+      /** @type {(color:string|null)=>void} */
       const updateColor = color => mutate(({ top, bottom, left, right }) => {
         for (let row = top; row <= bottom; row++) model.background[row].fill(color, left, right + 1);
       });
-      surfaceColors(menu, "单元格底色", model.background[active.row][active.col], color => { closeMenu(); updateColor(color || null); }, {
+      surfaceColors(panel, "单元格底色", model.background[active.row][active.col], color => { closeMenu(); updateColor(color || null); }, {
         empty: "跟随表格", customLabel: "单元格底色自定义颜色", defaultColor: "#ddd6fe",
       });
     } else if (section !== "structure") {
@@ -1014,27 +1133,30 @@ function renderTable(host, node, ctx) {
         font.value = String(fontSize);
       });
       fontLabel.append(font);
-      menu.append(fontLabel);
+      panel.append(fontLabel);
 
+      /** @type {(color:string|null)=>void} */
       const updateColor = color => mutate(({ top, bottom, left, right }) => {
         for (let row = top; row <= bottom; row++) model.background[row].fill(color, left, right + 1);
       });
       const currentColor = model.background[active.row][active.col];
-      surfaceColors(menu, "单元格底色", currentColor, color => updateColor(color || null), {
+      surfaceColors(panel, "单元格底色", currentColor, color => updateColor(color || null), {
         empty: "跟随表格", customLabel: "单元格底色自定义颜色", defaultColor: "#ddd6fe",
       });
       action("清除底色", () => updateColor(null), "eraser");
     }
 
-    doc.body.append(menu);
+    doc.body.append(panel);
     doc.addEventListener("pointerdown", onOutsidePress, true);
-    positionPopup(menu, anchor, { within: host.closest(".fc-view"), gap: anchor.getBoundingClientRect ? 6 : 0 });
+    positionPopup(panel, anchor, { within: host.closest(".fc-view"), gap: anchor.getBoundingClientRect ? 6 : 0 });
     menuButton.setAttribute("aria-expanded", "true");
     updateCellBar();
+    return panel;
   }
 
+  /** @param {PointerEvent} event */
   function onOutsidePress(event) {
-    if (menu && !menu.contains(event.target) && !menuButton.contains(event.target) && !menuAnchor?.contains(event.target)) closeMenu();
+    if (menu && !menu.contains(/** @type {Node | null} */ (event.target)) && !menuButton.contains(/** @type {Node | null} */ (event.target)) && !menuAnchor?.contains(/** @type {Node | null} */ (event.target))) closeMenu();
   }
 
   function dispose() {
@@ -1077,19 +1199,20 @@ function renderTable(host, node, ctx) {
     chooseCard();
     if (menu) closeMenu();
     else {
-      openMenu(menuButton);
-      if (event.detail === 0) menu.querySelector("button")?.focus({ preventScroll: true });
+      const panel = openMenu(menuButton);
+      if (event.detail === 0) panel.querySelector("button")?.focus({ preventScroll: true });
     }
   });
+  /** @param {HTMLElement} anchor @param {TableSection} section */
   function openFromToolbar(anchor, section) {
     if (menu && menuAnchor === anchor) {
       closeMenu();
       return;
     }
-    openMenu(anchor, section);
+    const panel = openMenu(anchor, section);
     menuAnchor = anchor;
     anchor.setAttribute("aria-expanded", "true");
-    menu.querySelector("button")?.focus({ preventScroll: true });
+    panel.querySelector("button")?.focus({ preventScroll: true });
   }
 
   draw();
@@ -1098,6 +1221,7 @@ function renderTable(host, node, ctx) {
     syncSelection, handleCopy, handlePaste, dispose, measure,
     closeTools: closeMenu,
     // Cell formatting lives in the floating cell bar; the card toolbar keeps card-level actions.
+    /** @type {() => import("./types").ToolCommand[]} */
     getTools: () => [
       { label: "编辑单元格", icon: "square-pen", run: () => { if (!editor) beginEdit(active); } },
       { label: "行列", icon: "table-2", popup: true, run: anchor => openFromToolbar(anchor, "structure") }
@@ -1109,8 +1233,8 @@ function renderTable(host, node, ctx) {
   };
 }
 
-module.exports = {
-  renderTable, renderInline, cellHasMark, toggleCellMark, gridFromClipboard, tableFromGrid,
+export {
+  renderTable, measureTable, renderInline, cellHasMark, toggleCellMark, gridFromClipboard, tableFromGrid,
   parseTsv, parseHtmlTable, gridToTsv, gridToHtml,
   parseMarkdownTable, gridToMarkdown, readTable, pasteGrid, deleteRows, deleteColumns
 };

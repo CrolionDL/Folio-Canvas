@@ -1,6 +1,17 @@
-"use strict";
+/**
+ * @typedef {import("./types").Point} Point
+ * @typedef {import("./types").Rect} Rect
+ * @typedef {import("./types").CanvasNode} CanvasNode
+ * @typedef {{ id: string, x: number, y: number, width: number, height: number, type: string }} MiniNode
+ * @typedef {{ bounds: Rect, content: Rect, scale: number,
+ *   toWorld: (x: number, y: number) => Point, toMini: (rect: Rect) => Rect }} MiniLayout
+ * @typedef {{ box: DOMRect, width: number, height: number }} MiniMetrics
+ * @typedef {{ id: number, size: MiniMetrics, layout: MiniLayout, offset: Point }} MiniDrag
+ * @typedef {{ x: number, y: number, worldWidth: number, worldHeight: number, width: number, height: number }} MiniPreviousLayout
+ * @typedef {{ getNodes: () => CanvasNode[], getView: () => Rect, setCenter: (x: number, y: number) => void }} MiniMapApi
+ */
 
-const { boundsOf, clamp, contains, isRect } = require("./geometry");
+import { boundsOf, clamp, contains, isRect } from "./geometry.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const WIDTH = 174;
@@ -13,6 +24,8 @@ const MARGIN = 8;
  * panned clear of the content widens the map to include it, so the frame never goes missing.
  * `content` is the cards' own extent, for clamping navigation.
  */
+/** @param {CanvasNode[]} nodes @param {Rect} view @param {number} [width] @param {number} [height]
+ * @returns {MiniLayout} */
 function minimapMapping(nodes, view, width = WIDTH, height = HEIGHT) {
   const content = boundsOf(nodes) ?? view;
   const pad = Math.max(24, Math.max(content.width, content.height) * 0.06);
@@ -54,12 +67,15 @@ function minimapMapping(nodes, view, width = WIDTH, height = HEIGHT) {
   };
 }
 
+/** @param {number} value @param {number} start @param {number} extent @param {number} viewExtent
+ * @returns {number} */
 function axisCenter(value, start, extent, viewExtent) {
   const a = start + viewExtent / 2;
   const b = start + extent - viewExtent / 2;
   return clamp(value, Math.min(a, b), Math.max(a, b));
 }
 
+/** @param {number} x @param {number} y @param {Rect} bounds @param {Rect} view @returns {Point} */
 function clampCenter(x, y, bounds, view) {
   return {
     x: axisCenter(x, bounds.x, bounds.width, view.width),
@@ -67,39 +83,47 @@ function clampCenter(x, y, bounds, view) {
   };
 }
 
+/** @param {SVGElement} element @param {Rect} rect @param {number} [minimum] */
 function setRect(element, rect, minimum = 0) {
-  element.setAttribute("x", rect.x);
-  element.setAttribute("y", rect.y);
-  element.setAttribute("width", Math.max(minimum, rect.width));
-  element.setAttribute("height", Math.max(minimum, rect.height));
+  element.setAttribute("x", String(rect.x));
+  element.setAttribute("y", String(rect.y));
+  element.setAttribute("width", String(Math.max(minimum, rect.width)));
+  element.setAttribute("height", String(Math.max(minimum, rect.height)));
 }
 
+/** @param {MiniNode | null | undefined} a @param {MiniNode} b @returns {boolean|null|undefined} */
 function sameGeometry(a, b) {
   return a && a.id === b.id && a.x === b.x && a.y === b.y && a.width === b.width
     && a.height === b.height && a.type === b.type;
 }
 
+/** @param {HTMLElement} host @param {MiniMapApi} api @returns {{ update: () => void, destroy: () => void }} */
 function mountMinimap(host, { getNodes, getView, setCenter }) {
   const doc = host.ownerDocument;
-  const svg = doc.createElementNS(NS, "svg");
+  const svg = /** @type {SVGSVGElement} */ (doc.createElementNS(NS, "svg"));
   svg.setAttribute("class", "fc-minimap");
-  svg.setAttribute("width", WIDTH);
-  svg.setAttribute("height", HEIGHT);
+  svg.setAttribute("width", String(WIDTH));
+  svg.setAttribute("height", String(HEIGHT));
   svg.setAttribute("tabindex", "0");
   svg.setAttribute("role", "group");
   svg.setAttribute("aria-label", "画布小地图");
-  const content = doc.createElementNS(NS, "g");
-  const frame = doc.createElementNS(NS, "rect");
+  const content = /** @type {SVGGElement} */ (doc.createElementNS(NS, "g"));
+  const frame = /** @type {SVGRectElement} */ (doc.createElementNS(NS, "rect"));
   frame.setAttribute("class", "fc-minimap-viewport");
   frame.setAttribute("vector-effect", "non-scaling-stroke");
   svg.append(content, frame);
   host.append(svg);
 
+  /** @type {MiniDrag | undefined} */
   let drag;
+  /** @type {MiniNode[]} */
   let previousNodes = [];
+  /** @type {MiniPreviousLayout | undefined} */
   let previousLayout;
+  /** @type {Map<string, SVGElement>} */
   const marks = new Map();
 
+  /** @returns {MiniMetrics} */
   function metrics() {
     const box = svg.getBoundingClientRect();
     return { box, width: svg.clientWidth || WIDTH, height: svg.clientHeight || HEIGHT };
@@ -128,7 +152,7 @@ function mountMinimap(host, { getNodes, getView, setCenter }) {
       for (const node of ordered) {
         let mark = marks.get(node.id);
         if (!mark) {
-          mark = doc.createElementNS(NS, "rect");
+          mark = /** @type {SVGRectElement} */ (doc.createElementNS(NS, "rect"));
           marks.set(node.id, mark);
         }
         mark.setAttribute("class", node.type === "group" ? "fc-minimap-node fc-minimap-group" : "fc-minimap-node");
@@ -146,6 +170,7 @@ function mountMinimap(host, { getNodes, getView, setCenter }) {
     frame.setAttribute("class", "fc-minimap-viewport" + (x0 > box.x || y0 > box.y || x1 < box.x + box.width || y1 < box.y + box.height ? " is-clipped" : ""));
   }
 
+  /** @param {PointerEvent} event @param {MiniMetrics} layout @returns {Point} */
   function localPoint(event, layout) {
     const { box, width, height } = layout;
     return {
@@ -154,12 +179,14 @@ function mountMinimap(host, { getNodes, getView, setCenter }) {
     };
   }
 
+  /** @param {Point} point @param {Rect} bounds */
   function navigate(point, bounds) {
     const center = clampCenter(point.x, point.y, bounds, getView());
     setCenter(center.x, center.y);
     update();
   }
 
+  /** @param {PointerEvent} event */
   function onPointerDown(event) {
     if (event.button !== 0 || drag) return;
     event.stopPropagation();
@@ -183,6 +210,7 @@ function mountMinimap(host, { getNodes, getView, setCenter }) {
     if (!inFrame) navigate(start, layout.content);
   }
 
+  /** @param {PointerEvent} event */
   function onPointerMove(event) {
     if (event.pointerId !== drag?.id) return;
     event.stopPropagation();
@@ -191,6 +219,7 @@ function mountMinimap(host, { getNodes, getView, setCenter }) {
     navigate({ x: world.x + drag.offset.x, y: world.y + drag.offset.y }, drag.layout.content);
   }
 
+  /** @param {PointerEvent} event */
   function onPointerEnd(event) {
     if (event.pointerId !== drag?.id) return;
     event.stopPropagation();
@@ -199,8 +228,10 @@ function mountMinimap(host, { getNodes, getView, setCenter }) {
     update();
   }
 
+  /** @param {KeyboardEvent} event */
   function onKeyDown(event) {
-    const movement = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    /** @type {[number, number] | undefined} */
+    const movement = /** @type {Record<string,[number,number]|undefined>} */ ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] })[event.key];
     if (!movement) return;
     event.stopPropagation();
     event.preventDefault();
@@ -232,4 +263,4 @@ function mountMinimap(host, { getNodes, getView, setCenter }) {
   };
 }
 
-module.exports = { clampCenter, minimapMapping, mountMinimap };
+export { clampCenter, minimapMapping, mountMinimap };

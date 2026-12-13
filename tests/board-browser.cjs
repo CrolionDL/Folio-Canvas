@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { runBrowser } = require("./browser-runner.cjs");
+const { bundleSources } = require("./bundle-src.cjs");
 
 const root = path.resolve(__dirname, "..");
 
@@ -91,6 +92,8 @@ async function exerciseBoard() {
       getAbstractFileByPath: file => file === reference.path ? reference
         : window.testImages?.[file] ? { path: file, name: file.split("/").at(-1), extension: file.split(".").at(-1) } : null,
       getResourcePath: file => window.testImages?.[file.path] || "",
+      // The GIF player reads a picture's bytes through the vault.
+      readBinary: async file => Uint8Array.from(atob((window.testImages?.[file.path] || ",").split(",")[1]), c => c.charCodeAt(0)).buffer,
       cachedRead: async () => "Referenced fixture",
       process: async (file, update) => {
         equal(file, canvasFile, "FileSession attempted to write another file");
@@ -221,6 +224,53 @@ async function exerciseBoard() {
       document.querySelector(".fixture-menu")?.remove();
     }
   }
+
+  await scenario("node edits on a canvas without nodes preserve the raw document until insertion", () => {
+    const raw = '{ "vc": { "n": 9007199254740993123 }, "folio": {"lines":[]} }';
+    const { board, session, scheduled } = mount(raw);
+    board.patch("missing", { text: "stale" });
+    board.reorderCard("missing", true);
+    board.nudge([1, 0], 1);
+    equal([session.doc.source, session.doc.undoStack.length, scheduled.length], [raw, 0, 0], "stale edits wrote data");
+    board.add("note", { x: 200, y: 100 });
+    check(board.nodes.length === 1 && session.doc.source.includes('9007199254740993123'), "first insertion lost unknown data");
+    board.history(false);
+    equal(session.doc.source, raw, "undo did not restore the original bytes");
+  });
+
+  await scenario("a standalone free line can be removed and restored without creating nodes", () => {
+    const raw = JSON.stringify({ folio: { lines: [{ id: "line", fromNode: "", toNode: "",
+      folio: { from: { x: 10, y: 20 }, to: { x: 150, y: 90 } } }] }, other: "keep" });
+    const { board, session } = mount(raw);
+    board.select([], "line");
+    board.remove();
+    equal(session.doc.data, { folio: { lines: [] }, other: "keep" }, "deletion changed unrelated fields");
+    board.history(false);
+    equal(session.doc.source, raw, "undo lost a free endpoint");
+  });
+
+  await scenario("tool shortcuts consume one press, ignore repeat and preserve search and history", () => {
+    const { board, session, stage, host } = mount({ nodes: [
+      { id: "note", type: "text", text: "Needle", x: 10, y: 10, width: 200, height: 140 }
+    ] });
+    const raw = session.doc.source;
+    stage.focus();
+    check(key("t"), "text shortcut did not consume the key");
+    const placement = board.placement;
+    check(placement && placement.anchor.getAttribute("aria-pressed") === "true", "tool not armed");
+    check(!key("t", { repeat: true }) && board.placement === placement, "repeat toggled placement");
+    key("Escape");
+    check(!board.placement && placement.anchor.getAttribute("aria-pressed") === "false", "Escape left a tool pressed");
+    board.openSearch();
+    const input = host.querySelector(".fc-search-panel input");
+    input.value = "needle";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    key("Enter", {}, input);
+    equal(board.searchActive, "note", "search lost the match");
+    key("Escape", {}, input);
+    check(document.activeElement === stage && !board.searchActive, "search lost canvas focus");
+    equal([session.doc.source, session.doc.undoStack.length], [raw, 0], "toolbar navigation wrote the canvas");
+  });
 
   await scenario("scroll hands off at the card boundary and canvas zoom still works over it", () => {
     const { board, stage } = mount({ nodes: [note("long", 0, 0, Array.from({ length: 42 }, (_, i) => "Line " + i).join("\n"))], edges: [] });
@@ -396,6 +446,23 @@ async function exerciseBoard() {
     hostBar("multiple").querySelector('[aria-label="排列"]').click();
     host.querySelector('.fc-tool-popover button[aria-label="成列"]').click();
     equal(findNode("a").x, findNode("b").x, "arranging cards in a column did not align them");
+  });
+
+  await scenario("an unavailable cut clipboard and a dangling pasted endpoint leave the canvas untouched", () => {
+    const { board, session, scheduled, stage } = mount({ nodes: [note("kept", 50, 40, "Keep me")] });
+    board.select(["kept"]);
+    const raw = session.doc.source;
+    const cut = new ClipboardEvent("cut", { bubbles: true, cancelable: true });
+    stage.dispatchEvent(cut);
+    check(!cut.defaultPrevented, "cut intercepted without clipboard access");
+    const bundle = JSON.stringify({
+      nodes: [note("incoming", 100, 80, "Incoming")],
+      folio: { lines: [{ id: "broken", fromNode: "incoming", toNode: "missing", folio: { to: { x: 50, y: 40 } } }] },
+    });
+    check(clipboard("paste", { [clipboardType]: bundle }, stage).handled, "invalid paste fell through");
+    equal(notices.splice(0), ["粘贴的画布包含失联端点"], "missing endpoint was silently converted to a free end");
+    equal([session.doc.source, session.doc.undoStack.length, scheduled.length, selectedIds()],
+      [raw, 0, 0, ["kept"]], "clipboard failure changed data, history, save queue or selection");
   });
 
   await scenario("nested group clipboard remaps nodes, internal edges and free endpoint coordinates", async () => {
@@ -2058,7 +2125,7 @@ async function exerciseBoard() {
     const edgeGroup = (id) => board.edgeLayer.querySelector('[data-edge-id="' + id + '"]');
     const ab = edgeGroup("ab"), ac = edgeGroup("ac");
     check(ab && ac, "each edge is not drawn in its own group");
-    check(Number(getComputedStyle(board.edgeLayer).zIndex) > Number(frame("a").style.zIndex), "edges sit under the cards and containers");
+    check(Number(getComputedStyle(board.edgeLayer).zIndex) > Number(getComputedStyle(frame("a")).zIndex), "edges sit under the cards and containers");
     board.select(["c"]);
     board.refresh();
     check(edgeGroup("ab") === ab && edgeGroup("ac") === ac, "selecting a card rebuilt unchanged edges");
@@ -2236,6 +2303,52 @@ async function exerciseBoard() {
     choose("child");
     host.querySelector('[data-topic-id="child"] .folio-map-toggle').click();
     check(host.querySelector('[data-topic-id="leaf"]'), "expand did not restore the child topic");
+  });
+
+  await scenario("multi-map paste with incompatible extras preserves all existing bytes and undo history", () => {
+    const root = { id: "r", text: "Root", children: [{ id: "c", text: "Child", children: [] }] };
+    const map = (id, boundaries) => ({ id, type: "text", x: 0, y: 0, width: 300, height: 200, text: "Root",
+      folio: { kind: "mindmap", mm: { root, boundaries } } });
+    const { board, host, session } = mount({ nodes: [map("m", { future: true })] });
+    const before = session.doc.source;
+    board.select(["m"]);
+    const topic = host.querySelector('[data-topic-id="c"]');
+    topic.querySelector(".folio-map-topic-text").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const packet = { nodes: [map("first"), map("second", [{ id: "b", parent: "r", from: "c", to: "c" }])] };
+    check(clipboard("paste", { [clipboardType]: JSON.stringify(packet) }, topic).handled, "paste escaped to the board");
+    equal([session.doc.source, session.doc.undoStack.length], [before, 0], "a rejected paste committed a partial edit");
+    check(clipboard("paste", { "text/plain": "new" }, topic).handled, "compatible text paste blocked");
+    equal(findNode("m").folio.mm.root.children[0].children[0].text, "new", "lost topic selection");
+    board.history(false);
+    equal(session.doc.source, before, "undo changed opaque map fields");
+  });
+
+  await scenario("topic typing survives a synchronous focus transfer and keeps IME input untouched", () => {
+    const { board, host, stage, session } = mount({ nodes: [{
+      id: "m", type: "text", x: 0, y: 0, width: 300, height: 200, text: "Root",
+      folio: { kind: "mindmap", mm: { root: { id: "r", text: "Root", children: [] } } },
+    }] });
+    board.select(["m"]);
+    const topic = () => host.querySelector('[data-topic-id="r"]');
+    topic().focus();
+    check(!key("拼", { isComposing: true }, topic()), "composition intercepted");
+    const before = session.doc.source;
+    const errors = [];
+    const record = event => errors.push(event.message);
+    const redirect = event => {
+      if (event.target.matches(".folio-card-editor")) stage.focus();
+    };
+    window.addEventListener("error", record);
+    host.addEventListener("focus", redirect, true);
+    try {
+      key("字", {}, topic());
+    } finally {
+      host.removeEventListener("focus", redirect, true);
+      window.removeEventListener("error", record);
+    }
+    equal(errors, [], "typing wrote into a closed editor");
+    check(!board.hasEditor(), "the editor remained active after losing focus");
+    equal(session.doc.source, before, "cancelled input changed the map");
   });
 
   await scenario("focused mind-map topics accept typed text and can be dragged to a new parent", () => {
@@ -2695,9 +2808,7 @@ async function exerciseBoard() {
   result.textContent = JSON.stringify({ passed, errors });
 }
 
-const modules = ["board", "document", "geometry", "arrange", "shortcuts", "minimap", "popup", "drawing", "options", "attachments", "crop", "gif", "colors", "palette", "liveeditor", "paragraphs", "kanban", "calendar", "cards", "table"].map(name =>
-  JSON.stringify("./" + name) + ": function (module, exports, require) {\n" +
-  fs.readFileSync(path.join(root, "src", name + ".js"), "utf8") + "\n}").join(",\n");
+const modules = bundleSources(["board", "document", "table"]);
 const css = ["board", "cards", "table"].map(name => fs.readFileSync(path.join(root, "src", name + ".css"), "utf8")).join("\n");
 const html = '<!doctype html><meta charset="utf-8"><style>' + css + `
 :root { --background-primary: #fff; --background-secondary: #f4f4f4; --background-modifier-border: #bec1cb;
@@ -2707,19 +2818,8 @@ body { margin: 0; font-family: system-ui; }
 .fixture-menu { position: fixed; inset: 60px auto auto 8px; z-index: 9999; background: white; }
 </style><div id="fixture" class="fc-view"></div><pre id="result"></pre><script>
 window.obsidianShim = (${shimObsidian.toString()})();
-window.folioRequire = (() => {
-  const factories = {${modules}};
-  const cache = new Map();
-  function load(name) {
-    if (name === "obsidian") return window.obsidianShim;
-    if (cache.has(name)) return cache.get(name).exports;
-    const module = { exports: {} };
-    cache.set(name, module);
-    factories[name](module, module.exports, load);
-    return module.exports;
-  }
-  return load;
-})();
+${modules}
+window.folioRequire = (name) => name === "obsidian" ? window.obsidianShim : window.folioModules[name.replace("./", "")];
 (${exerciseBoard.toString()})();
 </script>`;
 runBrowser(html, "board");

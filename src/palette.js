@@ -1,8 +1,15 @@
-'use strict';
+/**
+ * @typedef {import("./types").CanvasNode} CanvasNode
+ * @typedef {{ fill: string, accent: string, ink: string, body: string }} PaletteRecipe
+ * @typedef {{ label: string, family: string, hex: string, day: PaletteRecipe, night: PaletteRecipe }} PaletteTone
+ * @typedef {{ name: string, tones: PaletteTone[] }} PaletteGroup
+ * @typedef {{ from: number, to: number, text: string, inline: string | undefined, highlight: string | undefined }} InlineRange
+ */
 
 // The canvas always stores a light-mode hex fallback. Only an explicit Folio
 // marker opts into the recipes below. Never infer a recipe from a legacy hex.
 const VERSION = 'folio-v1';
+/** @type {Array<[string, Array<[string, string, string?]>]>} */
 const GROUPS = [
   ['浅色', [
     ['画布白', 'FFFFFF E4E4E4 222222 222222'],
@@ -29,22 +36,27 @@ const GROUPS = [
     ['风险','FFE4A6'],['阻塞','F9CDD0'],['暂停','EEDACA'],['归档','D6DCE3']]],
 ];
 
-const channels = hex => hex.slice(1).match(/../g).map(c => parseInt(c, 16));
+/** @param {string} hex @returns {number[]} */
+const channels = hex => (hex.slice(1).match(/../g) || []).map(c => parseInt(c, 16));
+/** @param {string} hex @returns {number} */
 function light(hex) {
   return channels(hex).reduce((sum, byte, i) => {
     const x = byte / 255;
     return sum + [0.2126, 0.7152, 0.0722][i] * (x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
   }, .05);
 }
+/** @param {string} a @param {string} b @returns {number} */
 function contrast(a, b) {
   const ratio = light(a) / light(b);
   return Math.max(ratio, 1 / ratio);
 }
+/** @param {string} a @param {string} b @param {number} amount @returns {string} */
 function mix(a, b, amount) {
   const target = channels(b);
   return '#' + channels(a).map((x, i) =>
     Math.round(x + amount * (target[i] - x)).toString(16).padStart(2, '0')).join('').toUpperCase();
 }
+/** @param {string} bg @param {string} color @param {number} [minimum] @returns {string} */
 function readable(bg, color, minimum = 4.6) {
   const end = contrast(bg, '#000000') > contrast(bg, '#FFFFFF') ? '#000000' : '#FFFFFF';
   for (let i = 0; i < 20; i++) {
@@ -54,6 +66,7 @@ function readable(bg, color, minimum = 4.6) {
   return end;
 }
 
+/** @param {string} spec @param {string} family @param {boolean} [dark] @returns {PaletteRecipe} */
 function recipe(spec, family, dark = false) {
   const [fill, edge, heading, text] = spec.split(' ').map(v => '#' + v);
   const traditional = family === '传统';
@@ -64,17 +77,22 @@ function recipe(spec, family, dark = false) {
   return { fill, accent: edge || mix(fill, ink, .22), ink, body };
 }
 
+/** @type {PaletteGroup[]} */
 const families = GROUPS.map(([name, entries]) => ({
   name, tones: entries.map(([label, spec, night]) => {
     const day = recipe(spec, name);
     return { label, family: name, hex: day.fill, day, night: night ? recipe(night, name, true) : day };
   }),
 }));
+/** @type {Map<string, PaletteTone>} */
 const tones = new Map(families.flatMap(g => g.tones.map(t => [t.hex, t])));
+/** @param {Pick<CanvasNode,"color"|"folio">} node @returns {PaletteTone | undefined} */
 function cardTone(node) {
   return node.folio?.palette === VERSION && typeof node.color === 'string' ? tones.get(node.color.toUpperCase()) : undefined;
 }
 
+/** @param {PaletteTone} tone @param {string} role @param {string} background @param {string | null | undefined} foreground
+ * @returns {string} */
 function swatch(tone, role, background, foreground) {
   const seed = tone.day.fill;
   if (role === 'color') return seed;
@@ -90,6 +108,7 @@ function swatch(tone, role, background, foreground) {
 
 // Only own the exact wrapper we emit. Existing Markdown, links and arbitrary
 // third-party HTML are never parsed and reserialized as an HTML document.
+/** @param {string} source @param {number} from @param {number} to @returns {InlineRange | null} */
 function inlineRange(source, from, to) {
   const text = source.slice(from, to);
   if (!text || /[\r\n<>]/.test(text)) return null;
@@ -104,12 +123,18 @@ function inlineRange(source, from, to) {
   };
 }
 
+/**
+ * @param {InlineRange} range @param {"inline" | "highlight"} role @param {string} value
+ * @returns {{ from: number, to: number, insert: string, start: number, end: number }}
+ */
 function inlineEdit(range, role, value) {
-  const { text, from, to, inline, highlight } = { ...range, [role]: value };
+  const { text, from, to } = range;
+  const inline = role === "inline" ? value : range.inline;
+  const highlight = role === "highlight" ? value : range.highlight;
   const style = (inline ? 'color:' + inline + ';' : '') + (highlight ? 'background-color:' + highlight + ';' : '');
   const prefix = style ? '<span style="' + style + '">' : '';
   const start = from + prefix.length;
   return { from, to, insert: prefix + text + (prefix ? '</span>' : ''), start, end: start + text.length };
 }
 
-module.exports = { VERSION, families, tones, cardTone, contrast, readable, swatch, inlineRange, inlineEdit };
+export { VERSION, families, tones, cardTone, contrast, readable, swatch, inlineRange, inlineEdit };

@@ -2,10 +2,11 @@
   display: flex;
   flex-direction: column;
   position: relative;
-  padding: 0 !important;
   overflow: hidden;
   height: 100%;
 }
+/* The board runs to the pane's edges, whatever padding a theme gives view contents. */
+.workspace-leaf-content .fc-view { padding: 0; }
 .fc-tools {
   position: absolute;
   right: 14px;
@@ -292,8 +293,14 @@
 .fc-frame {
   position: absolute;
   box-sizing: border-box;
+  width: var(--fc-frame-w);
+  height: var(--fc-frame-h);
   overflow: visible;
+  z-index: 4;
 }
+/* Groups sit at the back and containers above them, both under cards and edges. */
+.fc-frame.fc-group { z-index: 0; }
+.fc-frame.fc-group.fc-column-frame { z-index: 2; }
 .fc-card {
   position: relative;
   width: 100%;
@@ -354,8 +361,8 @@
 .fc-resize:is([data-side='w'],[data-side='e']) { cursor: ew-resize; }
 .fc-resize:is([data-side='nw'],[data-side='se']) { cursor: nwse-resize; }
 .fc-resize:is([data-side='ne'],[data-side='sw']) { cursor: nesw-resize; }
-.fc-stage:not(.has-multi-selection) .fc-frame.is-picked:not(.fc-mindmap-frame) > .fc-resize,
-.fc-multi-resize > .fc-resize {
+.fc-stage:not(.has-multi-selection, .is-cropping) .fc-frame.is-picked:not(.fc-mindmap-frame) > .fc-resize,
+.fc-stage:not(.is-cropping) .fc-multi-resize > .fc-resize {
   display: block;
 }
 .fc-multi-resize {
@@ -380,7 +387,7 @@
   pointer-events: none;
 }
 /* Not a group or container: its own band holds the editor, and lifting it would cover its cards. */
-.fc-frame:not(.fc-group):has(.folio-card[data-editing='true']) { z-index: 6 !important; }
+.fc-frame.is-card-editing:not(.fc-group) { z-index: 6; }
 .fc-hit {
   pointer-events: stroke;
   cursor: pointer;
@@ -540,7 +547,6 @@
   max-width: 100%;
 }
 .fc-minimap {
-  touch-action: none;
   display: block;
   width: 174px;
   height: 112px;
@@ -923,13 +929,7 @@
 }
 .fc-settings button.fc-settings-folder-add:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .fc-settings button.fc-settings-folder-add svg { width: 15px; height: 15px; }
-.fc-settings-subhead {
-  margin: 14px 0 2px;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller, 11.5px);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
+.fc-settings .setting-item.fc-settings-lead-row { display: block; padding: 0; border-top: 0; }
 .fc-settings .setting-item.fc-settings-shortcut { padding: 6px 0; border-top: 0; }
 .fc-settings button.fc-shortcut-key {
   min-width: 88px;
@@ -957,7 +957,7 @@
 /* Cropping a picture: the whole picture with what is cut away dimmed, a frame with thirds and handles. */
 .fc-stage.is-cropping .fc-context-tools,
 .fc-stage.is-cropping .fc-connect-dots,
-.fc-stage.is-cropping .fc-resize { display: none !important; }
+.fc-stage.is-cropping .fc-resize { display: none; }
 .fc-frame.is-cropping { visibility: hidden; }
 .fc-crop {
   position: absolute;
@@ -1181,7 +1181,7 @@
   font-size: var(--font-ui-medium, 15px);
 }
 .fc-link-field input.fc-link-input:focus { box-shadow: none; }
-.fc-link-field:has(input[aria-invalid='true']) { box-shadow: inset 0 0 0 1.5px var(--text-error); }
+.fc-link-field.is-invalid { box-shadow: inset 0 0 0 1.5px var(--text-error); }
 .fc-link-hint { padding: 0 2px; color: var(--text-muted); font-size: var(--font-ui-smaller, 12px); }
 .fc-link-hint.is-error { color: var(--text-error); }
 .fc-link-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
@@ -1289,7 +1289,7 @@
   width: 22px;
   height: 22px;
   padding: 0;
-  border-radius: 50% !important; /* the host's button corners would square it off */
+  border-radius: 50%; /* the host's button corners would square it off */
   background: var(--interactive-accent);
   color: var(--text-on-accent, #fff);
   transform: translate(-50%, -50%) scale(calc(1 / var(--fc-zoom, 1)));
@@ -1300,7 +1300,7 @@
   gap: 4px;
   height: 24px;
   padding: 0 10px 0 8px;
-  border-radius: 999px !important;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 35%, transparent), 0 2px 5px rgb(0 0 0 / 8%);
   color: color-mix(in srgb, var(--interactive-accent) 88%, var(--text-normal));
@@ -1346,7 +1346,7 @@
   background: conic-gradient(#e26d6d, #e6b84f, #7bbf6a, #5aa7d6, #9a7be0, #e26d6d);
 }
 .fc-option-block input.fc-ground-picker { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
-.fc-option-block:has(> input.fc-ground-picker) { position: relative; }
+.fc-option-block.has-ground-picker { position: relative; }
 .fc-tool-popover.fc-background-panel { width: 316px; }
 
 /* The style tools share the normal focus, hover and hit area of the middle section. */
@@ -1355,11 +1355,10 @@
 .theme-dark .fc-context-tools .fc-tool-icon { --fc-tool-paint: var(--fc-night-paint); }
 .fc-tool-popover.folio-batch-palette { width: 346px; padding: 11px 12px; gap: 8px; }
 
-/* Measurement and interaction states, set by class instead of inline styles.
-   !important lets them win over a frame's inline size while it is measured. */
-.fc-measure-flat { height: 1px !important; }
-.fc-measure-auto { height: auto !important; }
-.fc-measure-collapsed { height: 0 !important; }
-.fc-measure-wide { width: max-content !important; }
-.fc-measure-hidden { visibility: hidden !important; }
-.fc-pass-through { pointer-events: none !important; }
+/* Measurement and interaction states, set by class instead of inline styles. A frame's size comes
+   from its --fc-frame-w and --fc-frame-h, so these take over while it is measured. */
+.fc-frame.fc-measure-flat { height: 1px; }
+.fc-frame.fc-measure-auto { height: auto; }
+.fc-frame.fc-measure-wide { width: max-content; }
+.fc-frame.fc-measure-hidden { visibility: hidden; }
+.fc-port.fc-pass-through { pointer-events: none; }

@@ -439,3 +439,30 @@ test('pasted lines become topics and copied topics read as an outline', () => {
   const tree = threeBranches();
   assert.deepEqual(topicOutline(tree.root.children[0]), ['- A', '  - A1']);
 });
+
+test('unknown map extra formats survive grafting and cannot be overwritten by a new extra', () => {
+  const mm = { ...threeBranches(), summaries: { future: 1 }, boundaries: 'future' };
+  assert.equal(readMindmap({ mm }), mm);
+  const grafted = graftTopic(mm, 'a', { id: 'incoming', text: '新主题', children: [] });
+  assert.equal(grafted.summaries, mm.summaries);
+  assert.equal(grafted.boundaries, mm.boundaries);
+  assert.equal(addExtra(mm, 'b', 'summary'), null);
+  assert.equal(addExtra(mm, 'b', 'boundary'), null);
+  assert.equal(graftTopic(mm, 'a', threeBranches().root, { boundaries: [{ id: 'extra' }] }), null);
+});
+
+test('adding, moving or pasting a topic cannot exceed the depth accepted by the reader', () => {
+  const mm = threeBranches();
+  let tip = mm.root.children[1];
+  for (let depth = 2; depth <= 200; depth++) {
+    const child = { id: 'd' + depth, text: 'branch', children: [] };
+    tip.children.push(child);
+    tip = child;
+  }
+  assert.equal(readMindmap({ mm }), mm);
+  assert.equal(topicChange(mm, tip.id, 'add', 'too deep'), mm);
+  assert.equal(topicChange(mm, 'a', 'move', tip.id), mm);
+  assert.equal(graftTopic(mm, tip.id, threeBranches().root), null);
+  assert.ok(readMindmap({ mm: topicChange(mm, tip.id, 'sibling', 'allowed') }));
+  assert.deepEqual(tip.children, []);
+});

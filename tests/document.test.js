@@ -147,3 +147,24 @@ test("a foreign vc namespace is not read as Folio data and is kept byte for byte
   assert.ok(doc.source.includes('"vc":{"lines":[{"id":"l"}]}'));
   assert.ok(!doc.source.includes('"folio"'));
 });
+
+test("mixed JSON and non-string IDs keep their tokens when a legacy node is edited and moved", () => {
+  const opaque = '{"id":42,"items":[null,false,1.20e+3,["x",9007199254740993123],{"id":null}]}';
+  const first = '{"id":"a","type":"text","x":0,"y":0,"width":100,"height":60,"text":"original","vc":' + opaque + '}';
+  const second = '{"id":"b","type":"file","file":"资料/A B.png","x":150,"y":0,"width":80,"height":70}';
+  const source = (a, b) => '{ "nodes": [\n  ' + a + ',\n  ' + b + '\n], "foreign": ' + opaque + ' }\n';
+  const raw = source(first, second);
+  const doc = new CanvasDocument(raw);
+  assert.equal(doc.issue, "");
+  assert.equal(doc.edit(() => {}), false);
+  doc.edit(data => {
+    data.nodes[0].text = "changed";
+    data.nodes.reverse();
+  });
+  const edited = source(second, first.replace('"original"', '"changed"'));
+  assert.equal(doc.source, edited);
+  doc.history();
+  assert.equal(doc.source, raw);
+  doc.history(true);
+  assert.equal(doc.source, edited);
+});

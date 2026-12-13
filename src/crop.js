@@ -1,5 +1,3 @@
-"use strict";
-
 /*
  * Cropping and flipping pictures. Both only change what the card shows; the file is never touched.
  *
@@ -10,21 +8,31 @@
  * Rectangles here are world units ({x, y, w, h}).
  */
 
+/**
+ * @typedef {import("./types").Box} Box
+ * @typedef {import("./types").Rect} Rect
+ * @typedef {import("./types").Flip} Flip
+ * @typedef {import("./types").CanvasNode} CanvasNode
+ */
+
 const FULL = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
 const EPSILON = 1e-4;
 
+/** @param {number} value */
 const clamp01 = (value) => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
 
 /** The smallest part of a picture a crop may keep, as a fraction of its side. */
 const MIN_SPAN = 0.001;
 
 /** A crop side's length from `start`: zero or unreadable keeps the rest, and it never passes the edge. */
+/** @param {number} start @param {number} raw @returns {number} */
 function spanFrom(start, raw) {
   const size = Number(raw);
   const wanted = size ? Math.max(MIN_SPAN, size) : 1;
   return Math.min(1 - start, wanted);
 }
 
+/** @param {Pick<CanvasNode, "folio">} node @returns {Box} */
 function cropOf(node) {
   const stored = node?.folio?.crop;
   if (stored === null || typeof stored !== "object" || Array.isArray(stored)) return FULL;
@@ -33,23 +41,28 @@ function cropOf(node) {
   return { x: left, y: top, w: spanFrom(left, stored.w), h: spanFrom(top, stored.h) };
 }
 
+/** @param {Pick<CanvasNode, "folio">} node @returns {boolean} */
 function isCropped(node) {
   const c = cropOf(node);
   return c.x > EPSILON || c.y > EPSILON || c.w < 1 - EPSILON || c.h < 1 - EPSILON;
 }
 
+/** @param {Pick<CanvasNode, "folio">} node @returns {Flip} */
 function flipOf(node) {
   return { h: node?.folio?.flipH === true, v: node?.folio?.flipV === true };
 }
 
 /** The crop as a CSS `object-view-box` ('' for the whole picture). */
+/** @param {Box} crop @returns {string} */
 function viewBox(crop) {
   if (!crop || (crop.x <= EPSILON && crop.y <= EPSILON && crop.w >= 1 - EPSILON && crop.h >= 1 - EPSILON)) return "";
+  /** @type {(value: number) => string} */
   const percent = (value) => `${+(Math.max(0, value) * 100).toFixed(4)}%`;
   return `inset(${percent(crop.y)} ${percent(1 - crop.x - crop.w)} ${percent(1 - crop.y - crop.h)} ${percent(crop.x)})`;
 }
 
 /** A flip as a CSS transform ('' for none). */
+/** @param {Flip} flip @returns {string} */
 function flipTransform(flip) {
   return flip?.h || flip?.v ? `scale(${flip.h ? -1 : 1}, ${flip.v ? -1 : 1})` : "";
 }
@@ -59,6 +72,8 @@ function flipTransform(flip) {
  * Contain letterboxes the cropped picture inside the box; cover shows a centred part of the crop,
  * which then is the crop really shown.
  */
+/** @param {Box} box @param {Pick<Box, "w" | "h">} natural @param {Box} crop @param {string} [fit]
+ * @returns {{ shown: Box, crop: Box }} */
 function visiblePart(box, natural, crop, fit = "contain") {
   const content = (natural.w * crop.w) / (natural.h * crop.h);
   const frame = box.w / box.h;
@@ -80,6 +95,7 @@ function visiblePart(box, natural, crop, fit = "contain") {
 }
 
 /** Where the whole picture sits, as shown (a flip mirrors where the crop is in it). */
+/** @param {Box} shown @param {Box} crop @param {Flip} flip @returns {Box} */
 function wholeRect(shown, crop, flip) {
   const w = shown.w / crop.w, h = shown.h / crop.h;
   const cx = flip.h ? 1 - crop.x - crop.w : crop.x;
@@ -88,6 +104,7 @@ function wholeRect(shown, crop, flip) {
 }
 
 /** The frame (world units) that shows `crop` of the whole picture placed at `whole`. */
+/** @param {Box} whole @param {Box} crop @param {Flip} flip @returns {Box} */
 function frameOf(whole, crop, flip) {
   const cx = flip.h ? 1 - crop.x - crop.w : crop.x;
   const cy = flip.v ? 1 - crop.y - crop.h : crop.y;
@@ -95,6 +112,7 @@ function frameOf(whole, crop, flip) {
 }
 
 /** The crop (unflipped fractions) a frame chooses on the whole picture placed at `whole`. */
+/** @param {Box} whole @param {Box} frame @param {Flip} flip @returns {Box} */
 function cropFromFrame(whole, frame, flip) {
   const fx = (frame.x - whole.x) / whole.w, fy = (frame.y - whole.y) / whole.h;
   const w = Math.min(1, frame.w / whole.w), h = Math.min(1, frame.h / whole.h);
@@ -107,6 +125,8 @@ function cropFromFrame(whole, frame, flip) {
  * picture and at least `min` units across. `ratio` (width / height) keeps proportions from corners
  * and edges alike.
  */
+/** @param {Box} start @param {string} handle @param {number} dx @param {number} dy @param {Box} whole
+ * @param {{ ratio?: number, min?: number }} [options] @returns {Box} */
 function dragFrame(start, handle, dx, dy, whole, { ratio = 0, min = 8 } = {}) {
   const right = whole.x + whole.w, bottom = whole.y + whole.h;
   if (handle === "move") {
@@ -141,6 +161,7 @@ function dragFrame(start, handle, dx, dy, whole, { ratio = 0, min = 8 } = {}) {
 }
 
 /** The largest frame with `ratio` (width / height) inside the whole picture, centred on `around`. */
+/** @param {Box} whole @param {number} ratio @param {Box} [around] @returns {Box} */
 function ratioFrame(whole, ratio, around) {
   let w = whole.w, h = w / ratio;
   if (h > whole.h) { h = whole.h; w = h * ratio; }
@@ -155,7 +176,9 @@ function ratioFrame(whole, ratio, around) {
  * The card box that shows `frame` in place of `box` (the picture element), keeping the card's
  * chrome (name bar, padding, caption) around the picture as it was.
  */
+/** @param {CanvasNode} node @param {Box} box @param {Box} frame @returns {Rect} */
 function cardFor(node, box, frame) {
+  /** @type {(value: number) => number} */
   const round = (value) => Math.round(value * 100) / 100;
   return {
     x: round(node.x + (frame.x - box.x)),
@@ -166,8 +189,10 @@ function cardFor(node, box, frame) {
 }
 
 /** A tidy label for a width / height ratio ("16:9", "4:3", "1.85:1"). */
+/** @param {number} width @param {number} height @returns {string} */
 function aspectLabel(width, height) {
   if (!(width > 0) || !(height > 0)) return "";
+  /** @type {(a: number, b: number) => number} */
   const gcd = (a, b) => (b ? gcd(b, a % b) : a);
   const g = gcd(Math.round(width), Math.round(height));
   const a = Math.round(width) / g, b = Math.round(height) / g;
@@ -180,6 +205,7 @@ function aspectLabel(width, height) {
 }
 
 /** "2.4 MB" (binary units, like Finder's decimal ones closely enough for a glance). */
+/** @param {number | undefined} bytes @returns {string} */
 function formatBytes(bytes) {
   const value = Number(bytes);
   if (!Number.isFinite(value) || value < 0) return "";
@@ -191,16 +217,17 @@ function formatBytes(bytes) {
 }
 
 /** "1:05", "1:02:03" for seconds. */
+/** @param {number} seconds @returns {string} */
 function formatDuration(seconds) {
   const value = Number(seconds);
   if (!Number.isFinite(value) || value < 0) return "";
   const total = Math.round(value);
   const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), sec = total % 60;
-  const two = (n) => String(n).padStart(2, "0");
+  const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
   return h ? `${h}:${two(m)}:${two(sec)}` : `${m}:${two(sec)}`;
 }
 
-module.exports = {
+export {
   formatBytes, formatDuration,
   FULL, cropOf, isCropped, flipOf, viewBox, flipTransform, visiblePart, wholeRect, frameOf, cropFromFrame,
   dragFrame, ratioFrame, cardFor, aspectLabel,

@@ -3,11 +3,12 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { runBrowser } = require("./browser-runner.cjs");
+const { bundleSources } = require("./bundle-src.cjs");
 
 const root = path.resolve(__dirname, "..");
 
 function exerciseTable() {
-  const { renderTable, tableFromGrid, parseMarkdownTable } = window.tableModule;
+  const { renderTable, measureTable, tableFromGrid, parseMarkdownTable } = window.tableModule;
   const { CanvasDocument } = window.documentModule;
   const host = document.getElementById("card");
   const result = document.getElementById("result");
@@ -44,10 +45,10 @@ function exerciseTable() {
     host.style.height = node.height + "px";
   }
 
-  function mount() {
+  function mount(zoom = () => 1.25) {
     refreshSize();
     control = renderTable(host, node, {
-      zoom: () => 1.25,
+      zoom,
       isSelected: () => selected,
       select: () => { selected = true; },
       // The board picks the card a press lands on (a container holding it would be picked instead).
@@ -140,6 +141,23 @@ function exerciseTable() {
     equal(canvas.undoStack.length, 0, "unchanged edit added a history entry");
     passed.push("open and close preserve source, frame height and column widths at 125% zoom");
 
+    const preview = document.createElement("div");
+    document.body.append(preview);
+    try {
+      equal(measureTable(preview, node), control.measure(), "preview differs from the mounted table");
+      equal(preview.childElementCount, 0, "measurement left a probe in the DOM");
+    } finally {
+      preview.remove();
+    }
+    const more = host.querySelector(".fc-table-more");
+    more.click();
+    const first = document.querySelector(".fc-table-menu button");
+    check(first && document.activeElement === first, "keyboard menu focus missed the first action");
+    key(first, "Escape");
+    check(document.activeElement === shell() && more.getAttribute("aria-expanded") === "false", "menu did not restore focus");
+    equal(canvas.source, original, "preview or menu changed source");
+    passed.push("measurement matches the interactive table and keyboard menus restore focus");
+
     choose(0, 0);
     click(cell(0, 0));
     check(!clipboard(draft(), "paste", "plain text").handled, "plain text paste was intercepted");
@@ -226,26 +244,26 @@ function exerciseTable() {
 
     control.dispose();
     equal(host.childElementCount, 0, "controller did not dispose its DOM");
+    host.style.transform = "none";
+    const before = canvas.source;
+    mount(null);
+    click(cell(0, 0));
+    check(draft() && document.activeElement === draft(), "editing requires a zoom provider");
+    key(draft(), "Escape");
+    control.dispose();
+    equal(canvas.source, before, "editing without a zoom provider changed data");
+    passed.push("tables without a zoom provider can edit and cancel at natural size");
     result.textContent = JSON.stringify({ passed });
   } catch (error) {
     result.textContent = JSON.stringify({ passed, error: error.stack });
   }
 }
 
-function moduleScript(name, file) {
-  return "window." + name + " = (() => { const module = { exports: {} }; const require = path => " +
-    "({ './popup': window.popupModule, './drawing': window.drawingModule, './cards': window.cardsModule, './geometry': window.geometryModule, './options': window.optionsModule, './attachments': window.attachmentsModule, './crop': window.cropModule, './gif': window.gifModule, './colors': window.colorsModule, './palette': window.paletteModule, './liveeditor': window.liveeditorModule, './paragraphs': window.paragraphsModule, './kanban': window.kanbanModule, './calendar': window.calendarModule })[path];\n" +
-    fs.readFileSync(path.join(root, "src", file), "utf8") + "\nreturn module.exports; })();";
-}
-
 const html = '<!doctype html><meta charset="utf-8"><style>' +
   fs.readFileSync(path.join(root, "src", "table.css"), "utf8") +
   '#card { transform: scale(1.25); transform-origin: left top; }</style>' +
   '<div id="card"></div><pre id="result"></pre><script>' +
-  moduleScript("popupModule", "popup.js") + moduleScript("drawingModule", "drawing.js") +
-  moduleScript("optionsModule", "options.js") +
-  moduleScript("attachmentsModule", "attachments.js") + moduleScript("cropModule", "crop.js") + moduleScript("gifModule", "gif.js") + moduleScript("colorsModule", "colors.js") + moduleScript("paletteModule", "palette.js") + moduleScript("liveeditorModule", "liveeditor.js") + moduleScript("paragraphsModule", "paragraphs.js") + moduleScript("kanbanModule", "kanban.js") + moduleScript("calendarModule", "calendar.js") +
-  moduleScript("geometryModule", "geometry.js") + moduleScript("cardsModule", "cards.js") +
-  moduleScript("tableModule", "table.js") + moduleScript("documentModule", "document.js") +
+  bundleSources(["table", "document"]) +
+  "window.tableModule = window.folioModules.table;\nwindow.documentModule = window.folioModules.document;" +
   "\n(" + exerciseTable.toString() + ")();</script>";
 runBrowser(html, "table");
