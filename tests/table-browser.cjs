@@ -8,7 +8,9 @@ const { bundleSources } = require("./bundle-src.cjs");
 const root = path.resolve(__dirname, "..");
 
 function exerciseTable() {
-  const { renderTable, measureTable, tableFromGrid, parseMarkdownTable } = window.tableModule;
+  const { renderTable } = window.folioModules.editor;
+  const { measureTable } = window.folioModules.surface;
+  const { tableFromGrid, parseMarkdownTable } = window.folioModules.model;
   const { CanvasDocument } = window.documentModule;
   const host = document.getElementById("card");
   const result = document.getElementById("result");
@@ -263,7 +265,7 @@ const html = '<!doctype html><meta charset="utf-8"><style>' +
   fs.readFileSync(path.join(root, "src", "table.css"), "utf8") +
   '#card { transform: scale(1.25); transform-origin: left top; }</style>' +
   '<div id="card"></div><pre id="result"></pre><script>' +
-  bundleSources(["table", "document"]) +
+  bundleSources({ editor: "./cards/table/editor.ts", surface: "./cards/table/surface.ts", model: "./cards/table/model.ts", document: "./core/document.ts" }) +
   "window.tableModule = window.folioModules.table;\nwindow.documentModule = window.folioModules.document;" +
   "\n(" + exerciseTable.toString() + ")();</script>";
 runBrowser(html, "table");

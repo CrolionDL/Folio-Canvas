@@ -1,0 +1,217 @@
+import type { CalendarDayStyle, CalendarNote, CanvasNode, FolioNodeData } from "../../types/canvas.ts";
+import type { CalendarItem } from "../../types/card.ts";
+
+/**
+ * Calendar cards (`folio.kind: "calendar"`). The calendar's own data
+ * lives in `folio`: `notes` ({id, date, text, color?, importance?, done?}), `days` (per-date colour,
+ * importance, picture), `title`, `anchor` (the month or week shown), `mode` ("month" or "week";
+ * weeks start on Monday) and `locked`. The card text mirrors the notes as a dated list, so core
+ * Canvas shows something readable.
+ *
+ * To-dos in other text cards that carry a due date in the Tasks plugin form
+ * (`- [ ] text 📅 2026-10-21`) appear on their day too.
+ */
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const isISO = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const DAY_MS = 86400000;
+/** Days since 1970-01-01 for a YYYY-MM-DD date (out-of-range parts roll over, as in Date.UTC). */
+const dayIndex = (iso: string) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DAY_MS;
+const dateOfIndex = (index: number) => new Date(index * DAY_MS).toISOString().slice(0, 10);
+const addDays = (iso: string, n: number) => dateOfIndex(dayIndex(iso) + n);
+const todayISO = (now = new Date()) => `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+/** 0 = Monday … 6 = Sunday. */
+const weekday = (iso: string) => (new Date(dayIndex(iso) * DAY_MS).getUTCDay() + 6) % 7;
+const weekStart = (iso: string) => addDays(iso, -weekday(iso));
+const monthStart = (iso: string) => `${iso.slice(0, 7)}-01`;
+
+const IMPORTANCE = ["low", "medium", "high"];
+const plain = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+
+function readCalendar(folio: FolioNodeData = {}) {
+  const notes = Array.isArray(folio.notes) ? folio.notes.filter((note) => plain(note) && isISO(note.date)) : [];
+  return {
+    notes,
+    days: plain(folio.days) ? folio.days : {},
+    title: typeof folio.title === "string" && folio.title ? folio.title : "日历",
+    anchor: isISO(folio.anchor) ? folio.anchor : null,
+    mode: folio.mode === "week" ? "week" : "month",
+    locked: folio.locked === true,
+  };
+}
+
+/** The dates a calendar shows: six weeks around its month, or its one week. */
+function visibleDays(anchor: string, mode: string) {
+  const start = mode === "week" ? weekStart(anchor) : weekStart(monthStart(anchor));
+  return Array.from({ length: mode === "week" ? 7 : 42 }, (_, i) => addDays(start, i));
+}
+
+/** The anchor one page back or on. */
+function stepAnchor(anchor: string, mode: string, step: number) {
+  if (mode === "week") return addDays(anchor, 7 * step);
+  return monthStart(addDays(monthStart(anchor), step < 0 ? -1 : 32));
+}
+
+function monthLabel(iso: string) {
+  return `${Number(iso.slice(0, 4))}年${Number(iso.slice(5, 7))}月`;
+}
+
+function weekLabel(iso: string) {
+  const start = weekStart(iso);
+  const end = addDays(start, 6);
+  const short = (day: string) => `${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`;
+  return `${short(start)} – ${start.slice(5, 7) === end.slice(5, 7) ? `${Number(end.slice(8))}日` : short(end)}`;
+}
+
+/** What core Canvas shows: the notes by date (struck through when done). */
+function calendarText(title: string, notes: CalendarNote[]) {
+  let text = "### 📅 " + title;
+  for (const note of [...notes].sort(byDate)) {
+    const body = note.done ? "~~" + note.text + "~~" : note.text;
+    text += "\n- " + note.date + " " + body;
+  }
+  return text;
+}
+
+/** Orders ISO dates oldest first; equal dates keep their order. */
+function byDate(a: {date:string}, b: {date:string}) {
+  return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+}
+
+function newCalendarFields(): import("../../types/canvas.ts").TextCardFields<"calendar"> {
+  return { type: "text", text: calendarText("日历", []), folio: { kind: "calendar" } };
+}
+
+/**
+ * Applies `change` to a copy of the calendar's `folio` and returns the node fields to write: the new
+ * `folio`, and the text when the notes or title changed. View state (anchor, mode, lock) leaves the
+ * text alone.
+ */
+function calendarPatch(node: CanvasNode, change: (data:FolioNodeData)=>void) {
+  const folio = { ...(plain(node.folio) ? node.folio : {}) };
+  change(folio);
+  const before = readCalendar(node.folio);
+  const after = readCalendar(folio);
+  const textual = JSON.stringify([before.title, before.notes]) !== JSON.stringify([after.title, after.notes]);
+  return textual ? { folio, text: calendarText(after.title, after.notes) } : { folio };
+}
+
+function noteId() {
+  return (typeof crypto === "object" && crypto.randomUUID?.().replaceAll("-", "").slice(0, 12))
+    || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** The fields of a day style the calendar manages. */
+const DAY_FIELDS = ["color", "importance", "image"];
+
+/** Stores `value` under `key`, or removes the key when `value` has no fields. */
+function setOrRemove<T extends object>(target: T, key: keyof T, value: T[keyof T] & object) {
+  if (Object.keys(value).length === 0) delete target[key];
+  else target[key] = value;
+}
+
+/** Day style with empty fields dropped; null when nothing is left. */
+function cleanDay(style: CalendarDayStyle) {
+  const out: CalendarDayStyle = {};
+  if (style.color) out.color = style.color;
+  if (style.importance && IMPORTANCE.includes(style.importance)) out.importance = style.importance;
+  if (style.image) out.image = style.image;
+  return Object.keys(out).length ? out : null;
+}
+
+// ── to-dos with a due date, in any text card ────────────────────
+
+/** A list item with a checkbox: the bullet, the box's mark and the spaces after it. */
+const CHECKBOX = /^\s*[-*+]\s+\[(.)\]\s+/u;
+/** A due date in the Tasks plugin's form, the calendar emoji then YYYY-MM-DD. */
+const DUE_DATE = /📅\s*(\d{4}-\d{2}-\d{2})/u;
+
+/** The checkbox mark, the text around the due date, and the date of one line; null if it has none. */
+function dueTask(line: string) {
+  const box = CHECKBOX.exec(line);
+  if (!box) return null;
+  const body = line.slice(box[0].length);
+  const due = DUE_DATE.exec(body);
+  if (!due) return null;
+  const before = body.slice(0, due.index).trimEnd();
+  const after = body.slice(due.index + due[0].length);
+  return { mark: box[1], text: before + after, date: due[1] };
+}
+
+function datedTasks(node: CanvasNode): CalendarItem[] {
+  if (node?.type !== "text" || typeof node.text !== "string" || !node.text.includes("📅")) return [];
+  const out = [];
+  const lines = node.text.split("\n");
+  for (let index = 0; index < lines.length; index++) {
+    const task = dueTask(lines[index]);
+    if (!task || !isISO(task.date)) continue;
+    const label = task.text.replace(/[*_`~=]|\[\[|\]\]/g, "").trim() || "未命名";
+    out.push({ key: node.id + ":" + index, date: task.date, label, done: task.mark !== " ", color: node.color, task: { nodeId: node.id, line: index } });
+  }
+  return out;
+}
+
+function moveTaskDate(text: string|undefined, line: number, date: string) {
+  const lines = String(text).split("\n");
+  const current = lines[line];
+  const due = current ? DUE_DATE.exec(current) : null;
+  if (due) lines[line] = current.slice(0, due.index) + "📅 " + date + current.slice(due.index + due[0].length);
+  return lines.join("\n");
+}
+
+function toggleTaskLine(text: string|undefined, line: number) {
+  const lines = String(text).split("\n");
+  const current = lines[line];
+  if (current && /^\s*(?:[-*+]|\d+[.)])\s+\[(.)\]/.test(current))
+    lines[line] = current.replace(/\[(.)\]/, (_, mark) => (mark === " " ? "[x]" : "[ ]"));
+  return lines.join("\n");
+}
+
+/** The source line of each to-do box in rendered order, skipping fenced code. */
+function taskLines(text: string|undefined) {
+  const out: number[] = [];
+  let fence: string|null = null;
+  String(text ?? "").split("\n").forEach((line, index) => {
+    const marker = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (marker) {
+      if (!fence) fence = marker[1][0];
+      else if (marker[1][0] === fence) fence = null;
+      return;
+    }
+    if (!fence && /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[(.)\]/.test(line)) out.push(index);
+  });
+  return out;
+}
+
+/** Everything a calendar shows: its notes and the dated to-dos in other cards, by day. */
+function calendarItems(node: CanvasNode, nodes: CanvasNode[] = []) {
+  const { notes } = readCalendar(node.folio);
+  const items: CalendarItem[] = notes.map((note) => ({
+    key: note.id, date: note.date, label: note.text || "未命名", color: note.color,
+    importance: note.importance, done: note.done === true, note,
+  }));
+  for (const other of nodes) if (other.id !== node.id) items.push(...datedTasks(other));
+  return items.sort((a, b) => byDate(a, b) || a.label.localeCompare(b.label));
+}
+
+function notesOf(folio: FolioNodeData) {
+  return Array.isArray(folio.notes) ? folio.notes : [];
+}
+
+function withField(note: CalendarNote, field: string, value: string|boolean|undefined) {
+  const next = { ...note };
+  if (value) next[field] = value;
+  else delete next[field];
+  return next;
+}
+
+function withDone(note: CalendarNote, done: boolean) {
+  return withField(note, "done", done ? true : undefined);
+}
+
+export {
+  addDays, calendarItems, calendarPatch, calendarText, cleanDay, datedTasks, DAY_FIELDS, IMPORTANCE,
+  isISO, monthLabel, monthStart, moveTaskDate, newCalendarFields, noteId, notesOf, plain, readCalendar,
+  setOrRemove, stepAnchor, taskLines, todayISO, toggleTaskLine, visibleDays, weekday, weekLabel,
+  weekStart, withDone, withField,
+};

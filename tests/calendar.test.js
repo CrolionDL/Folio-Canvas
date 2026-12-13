@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const cal = require('../src/calendar');
+const cal = require('../src/cards/calendar/model.ts');
 
 test('dates: Monday weeks, six-week months and paging', () => {
   assert.equal(cal.weekday('2026-12-07'), 0);

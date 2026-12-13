@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { markdownBlocks, moveBlock, takeBlock } = require("../src/paragraphs");
+const { markdownBlocks, moveBlock, takeBlock } = require("../src/cards/paragraphs.ts");
 
 const sample = [
   "# 标题",

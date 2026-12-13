@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { TRADITIONAL, PICKS, fullHex, inkOn, nearestColorName, randomNamedColor } = require('../src/colors');
+const { TRADITIONAL, PICKS, fullHex, inkOn, nearestColorName, randomNamedColor } = require('../src/ui/colors.ts');
 
 test('names a colour by the nearest traditional colour and picks readable ink', () => {
   assert.equal(nearestColorName('#4C8DAE'), '群青');
@@ -22,7 +22,7 @@ test('a random colour is never the current one', () => {
 });
 
 test('a swatch name that echoes its colour follows colour changes; a chosen name stays', () => {
-  const { newSwatchFields, swatchData, swatchPatch } = require('../src/cards');
+  const { newSwatchFields, swatchData, swatchPatch } = require('../src/cards/appearance.ts');
   const node = newSwatchFields(() => 0);
   assert.equal(node.text, `### 🎨 ${node.folio.color}\n${nearestColorName(node.folio.color)}`);
   assert.equal(node.folio.name, undefined);

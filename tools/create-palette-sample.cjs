@@ -3,8 +3,8 @@
 // Build editable Canvas nodes with the same recipes as the three toolbar controls.
 const { execFileSync } = require("node:child_process");
 const path = require("node:path");
-const { CanvasDocument } = require("../src/document");
-const { families, swatch, VERSION } = require("../src/palette");
+const { CanvasDocument } = require("../src/core/document.ts");
+const { families, swatch, VERSION } = require("../src/ui/palette.ts");
 
 const samplePath = "样例/配色验收 · 七组 57 色.canvas";
 const paper = "#FFFFFF";

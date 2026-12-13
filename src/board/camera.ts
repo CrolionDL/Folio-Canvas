@@ -1,0 +1,138 @@
+import type { CanvasNode } from "../types/canvas.ts";
+import { art } from "../ui/art.ts";
+import { optionStrip } from "../ui/controls.ts";
+import type { Board } from "./board.ts";
+import { LIVE_ZOOM, backgroundStrip, boardBackground, creationTools, extent } from "./common.ts";
+
+export function fit(board: Board, nodes: CanvasNode[]) {
+  const w = board.stage.clientWidth,
+    h = board.stage.clientHeight;
+  if (w < 50 || h < 50) return;
+  if (board.pendingViewport) {
+    const vp = board.pendingViewport;
+    board.pendingViewport = null;
+    board.restoreViewport(vp);
+    return;
+  }
+  const r = extent(nodes);
+  board.camera.z = r
+    ? Math.max(
+        0.04,
+        Math.min(
+          1.5,
+          (w - 60) / Math.max(1, r.w),
+          (h - 60) / Math.max(1, r.h),
+        ),
+      )
+    : 1;
+  board.center(r ? r.x + r.w / 2 : 0, r ? r.y + r.h / 2 : 0);
+  board.fitted = true;
+}
+
+/** Brings this board in line with the shared preferences (grid, blank drag, toolbar tools). */
+export function applyPreferences(board: Board) {
+  board.paintGrid();
+  board.stage.dataset.blankDrag = board.prefs.blankDrag === "pan" ? "pan" : "select";
+  for (const [kind, button] of board.creationButtons || []) button.hidden = board.toolHidden(kind);
+  const section = (board.toolbar?.querySelector(".fc-tools-create") as HTMLElement | null | undefined);
+  if (section) section.hidden = creationTools.every(([kind]) => board.toolHidden(kind));
+  // 更多 holds the tools kept off the rail; with none, it goes.
+  if (board.moreButton) board.moreButton.hidden = !creationTools.some(([kind]) => board.toolHidden(kind));
+  if (section && board.creationButtons) {
+    const sorted = board.orderedTools().map(([kind]) => board.creationButtons.get(kind)).filter(button => button !== undefined);
+    if (sorted.some((button, i) => section.children[i] !== button)) section.append(...sorted);
+  }
+  for (const tool of board.toolKeyButtons?.keys() || []) board.paintToolKey(tool);
+  if (board.toolbar) {
+    board.toolbar.dataset.side = ["left", "right", "top", "bottom"].includes(board.prefs.toolbarSide) ? board.prefs.toolbarSide : "right";
+    board.toolbar.dataset.size = ["compact", "normal", "large"].includes(board.prefs.toolbarSize) ? board.prefs.toolbarSize : "normal";
+    board.stage.dataset.toolbarSide = board.toolbar.dataset.side;
+  }
+  board.positionPenDock();
+}
+
+/** The background grid follows the camera; at small zooms it thins out by doubling its step. */
+export function paintGrid(board: Board) {
+  const style = ["dots", "lines", "none"].includes(board.prefs.grid) ? board.prefs.grid : "dots";
+  board.stage.dataset.grid = style;
+  const ground = boardBackground(board.prefs.background);
+  if (board.groundPainted !== ground) {
+    board.stage.style.backgroundColor = ground;
+    board.stage.dataset.background = board.prefs.background ? (board.prefs.background.startsWith("#") ? "custom" : board.prefs.background) : "theme";
+    board.groundPainted = ground;
+  }
+  board.stage.dataset.snap = String(!!board.prefs.snap);
+  const { x, y, z } = board.camera;
+  // Zoomed out, the grid thins out by a factor set by the zoom alone, the same for every pitch,
+  // so pitches keep their proportions (16 stays half of 32) instead of each doubling on its own.
+  let thin = 1;
+  while (20 * z * thin < 12) thin *= 2;
+  const step = board.gridSize * z * thin;
+  // Set the background itself: a custom property here would be inherited by every card, and
+  // changing it on each pan step would restyle the whole board.
+  const shift = style === "dots" ? step / 2 : 0;
+  const offset = (value: number) => ((((value - shift) % step) + step) % step).toFixed(2) + "px";
+  const size = step.toFixed(2) + "px";
+  const position = offset(x) + " " + offset(y);
+  const css = board.stage.style;
+  if (board.gridPainted?.size !== size) css.backgroundSize = size + " " + size;
+  if (board.gridPainted?.position !== position) css.backgroundPosition = position;
+  board.gridPainted = { size, position };
+}
+
+/** 背景: the board's colour, then its grid (style, pitch) and snapping. */
+export function gridMenu(board: Board, el: HTMLElement) {
+  el.classList.add("fc-background-panel");
+  backgroundStrip(el, board.prefs.background || "", (value) => board.setPreference("background", value));
+  optionStrip(el, {
+    title: "网格", field: "grid", value: board.prefs.grid, tiles: true,
+    options: [["dots", "点阵"], ["lines", "方格"], ["none", "无"]]
+      .map(([value, label]) => ({ value, label, art: art.grid(value), text: label })),
+    onChange: (value) => board.setPreference("grid", value),
+  });
+  optionStrip(el, {
+    title: "格距", field: "gridSize", value: board.gridSize, tiles: true,
+    options: [16, 20, 24, 32].map((value) => ({ value, label: value + " 像素", text: String(value), art: art.pitch(value) })),
+    onChange: (value) => board.setPreference("gridSize", value),
+  });
+  optionStrip(el, {
+    title: "吸附到网格", field: "snap", value: !!board.prefs.snap, tiles: true,
+    options: ([[false, "关闭"], [true, "开启"]] as [boolean, string][]).map(([value, label]) => ({ value, label, art: art.snap(value), text: label })),
+    onChange: (value) => board.setPreference("snap", value),
+  });
+}
+
+export function transform(board: Board) {
+  const { x, y, z } = board.camera;
+  board.paintGrid();
+  board.closeToolMenus();
+  board.world.style.transform =
+    "translate(" + x + "px," + y + "px) scale(" + z + ")";
+  const percent = Math.round(z * 100) + "%";
+  if (board.zoomValue.textContent !== percent) board.zoomValue.textContent = percent;
+  if (!board.mapPanel.hidden) board.map.update();
+  board.clearConnectionPreview();
+  if (board.appliedZoom !== z) board.scheduleZoomStyles();
+  board.positionContext();
+  if (board.fitted) board.view.app.workspace?.requestSaveLayout?.();
+}
+
+export function applyZoomStyles(board: Board) {
+  window.clearTimeout(board.zoomTimer);
+  board.zoomTimer = undefined;
+  const z = board.camera.z;
+  board.appliedZoom = z;
+  board.world.style.setProperty("--fc-zoom", String(z));
+  if (board.liveZoomed) {
+    for (const el of board.world.querySelectorAll(LIVE_ZOOM)) (el as HTMLElement).style.removeProperty("--fc-zoom");
+    board.liveZoomed = false;
+  }
+  board.positionContext();
+  // Zoom only nudges where ports line up, so the drawn edges stay right meanwhile; rerouting
+  // waits until the zoom has rested for a moment.
+  window.clearTimeout(board.zoomLinesTimer);
+  board.zoomLinesTimer = window.setTimeout(() => {
+    board.zoomLinesTimer = undefined;
+    if (board.renderedZoom !== board.camera.z) board.lines();
+  }, 120);
+}

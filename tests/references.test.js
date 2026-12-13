@@ -2,8 +2,8 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { CanvasDocument } = require("../src/document");
-const { relink } = require("../src/references");
+const { CanvasDocument } = require("../src/core/document.ts");
+const { relink } = require("../src/core/references.ts");
 
 const wiki = (contents, id = "wiki", folio) => ({ id, type: "text", text: contents, ...(folio && { folio }) });
 
@@ -118,4 +118,14 @@ test("only the Markdown text of a card is relinked; other fields stay as they ar
   assert.equal(relink({ nodes: [card] }, "Docs/Old.md", "Docs/New.md"), true);
   assert.equal(card.text, "[[Docs/New]]");
   assert.equal(doc.content[0].attrs.target, "Docs/Old");
+});
+
+test("calendar day images follow file and folder moves without rewriting opaque fields or notes", () => {
+  const raw = '{"folio":{"schemaVersion":1},"nodes":[{"id":"c","type":"text","text":"Pics/a.png","x":0,"y":0,"width":10,"height":10,"folio":{"kind":"calendar","days":{"2026-12-14":{"image":"Pics/a.png","extra":9007199254740993},"2026-12-15":{"image":"Pics2/a.png"},"other":{"image":"Pics/a.png"}}}}]}';
+  const doc = new CanvasDocument(raw);
+  doc.edit(d => relink(d, "Pics", "Media", {folder:true}));
+  assert.equal(doc.source, raw.replace('"image":"Pics/a.png"', '"image":"Media/a.png"'));
+  doc.edit(d => relink(d, "Media/a.png", "Media/b.png", {folder:false}));
+  assert.equal(doc.source, raw.replace('"image":"Pics/a.png"', '"image":"Media/b.png"'));
+  assert.equal(relink({nodes:[wiki("", "unknown", {kind:"custom",days:{"2026-12-14":{image:"Pics/a.png"}}})]}, "Pics","Media"), false);
 });

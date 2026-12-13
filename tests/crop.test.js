@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const crop = require("../src/crop");
+const crop = require("../src/media/crop.ts");
 
 const near = (actual, expected, message) => {
   for (const key of Object.keys(expected)) assert.ok(Math.abs(actual[key] - expected[key]) < 1e-6, `${message}: ${key} ${actual[key]} ≠ ${expected[key]}`);

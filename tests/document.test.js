@@ -1,7 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { CanvasDocument, FileSession } = require("../src/document");
+const { CanvasDocument } = require("../src/core/document.ts");
+const { FileSession } = require("../src/core/session.ts");
 const raw = fs.readFileSync(
   require.resolve("../fixtures/legacy-mixed.canvas"),
   "utf8",
@@ -131,11 +132,11 @@ test("external writer keeps its original while our entire change and future writ
   await t.session.save();
   assert.equal(JSON.parse(t.disk.get("copy")).nodes[1].text, "mine again");
 });
-test("a foreign vc namespace is not read as Folio data and is kept byte for byte", () => {
-  const { cardKind } = require("../src/cards");
-  const source =
+for (const namespace of ["vc", "anotherPlugin"]) test("an opaque third-party namespace stays untouched: " + namespace, () => {
+  const { cardKind } = require("../src/cards/appearance.ts");
+  const source = (
     '{"nodes":[{"id":"a","type":"text","text":"| x |\\n| - |","x":0,"y":0,"width":200,"height":80,' +
-    '"vc":{"kind":"table","crop":{"x":0.5}}}],"edges":[],"vc":{"lines":[{"id":"l"}]}}';
+    '"vc":{"kind":"table","crop":{"x":0.5}}}],"edges":[],"vc":{"lines":[{"id":"l"}]}}').replaceAll('"vc"', JSON.stringify(namespace));
   const doc = new CanvasDocument(source);
   assert.equal(doc.issue, "");
   const node = JSON.parse(source).nodes[0];
@@ -143,14 +144,13 @@ test("a foreign vc namespace is not read as Folio data and is kept byte for byte
   doc.edit((d) => {
     d.nodes[0].text = "plain";
   });
-  assert.ok(doc.source.includes('"vc":{"kind":"table","crop":{"x":0.5}}'));
-  assert.ok(doc.source.includes('"vc":{"lines":[{"id":"l"}]}'));
+  assert.equal(doc.source, source.replace(JSON.stringify(node.text), '"plain"'));
   assert.ok(!doc.source.includes('"folio"'));
 });
 
 test("mixed JSON and non-string IDs keep their tokens when a legacy node is edited and moved", () => {
   const opaque = '{"id":42,"items":[null,false,1.20e+3,["x",9007199254740993123],{"id":null}]}';
-  const first = '{"id":"a","type":"text","x":0,"y":0,"width":100,"height":60,"text":"original","vc":' + opaque + '}';
+  const first = '{"id":"a","type":"text","x":0,"y":0,"width":100,"height":60,"text":"original","thirdParty":' + opaque + '}';
   const second = '{"id":"b","type":"file","file":"资料/A B.png","x":150,"y":0,"width":80,"height":70}';
   const source = (a, b) => '{ "nodes": [\n  ' + a + ',\n  ' + b + '\n], "foreign": ' + opaque + ' }\n';
   const raw = source(first, second);
@@ -167,4 +167,50 @@ test("mixed JSON and non-string IDs keep their tokens when a legacy node is edit
   assert.equal(doc.source, raw);
   doc.history(true);
   assert.equal(doc.source, edited);
+});
+
+test("moving a connection between edges and free lines preserves its own source spans in both directions", () => {
+  const nodes = ["a","b"].map(id => ({ id, type:"text", x:0, y:0, width:1, height:1, text:id }));
+  const exact = '"extra":{ "seq":9007199254740993, "n":1.00e+3 }';
+  const edge = '{"id":"e","fromNode":"a","toNode":"b",' + exact + ',"folio":{"custom":9007199254740995}}';
+  for (const suffix of ["", ',"folio":{}', ',"folio":{"lines":[]}']) {
+    const source = '{"nodes":' + JSON.stringify(nodes) + ',"edges":[' + edge + ']' + suffix + '}';
+    const doc = new CanvasDocument(source);
+    doc.edit(d => {
+      const item = d.edges.pop();
+      item.toNode = "";
+      item.folio.to = {x:5,y:6};
+      (d.folio ??= {}).lines = [item];
+      d.foreign = [{id:"e", value:2}];
+      delete d.edges;
+    });
+    assert.ok(doc.source.includes(exact));
+    assert.ok(doc.source.includes('"custom":9007199254740995'));
+    assert.deepEqual(doc.data.foreign, [{id:"e", value:2}]);
+    const free = doc.source;
+    doc.edit(d => {
+      const item = d.folio.lines.pop();
+      item.toNode = "b";
+      delete item.folio.to;
+      d.edges = [item];
+    });
+    assert.ok(doc.source.includes(edge));
+    doc.history();
+    assert.equal(doc.source, free);
+    doc.history();
+    assert.equal(doc.source, source);
+  }
+});
+
+test("simultaneous swaps reuse only the matching connection across populated arrays", () => {
+  const raw = '{"nodes":[{"type":"text","id":"a","x":0,"y":0,"width":1,"height":1}],"edges":[{"id":"x","fromNode":"a","toNode":"a","n":9007199254740993}],"folio":{"schemaVersion":1,"lines":[{"id":"y","fromNode":"a","toNode":"","folio":{"to":{"x":1,"y":2}},"n":9007199254740997}]}}';
+  const doc = new CanvasDocument(raw);
+  doc.edit(d => {
+    const [x] = d.edges, [y] = d.folio.lines;
+    d.edges = [{...y,toNode:"a"}];
+    d.folio.lines = [{...x,toNode:"",folio:{to:{x:3,y:4}}}];
+  });
+  assert.match(doc.source, /"edges":\[\{"id":"y".*?"n":9007199254740997\}\]/);
+  assert.match(doc.source, /"lines":\[\{"id":"x".*?"n":9007199254740993,/);
+  assert.equal(doc.issue, "");
 });

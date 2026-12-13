@@ -3,9 +3,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { CanvasDocument } = require("../src/document");
-const { toggleItem, moveItem } = require("../src/kanban");
-const { calendarPatch, calendarItems, toggleTaskLine, datedTasks } = require("../src/calendar");
+const { CanvasDocument } = require("../src/core/document.ts");
+const { toggleItem, moveItem } = require("../src/cards/kanban/model.ts");
+const { calendarPatch, calendarItems, toggleTaskLine, datedTasks } = require("../src/cards/calendar/model.ts");
 
 const raw = fs.readFileSync(require.resolve("../fixtures/widgets.canvas"), "utf8");
 const find = (doc, id) => doc.data.nodes.find((node) => node.id === id);

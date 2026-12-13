@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createLiveEditor, hasMarkdownSyntax } = require('../src/liveeditor');
+const { createLiveEditor, hasMarkdownSyntax } = require('../src/cards/live-editor.ts');
 
 test('recognises Markdown a plain-text card would otherwise show literally', () => {
   for (const source of ['# 标题', '正文\n- 列表', '1. 第一', '> 引用', '**粗体**', '一个 *强调* 词', '`代码`',

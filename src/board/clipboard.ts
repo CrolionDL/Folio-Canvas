@@ -1,0 +1,120 @@
+import { versionIssue } from "../core/schema.ts";
+import { Notice } from "obsidian";
+import { gridFromClipboard, tableFromGrid } from "../cards/table/model.ts";
+import { remapGroupExclusions } from "../layout/groups.ts";
+import type { CanvasData, CanvasEdge, Point } from "../types/canvas.ts";
+import type { Board } from "./board.ts";
+import { clipboardType, extent, isInput, isTextKind, uid } from "./common.ts";
+
+export function clip(board: Board, type: string, e: ClipboardEvent, at?: Point) {
+  if (e.defaultPrevented) return;
+  const item =
+    board.selected.size === 1 ? board.items.get([...board.selected][0]) : null;
+  // A card may take the clipboard itself: table cells, mind map topics.
+  if (
+    type === "paste" &&
+    !at &&
+    item?.ctrl?.handlePaste?.(e, Boolean(e.clipboardData?.types.includes(clipboardType)))
+  )
+    return;
+  if ((type === "copy" || type === "cut") && item?.ctrl?.handleCopy?.(e, type === "cut")) return;
+  if (isInput(e.target)) return;
+  if (type === "copy" || type === "cut") {
+    if (!board.selected.size || !e.clipboardData) return;
+    const ids = type === "cut" ? board.selected : board.expanded(board.selected);
+    const packet = board.session.doc.fragment(ids);
+    e.clipboardData.setData(clipboardType, packet);
+    e.clipboardData.setData("text/plain", packet);
+    e.preventDefault();
+    if (type === "cut") board.remove();
+    return;
+  }
+  const plain = e.clipboardData?.getData("text/plain") || "";
+  let bundle = e.clipboardData?.getData(clipboardType);
+  if (!bundle && /^\s*\{/.test(plain)) {
+    try {
+      if (Array.isArray((JSON.parse as (input:string)=>CanvasData)(plain).nodes)) bundle = plain;
+    } catch {
+      /* ordinary text */
+    }
+  }
+  if (bundle) {
+    try {
+      board.insertFragment(bundle, at);
+    } catch (error) {
+      new Notice((error as Error).message);
+    }
+    e.preventDefault();
+    return;
+  }
+  const grid = gridFromClipboard(e.clipboardData);
+  if (grid) {
+    const vp = board.viewport(),
+      id = uid();
+    board.insertCard({
+      id,
+      x: Math.round(vp.x + vp.width * 0.35),
+      y: Math.round(vp.y + vp.height * 0.35),
+      width: Math.min(900, Math.max(250, (grid[0]?.length || 2) * 110)),
+      height: 140,
+      ...tableFromGrid(grid),
+    }, true, at);
+    e.preventDefault();
+  } else if (e.clipboardData?.files?.length) {
+    e.preventDefault();
+    void board.importFiles([...e.clipboardData.files], at || board.viewCenter());
+  } else if (at && plain) {
+    const kind = isTextKind(board.prefs.pasteText) ? board.prefs.pasteText : "note";
+    board.add({ type: "text", text: plain, folio: board.createTextFolio(kind) }, at);
+    e.preventDefault();
+  }
+}
+
+export function insertBundle(board: Board, payload: CanvasData, at?: Point) {
+  const issue = versionIssue(payload);
+  if (issue) throw Error(issue);
+  if (!Array.isArray(payload.nodes) || !payload.nodes.length) return;
+  const bounds = at && extent(payload.nodes);
+  const offset = bounds ? {
+    x: Math.round(at.x - bounds.x - bounds.w / 2),
+    y: Math.round(at.y - bounds.y - bounds.h / 2),
+  } : { x: 32, y: 32 };
+  const nodes = payload.nodes;
+  const ids = new Map(nodes.map((n) => [n.id, uid()]));
+  const mappedId = (id: string) => {
+    const next = ids.get(id);
+    if (!next) throw Error("粘贴的画布包含失联端点");
+    return next;
+  };
+  const existing = new Map(board.nodes.map((node) => [node.id, node]));
+  const edge = (original: CanvasEdge) => {
+    const mapped: CanvasEdge = { ...original, id: uid() };
+    if (original.folio) mapped.folio = { ...original.folio };
+    for (const end of (["from", "to"] as const)) {
+      const key = (`${end}Node` as const);
+      const connected = original[key];
+      if (connected) mapped[key] = mappedId(connected);
+      // A free end keeps its point, moved with the pasted cards.
+      const free = mapped.folio?.[end];
+      if (!connected && mapped.folio && free && Number.isFinite(free.x) && Number.isFinite(free.y))
+        mapped.folio[end] = { ...free, x: free.x + offset.x, y: free.y + offset.y };
+    }
+    return mapped;
+  };
+  board.commit((d) => {
+    (d.nodes ??= []).push(
+      ...nodes.map((n) => remapGroupExclusions({
+        ...n,
+        id: mappedId(n.id),
+        x: n.x + offset.x,
+        y: n.y + offset.y,
+      }, ids, existing)),
+    );
+    (d.edges ??= []).push(...(payload.edges || []).map(edge));
+    if (payload.folio?.lines?.length) {
+      d.folio ??= {};
+      (d.folio.lines ??= []).push(...payload.folio.lines.map(edge));
+    }
+  });
+  board.select(ids.values());
+}

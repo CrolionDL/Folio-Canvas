@@ -1,0 +1,155 @@
+import type { App, TFile } from "obsidian";
+import type { CanvasNode, CalendarNote, FolioNodeData } from "./canvas.ts";
+
+export interface CardUiState {
+  editing?: boolean;
+  renameColumn?: number | null;
+  openDay?: string | null;
+  [key: string]: unknown;
+}
+
+export interface CardUi {
+  state: CardUiState;
+  interactionSignal(): AbortSignal;
+  el<K extends keyof HTMLElementTagNameMap>(
+    parent: Node,
+    tag: K,
+    className?: string | null,
+    text?: string,
+  ): HTMLElementTagNameMap[K];
+  control<T extends HTMLElement>(element: T): T;
+  icon(element: Element, name: string): void;
+  armOnPress(element: HTMLElement, action: () => void): void;
+  selected(): boolean;
+  setText(text: string): void;
+  redraw(): void;
+  markdown(host: HTMLElement, text: string): void;
+  panel(
+    type: string,
+    label: string,
+    anchor: HTMLElement,
+    render: (drawer: HTMLElement) => HTMLElement | void,
+  ): void;
+  closePanel(): void;
+}
+
+// ---- Board and card wiring (shared by the board and card controllers) ----
+
+export interface PatchOptions {
+  base?: string;
+  /** false: fold the change into the current undo step instead of adding one. */
+  history?: boolean;
+  /** Re-run container layout after the change. */
+  layout?: boolean;
+  /** A folio field to copy onto every text card of the patched container. */
+  columnFont?: string;
+}
+
+/** A pointer position in client and canvas coordinates, as Board.point gives it. */
+export interface PointerLike {
+  clientX: number;
+  clientY: number;
+}
+
+export interface HistoryMark {
+  source: string;
+  depth: number;
+}
+
+/** What a card renderer may ask of the board it sits on. Optional members may be missing in tests. */
+export interface CardContext {
+  app?: App;
+  file?: TFile;
+  selected: boolean;
+  editing?: boolean;
+  patch: (fields: Partial<CanvasNode>, options?: PatchOptions) => boolean | void;
+  patchNode?: (id: string, fields: Partial<CanvasNode>) => void;
+  isSelected: () => boolean;
+  select: () => void;
+  move: (event: PointerEvent) => void;
+  icon?: (element: Element, name: string) => void;
+  markdown?: (text: string, element: HTMLElement, path?: string, options?: { inline?: boolean }) => Promise<void>;
+  renderTable: (host: HTMLElement, node: CanvasNode, context: CardContext) => ReturnType<typeof import("../cards/table/editor.ts").renderTable>;
+  nodes?: () => CanvasNode[];
+  zoom?: () => number;
+  grow?: (height: number) => void;
+  reveal?: (id: string) => void;
+  onEdit?: (editing?: boolean) => void;
+  onToolsChange?: () => void;
+  boardOwnsPointer?: () => boolean;
+  pressGoesOuter?: () => boolean;
+  previewColumnInk?: (color: string | null) => void;
+  historyMark?: () => HistoryMark;
+  restoreMark?: (mark: HistoryMark | null) => boolean;
+  removeIfBlank?: () => void;
+  trackTopic?: (
+    event: PointerEvent,
+    move: (pointer: PointerEvent) => void,
+    finish: (pointer: PointerEvent) => void,
+    cancel?: () => void,
+  ) => void;
+  dropTopic?: (sourceId: string, topicId: string, pointer: PointerLike, target: HTMLElement | null) => void;
+  paragraphHint?: (event: PointerEvent | null) => "merge" | "new";
+  dropParagraph?: (event: PointerEvent, block: string, rest: string) => void;
+  startCrop?: () => void;
+  keepDrawing?: () => void;
+  replaceFile?: () => Promise<void>;
+  viewImage?: (image: { src: string; alt: string }) => void;
+  toolAnchor?: (label: string) => HTMLButtonElement | null;
+}
+
+/** What renderCard hands back to the board. */
+export type CardController = ReturnType<typeof import("../cards/render.ts").renderCard>;
+
+/** One rendered node on the board. */
+export interface BoardItem {
+  el: HTMLDivElement;
+  body: HTMLDivElement;
+  node: CanvasNode;
+  ctrl: CardController | null;
+  key: string | null;
+  order?: number;
+  marqueeTopic?: string[];
+}
+
+interface CalendarEntry {
+  key: string;
+  date: string;
+  label: string;
+  color?: string;
+  importance?: CalendarNote["importance"];
+  done: boolean;
+}
+
+export type CalendarItem = CalendarEntry & (
+  | { note: CalendarNote; task?: never }
+  | { task: { nodeId: string; line: number }; note?: never }
+);
+
+export interface CalendarUi extends CardUi {
+  change(edit: (data: FolioNodeData) => void): void;
+  view: (edit: (data: FolioNodeData) => void) => void;
+  nodes(): CanvasNode[];
+  select(): void;
+  patchNode(id: string, fields: Partial<CanvasNode>): void;
+  reveal(id: string): void;
+  presetColor(color: string): string;
+  optionStrip: typeof import("../ui/controls.ts").optionStrip;
+  imageUrl?(path: string): string;
+  pickImage?(choose: (path: string) => void): void;
+}
+
+export interface ToolCommand {
+  label: string;
+  part?: string;
+  icon?: string;
+  run: (button: HTMLButtonElement, event?: MouseEvent) => void | boolean | Promise<void>;
+  compact?: boolean;
+  danger?: boolean;
+  popup?: boolean;
+  pressed?: boolean;
+  disabled?: boolean;
+  paint?: string;
+  nightPaint?: string;
+  line?: string;
+}

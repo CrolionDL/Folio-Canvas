@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { comboOf, commandFor, formatCombo, resolveShortcuts, scopeBindings } = require("../src/shortcuts");
+const { comboOf, commandFor, formatCombo, resolveShortcuts, scopeBindings } = require("../src/board/shortcuts.ts");
 
 const press = (key, code, mods = {}) => ({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
 

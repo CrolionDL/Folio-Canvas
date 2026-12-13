@@ -1,9 +1,9 @@
-// Builds dist/ from src/: esbuild bundles the modules from src/plugin.js into main.js (Obsidian and its
+// Builds dist/ from src/: esbuild bundles the modules from src/main.ts into main.js (Obsidian and its
 // editor packages stay external, the host provides them), the stylesheets are joined into styles.css and
 // manifest.json is copied. esbuild is pinned to an exact version so a release rebuilds byte for byte.
 const fs = require("node:fs");
 const path = require("node:path");
-const { builtinModules } = require("node:module");
+const { plugin } = require("./bundle-options.cjs");
 const esbuild = require("esbuild");
 
 const root = path.resolve(__dirname, "..");
@@ -23,17 +23,11 @@ const banner =
 fs.mkdirSync(out, { recursive: true });
 esbuild.buildSync({
   absWorkingDir: root,
-  entryPoints: ["src/plugin.js"],
+  ...plugin,
   outfile: "dist/main.js",
-  bundle: true,
-  format: "cjs",
-  platform: "browser",
-  target: "es2022",
-  external: ["obsidian", "electron", "@codemirror/*", "@lezer/*", ...builtinModules],
   banner: { js: banner },
   legalComments: "none",
   charset: "utf8",
-  logLevel: "warning",
 });
 fs.writeFileSync(
   path.join(out, "styles.css"),

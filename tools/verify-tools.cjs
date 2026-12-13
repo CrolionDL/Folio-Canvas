@@ -7,7 +7,7 @@ const root = process.argv[2];
 if (!root || !path.isAbsolute(root) || path.basename(root) !== "FolioCanvas-TestVault")
   throw Error("Supply the absolute path to FolioCanvas-TestVault.");
 
-async function exercise(expectedVault, widgets) {
+async function exercise(expectedVault, widgets, scoped) {
   if (app.vault.adapter.getBasePath() !== expectedVault) throw Error("Unexpected test vault");
   const plugin = app.plugins.plugins["folio-canvas"];
   const previous = app.workspace.activeLeaf;
@@ -19,6 +19,8 @@ async function exercise(expectedVault, widgets) {
   const pause = ms => new Promise(r => setTimeout(r, ms));
   const check = (ok, message) => { if (!ok) throw Error(message); };
   async function run(id, work) {
+    // Avoid changing settings, creating folders, or using configured attachment paths.
+    if (scoped && /^(G3|G4|G8|G11|G12) /.test(id)) return;
     // A check that hangs fails on its own instead of stalling the run.
     const start = performance.now();
     try {
@@ -391,7 +393,9 @@ async function exercise(expectedVault, widgets) {
       check(document.querySelector(".folio-slash-menu"),"slash menu did not open in the live editor");
       content.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));await pause(100);
       document.execCommand("insertText",false,"实时标题");await pause(150);
-      check(live.querySelector(".HyperMD-header-1, .cm-header-1"),"heading was not rendered while editing");
+      const heading = () => live.querySelector(".HyperMD-header-1, .cm-header-1");
+      for (let i=0; i<20 && !heading(); i++) await pause(50);
+      check(heading(),"heading was not rendered while editing: "+JSON.stringify(content.textContent));
       document.execCommand("insertText",false,"\n加粗词");await pause(100);
       const cm=app.workspace.activeEditor?.editor?.cm;check(cm,"the card editor did not become the workspace's active editor");
       const end=cm.state.doc.length;cm.dispatch({selection:{anchor:end-3,head:end}});await pause(150);
@@ -615,9 +619,9 @@ async function exercise(expectedVault, widgets) {
       content.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",metaKey:true,bubbles:true,cancelable:true}));await pause(250);
       await v.flush();
       n=JSON.parse(await app.vault.read(v.file)).nodes.find(n=>n.id==="p");
-      check(n.folio.flipV===true&&n.folio.link==="https://example.org/photo"&&n.folio.desc==="**金色**的一角","flip, link or caption not saved: "+JSON.stringify(n.folio));
+      check(n.folio.flipV===true&&n.folio.link==="https://example.org/photo"&&n.folio.caption==="**金色**的一角","flip, link or caption not saved: "+JSON.stringify(n.folio));
       const shown=picture().getBoundingClientRect().height/z;
-      check(n.folio.descH>26&&Math.abs(n.height-200-n.folio.descH)<1.5&&Math.abs(shown-200)<1.5,"the card did not grow by its link and caption: "+JSON.stringify({h:n.height,descH:n.folio.descH,shown}));
+      check(n.folio.captionHeight>26&&Math.abs(n.height-200-n.folio.captionHeight)<1.5&&Math.abs(shown-200)<1.5,"the card did not grow by its link and caption: "+JSON.stringify({h:n.height,captionHeight:n.folio.captionHeight,shown}));
       check(frame(v,"p").querySelector(".folio-media-desc strong"),"caption is not rendered");
       v.board.select(["p"]);await pause(60);
       tool(v,"信息");await pause(80);
@@ -699,7 +703,23 @@ async function exercise(expectedVault, widgets) {
       const all=(await saved()).nodes.filter(n=>n.folio?.kind==="drawing");
       check(all.length===1&&all[0].folio.strokes.length===2&&Math.abs(all[0].width/all[0].folio.vw-2)<0.02,"keep drawing did not add to the resized sketch: "+JSON.stringify(all.map(n=>({w:n.width,vw:n.folio.vw,s:n.folio.strokes.length}))));
     });
-    await run("F5 rename file and wiki alias in the host vault",async()=>{
+    if (scoped) {
+      await run("F5 scoped file, wiki alias and calendar image update", async()=>{
+        const f = await file("attachment.md", "# 记录");
+        const n = note("note",250,0);
+        n.text = "[["+f.basename+"#记录|附件]]";
+        const day = "2026-12-14";
+        const calendar = {...note("calendar",500,0),folio:{kind:"calendar",days:{[day]:{image:prefix+".png"}}}};
+        const v = await canvas("links",{nodes:[{id:"f",type:"file",x:0,y:0,width:200,height:100,file:f.path},n,calendar],edges:[]});
+        const context = {views:()=>[v],app:{vault:{getFiles:()=>[v.file]}}};
+        await plugin.updateReferences.call(context,f.path,prefix+"-new.md",{folder:false,resolve:key=>key===f.basename?f.path:null});
+        await plugin.updateReferences.call(context,prefix+".png",prefix+"-new.png",{folder:false});
+        await v.flush();
+        const {nodes} = JSON.parse(await app.vault.read(v.file));
+        check(nodes[0].file===prefix+"-new.md" && nodes[1].text==="[["+prefix+"-new#记录|附件]]" &&
+          nodes[2].folio.days[day].image===prefix+"-new.png","scoped path update failed");
+      });
+    } else await run("F5 rename file and wiki alias in the host vault",async()=>{
       const f=await file("attachment.md","# 标题");
       const n=note("n",250,0); n.text="引用 [["+f.basename+"#标题|附件]]"; 
       const v=await canvas("links",{nodes:[{id:"f",type:"file",x:0,y:0,width:200,height:100,file:f.path},n],edges:[]});
@@ -722,7 +742,7 @@ async function exercise(expectedVault, widgets) {
 }
 const cli=process.env.OBSIDIAN_CLI || (process.platform==="darwin" ? "/Applications/Obsidian.app/Contents/MacOS/obsidian-cli" : "obsidian");
 const widgets=fs.readFileSync(path.join(__dirname,"../fixtures/widgets.canvas"),"utf8");
-const output=execFileSync(cli,["vault="+path.basename(root),"eval","code=("+exercise.toString()+")("+JSON.stringify(root)+","+JSON.stringify(widgets)+")"],{encoding:"utf8",timeout:240000});
+const output=execFileSync(cli,["vault="+path.basename(root),"eval","code=("+exercise.toString()+")("+JSON.stringify(root)+","+JSON.stringify(widgets)+","+process.argv.includes("--scoped")+")"],{encoding:"utf8",timeout:240000});
 const result=JSON.parse(output.trim().replace(/^=>\s*/,""));
 console.log(JSON.stringify(result,null,2));
 if(result.report.some(x=>!x.passed))process.exitCode=1;

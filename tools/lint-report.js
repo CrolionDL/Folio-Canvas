@@ -1,6 +1,5 @@
-// Counts what the Obsidian community directory scan reports for src/*.js.
-// The local lint config turns the type-aware no-unsafe-* rules off while the sources are being typed;
-// the directory reports them as warnings, so this script turns them back on and tallies every message.
+// Count local directory review diagnostics for JS and TS, including nested modules.
+// Match the directory's warning severity for unsafe operations and require imports.
 // Usage: node tools/lint-report.js [file ...] [--list] [--max N]
 const path = require("node:path");
 const { ESLint } = require("eslint");
@@ -11,6 +10,7 @@ const list = args.includes("--list");
 const maxAt = args.indexOf("--max");
 const max = maxAt >= 0 ? Number(args[maxAt + 1]) : Infinity;
 const files = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--max");
+const sources = ["src/**/*.{js,ts}"];
 const unsafe = [
   "no-unsafe-argument",
   "no-unsafe-assignment",
@@ -24,10 +24,10 @@ async function main() {
   const eslint = new ESLint({
     cwd: root,
     overrideConfig: [
-      { files: ["src/*.js"], rules: Object.fromEntries(unsafe.map((r) => ["@typescript-eslint/" + r, "warn"])) },
+      { files: sources, rules: Object.fromEntries(unsafe.map((r) => ["@typescript-eslint/" + r, "warn"])) },
     ],
   });
-  const results = await eslint.lintFiles(files.length ? files : ["src/*.js"]);
+  const results = await eslint.lintFiles(files.length ? files : sources);
   const byRule = new Map();
   const byFile = [];
   let total = 0;

@@ -1,0 +1,224 @@
+import { extractTopic, graftTopic, mindmapFromTopic, mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
+import { columnContents, layoutColumns } from "../layout/columns.ts";
+import { fitGroups, groupMembers } from "../layout/groups.ts";
+import type { CanvasNode, MindmapData, Rect } from "../types/canvas.ts";
+import type { PointerLike } from "../types/card.ts";
+import type { Board } from "./board.ts";
+import { type CanvasWithNodes, TEXT_FIT_KINDS, extent, uid } from "./common.ts";
+
+// Let Markdown render first. Grow overflowing cards together, retaining intentional extra space.
+export function growColumnText(board: Board, columnId: string, members: Set<string>) {
+  const column = board.items.get(columnId)?.ctrl;
+  board.dom.defaultView.setTimeout(() => {
+    if (!column || column !== board.items.get(columnId)?.ctrl) return;
+    const heights: Map<string, number> = new Map();
+    for (const node of board.columnTextMembers(columnId)) {
+      if (!members.has(node.id)) continue;
+      const height = board.items.get(node.id)?.ctrl?.columnGrowth();
+      if (height !== undefined && height > node.height) heights.set(node.id, height);
+    }
+    if (!heights.size) return;
+    board.commitNodes(d => {
+      for (const node of d.nodes) {
+        const height = heights.get(node.id);
+        if (height !== undefined) node.height = height;
+      }
+      const changed = layoutColumns(board.nodes, d.nodes, new Set(heights.keys()));
+      fitGroups(board.nodes, d.nodes, changed, { quiet: true });
+    }, { history: false }, columnId);
+  }, 0);
+}
+
+/**
+ * Text in a container is as tall as its lines: the container's gaps space its cards, so no blank
+ * stays under the text. Quiet, so undoing the edit takes the card back to before it.
+ */
+export function fitColumnText(board: Board, id: string) {
+  board.dom.defaultView.setTimeout(() => {
+    const item = board.items.get(id);
+    const node = item?.node;
+    if (!node || node.type !== "text" || !TEXT_FIT_KINDS.has(node.folio?.kind || "note")) return;
+    if (![...columnContents(board.nodes).values()].some((members) => members.some((m) => m.id === id))) return;
+    const body = item.el.querySelector(".folio-card-body");
+    if (!body || item.el.querySelector("[data-editing='true'], textarea, .folio-live-editor")) return;
+    item.el.classList.add("fc-measure-flat");
+    const height = Math.max(30, Math.ceil(body.scrollHeight) + 2);
+    item.el.classList.remove("fc-measure-flat");
+    if (height !== node.height) board.patch(id, { height }, { history: false, layout: true });
+  }, 0);
+}
+
+/** Grow a text card with its edit, without an undo step of its own. */
+export function growToText(board: Board, id: string) {
+  const item = board.items.get(id);
+  const node = item?.node;
+  if (!node || node.type !== "text" || !TEXT_FIT_KINDS.has(node.folio?.kind || "note")) return false;
+  const body = item.el.querySelector(".folio-card-body");
+  if (!body || !body.getClientRects().length) return false;
+  const frame = item.el;
+  frame.classList.add("fc-measure-flat");
+  const height = Math.ceil(body.scrollHeight) + 2;
+  frame.classList.remove("fc-measure-flat");
+  if (height <= node.height) return false;
+  board.patch(id, { height }, { history: false });
+  return true;
+}
+
+export function mountResizeHandles(board: Board, parent: HTMLElement, id?: string) {
+  for (const [side, label] of [
+    ["se", "右下角"], ["s", "下边"], ["sw", "左下角"], ["w", "左边"],
+    ["nw", "左上角"], ["n", "上边"], ["ne", "右上角"], ["e", "右边"],
+  ]) {
+    const handle = parent.createDiv({ cls: "fc-resize" });
+    handle.dataset.side = side;
+    handle.setAttribute("aria-label", "调整" + label + "大小");
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || board.space || board.penMode || board.connecting) return;
+      e.stopPropagation();
+      e.preventDefault();
+      board.resize(id, side, e);
+    });
+    handle.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (id) board.fitToContent(id, side);
+    });
+  }
+}
+
+/**
+ * A mind map branch dropped outside its own map: onto a topic of another map it joins that
+ * topic; onto open canvas it becomes a map of its own there. One undo step either way.
+ */
+export function dropTopic(board: Board, sourceId: string, topicId: string, pointer: PointerLike, targetEl: HTMLElement|null) {
+  const source = board.nodes.find(n => n.id === sourceId);
+  const mm = source && readMindmap(source.folio);
+  const taken = mm && extractTopic(mm, topicId);
+  if (!taken) return false;
+  const targetFrame = (targetEl?.closest(".fc-frame") as HTMLElement);
+  const target = targetFrame && targetFrame.dataset.id !== sourceId && board.nodes.find(n => n.id === targetFrame.dataset.id);
+  const targetMap = target && readMindmap(target.folio);
+  const update = (draft: CanvasWithNodes, node: CanvasNode, before: MindmapData, after: MindmapData) => {
+    const current = draft.nodes.find(n => n.id === node.id);
+    if (!current) return false;
+    Object.assign(current, mindmapPatch(node, before, after));
+    return true;
+  };
+  if (targetMap) {
+    const destination = targetEl?.dataset.topicId;
+    if (!destination) return false;
+    const grafted = graftTopic(targetMap, destination, taken.topic, taken.extras);
+    if (!grafted) return false;
+    const moved = board.commitNodes((d) => {
+      if (!update(d, source, mm, taken.mm) || !update(d, target, targetMap, grafted)) return false;
+      fitGroups(board.nodes, d.nodes, new Set([source.id, target.id]));
+    });
+    if (!moved) return false;
+    board.select([target.id]);
+    return true;
+  }
+  if (targetEl) return false;
+  const hit = board.dom.elementFromPoint(pointer.clientX, pointer.clientY);
+  if (!hit || !board.stage.contains(hit) || hit.closest(".fc-frame") || board.isCanvasTool(hit)) return false;
+  const fields = mindmapFromTopic(taken.topic, mm, taken.extras);
+  const p = board.point(pointer);
+  const id = uid();
+  // The new central topic sits where the branch was dropped.
+  const node = {
+    id, ...fields, x: Math.round(p.x - fields.folio.ox), y: Math.round(p.y - fields.folio.oy),
+    ...(source.color !== undefined && { color: source.color }),
+  };
+  const split = board.commitNodes((d) => {
+    if (!update(d, source, mm, taken.mm)) return false;
+    d.nodes.push(node);
+    fitGroups(board.nodes, d.nodes, new Set([source.id, id]));
+  });
+  if (!split) return false;
+  board.select([id]);
+  return true;
+}
+
+/**
+ * Fit a text card to its text: a side handle fits the width to the longest line (then the
+ * height to the wrapped text), top or bottom fits the height, a corner does both. The edge
+ * opposite the handle stays put.
+ */
+/**
+ * A double click on a card's edge fits the card to its content, keeping the opposite edge in
+ * place: text to its lines, a mind map to its topics, a table to its cells, a picture to its
+ * proportions, a group to its members; other cards to what their content measures.
+ */
+export function fitToContent(board: Board, id: string, side: string) {
+  const node = board.items.get(id)?.node;
+  if (!node) return false;
+  if (node.type === "text" && TEXT_FIT_KINDS.has(node.folio?.kind || "note")) return board.fitToText(id, side);
+  if (node.type === "group") {
+    if (node.folio?.kind === "column") return false; // its height already follows its content
+    const members = new Set(groupMembers(board.nodes, id));
+    const r = extent(board.nodes.filter((n) => members.has(n.id)));
+    if (!r) return false;
+    return board.applyFit(node, { x: r.x - 24, y: r.y - 24, width: r.w + 48, height: r.h + 48 });
+  }
+  const own = board.items.get(id)?.ctrl?.fitFields?.(side);
+  if (own) return board.applyFit(node, own, side);
+  return board.applyFit(node, board.measureContent(id, side), side);
+}
+
+/** The size a card's content takes when its box does not constrain it. */
+export function measureContent(board: Board, id: string, side: string) {
+  const item = board.items.get(id);
+  if (!item || !item.el.querySelector(".folio-card-body")) return null;
+  const { el: frame, node } = item;
+  // Let the card take the size its content asks for (percentage heights inside then follow the
+  // content too), and read that.
+  const saved = { width: frame.style.width, height: frame.style.height };
+  try {
+    let width = node.width;
+    frame.classList.add("fc-measure-auto");
+    if (/[ew]/.test(side)) {
+      frame.classList.add("fc-measure-wide");
+      width = Math.max(60, Math.min(1600, Math.ceil(frame.offsetWidth)));
+      frame.classList.remove("fc-measure-wide");
+    }
+    frame.style.width = width + "px";
+    const height = Math.max(30, Math.min(2400, Math.ceil(frame.offsetHeight)));
+    return { width, height };
+  } finally {
+    frame.classList.remove("fc-measure-auto", "fc-measure-wide");
+    Object.assign(frame.style, saved);
+  }
+}
+
+export function fitToText(board: Board, id: string, side: string) {
+  const item = board.items.get(id);
+  const node = item?.node;
+  if (!node || node.type !== "text" || !TEXT_FIT_KINDS.has(node.folio?.kind || "note")) return false;
+  const frame = item.el;
+  const body = frame.querySelector(".folio-card-body");
+  if (!body || frame.querySelector("textarea")) return false;
+  const saved = { width: frame.style.width, height: frame.style.height };
+  let width = node.width;
+  try {
+    frame.classList.add("fc-measure-flat");
+    if (/[ew]/.test(side)) {
+      frame.classList.add("fc-measure-wide");
+      width = Math.max(60, Math.min(640, Math.ceil(frame.offsetWidth) + 2));
+      frame.classList.remove("fc-measure-wide");
+    }
+    frame.style.width = width + "px";
+    const height = Math.max(30, Math.ceil(body.scrollHeight) + 2);
+    const fields = {
+      width, height,
+      x: side.includes("w") ? node.x + node.width - width : node.x,
+      y: side.includes("n") ? node.y + node.height - height : node.y,
+    };
+    if ((["x", "y", "width", "height"] as (keyof Rect)[]).every(key => fields[key] === node[key])) return false;
+    frame.classList.remove("fc-measure-flat", "fc-measure-wide");
+    Object.assign(frame.style, saved);
+    board.patch(id, fields);
+    return true;
+  } finally {
+    frame.classList.remove("fc-measure-flat", "fc-measure-wide");
+    if (frame.isConnected) Object.assign(frame.style, saved);
+  }
+}

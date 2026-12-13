@@ -52,14 +52,7 @@ async function open(expectedVault, token, name, source) {
   }
   let file = state.files.get(name);
   if (!file) {
-    if (typeof source === "string") {
-      const original = app.vault.getAbstractFileByPath(source);
-      if (!original) throw Error("Missing fixture " + source);
-      // The vault samples were written under the old "vc" key; the working copy reads them as Folio data.
-      source = (await app.vault.read(original)).replace(/"vc":/g, "\"folio\":");
-    } else {
-      source = JSON.stringify(source, null, 2) + "\n";
-    }
+    if (typeof source !== "string") source = JSON.stringify(source, null, 2) + "\n";
     file = await app.vault.create("Folio-Accept-" + token + "-" + name + ".canvas", source);
     state.files.set(name, file);
   }
@@ -427,7 +420,7 @@ function routing() {
 
 const sides = route => [route.fromSide, route.toSide];
 function sticky() {
-  board("mixed", "基准/混合画布.canvas");
+  board("mixed", fs.readFileSync(path.join(__dirname, "../fixtures/legacy-mixed.canvas"), "utf8"));
   frameAt(316, 123, .93);
   const original = state().routes["edge-a"];
   equal(sides(original), ["right", "left"], "混合样例的旧连接未使用原来一对侧边");

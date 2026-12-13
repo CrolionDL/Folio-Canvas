@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { appendStroke, drawingStrokes, nearDrawing, newDrawing, penOutline, strokesAt } = require("../src/drawing");
+const { appendStroke, drawingStrokes, nearDrawing, newDrawing, penOutline, strokesAt } = require("../src/cards/drawing.ts");
 
 const stroke = (points, extra = {}) => ({ points: points.map(([x, y]) => ({ x, y, pressure: 0 })), width: 4, color: "currentColor", ...extra });
 

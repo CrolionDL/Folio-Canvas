@@ -1196,10 +1196,9 @@
 .fc-view-group + .fc-view-group { margin-inline-start: 3px; padding-inline-start: 4px; border-inline-start: 1px solid var(--background-modifier-border); }
 /* Drawn icons keep their proportions at every toolbar size. */
 .fc-tool-icon svg.fc-icon { stroke-width: 1.5; }
-/* The view header actions: 原生画布 and 分屏与更多选项, both drawn at the host's icon size. */
-.view-action.fc-native-action svg.fc-icon,
+/* Draw the split action at the host icon size. */
 .view-action.fc-split-action svg.fc-icon { width: 19px; height: 19px; stroke-width: 1.4; }
-.view-action.fc-native-action, .view-action.fc-split-action { padding: 3px; }
+.view-action.fc-split-action { padding: 3px; }
 
 /* The board's buttons show one tooltip, ours (Obsidian's own is turned off on them). */
 .fc-tool-button, [data-fc-tip] { --no-tooltip: true; }

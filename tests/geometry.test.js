@@ -2,8 +2,11 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { columnBodyHeight, columnDropTarget, columnHeader, columnSlotAt, fitGroups, groupMembers, layoutColumns, nodeAt, remapGroupExclusions, routeEdges } = require("../src/geometry");
-const { clampCenter, minimapMapping, mountMinimap } = require("../src/minimap");
+const { columnBodyHeight, columnDropTarget, columnHeader, columnSlotAt, layoutColumns } = require("../src/layout/columns.ts");
+const { fitGroups, groupMembers, remapGroupExclusions } = require("../src/layout/groups.ts");
+const { nodeAt } = require("../src/layout/geometry.ts");
+const { routeEdges } = require("../src/layout/routing.ts");
+const { clampCenter, minimapMapping, mountMinimap } = require("../src/board/minimap.ts");
 
 function rect(id, x, y, width, height, extra = {}) {
   return { id, type: "text", x, y, width, height, ...extra };
@@ -58,22 +61,22 @@ test("a frame that grows over a stationary neighbour keeps it separate on reopen
   const reopened = JSON.parse(JSON.stringify(expanded));
   const [fittedFrame, fittedMap, outside] = reopened;
   assert.deepEqual(groupMembers(reopened, frame.id), [map.id]);
-  assert.deepEqual(fittedFrame.folioGroupExclusions, [outside.id]);
-  assert.deepEqual(fittedFrame.folio, frame.folio);
+  assert.deepEqual(fittedFrame.folio.groupExclusions, [outside.id]);
+  assert.deepEqual(fittedFrame.folio, { ...frame.folio, groupExclusions: [outside.id] });
   assert.deepEqual(outside, neighbour);
-  assert.ok(!Object.hasOwn(frame, "folioGroupExclusions"));
+  assert.ok(!Object.hasOwn(frame.folio, "groupExclusions"));
 
   const copied = { ...fittedFrame, id: "copy", x: fittedFrame.x + 32, y: fittedFrame.y + 32 };
   const pastedIds = new Map([[outside.id, "near-copy"]]);
-  assert.deepEqual(remapGroupExclusions(copied, pastedIds, new Map()).folioGroupExclusions, ["near-copy"]);
-  assert.deepEqual(remapGroupExclusions(copied, new Map(), new Map([[outside.id, outside]])).folioGroupExclusions, [outside.id]);
-  assert.ok(!Object.hasOwn(remapGroupExclusions(copied, new Map(), new Map()), "folioGroupExclusions"));
+  assert.deepEqual(remapGroupExclusions(copied, pastedIds, new Map()).folio.groupExclusions, ["near-copy"]);
+  assert.deepEqual(remapGroupExclusions(copied, new Map(), new Map([[outside.id, outside]])).folio.groupExclusions, [outside.id]);
+  assert.ok(!Object.hasOwn(remapGroupExclusions(copied, new Map(), new Map()).folio, "groupExclusions"));
 
   const edited = fitGroups(reopened, [fittedFrame, fittedMap, { ...outside, text: "edited in place" }], [outside.id]);
   assert.deepEqual(groupMembers(edited, frame.id), [map.id]);
   const dropped = fitGroups(reopened, [fittedFrame, fittedMap, { ...outside, x: 195 }], [outside.id], { movedIds: [outside.id] });
   assert.deepEqual(groupMembers(dropped, frame.id), [map.id, outside.id]);
-  assert.ok(!Object.hasOwn(dropped[0], "folioGroupExclusions"));
+  assert.ok(!Object.hasOwn(dropped[0].folio, "groupExclusions"));
 });
 
 test("removing or dragging out a member refits the old group and caps empty size", () => {

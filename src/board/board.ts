@@ -1,0 +1,1652 @@
+import { Notice } from "obsidian";
+import { isBlankText } from "../cards/appearance.ts";
+import { renderCard } from "../cards/render.ts";
+import { renderTable } from "../cards/table/editor.ts";
+import { columnContents, layoutColumns } from "../layout/columns.ts";
+import { fitGroups, groupMembers } from "../layout/groups.ts";
+import { type ShapeGeometry as Route, routeEdges } from "../layout/routing.ts";
+import { fitSize, measureMedia, mediaKind } from "../media/attachments.ts";
+import type { Box, CardData, TextKind, CanvasData, CanvasEdge, CanvasNode, Flip, Point, Rect } from "../types/canvas.ts";
+import type { PatchOptions, PointerLike, ToolCommand } from "../types/card.ts";
+import type { ViewDocument } from "../types/host.ts";
+import type { Preferences } from "../types/preferences.ts";
+import * as arrangement from "./arrangement.ts";
+import * as camera from "./camera.ts";
+import * as clipboard from "./clipboard.ts";
+import {
+  type BuildMenu, type CanvasWithNodes, type CardConnection, type CardFields, type CardSeed,
+  type Connection, type DragApp, type EditableEdge, type ExplorerApp, type FragmentParser, type Origin,
+  type PinnedConnection, type Popover, type TrackPointer, type Viewport, DEFAULT_PREFERENCES,
+  LIVE_ZOOM, MORE_TOOLS, TEXT_CREATE_KINDS, TEXT_FIT_KINDS, allEdges, canScrollWithin, clamp,
+  creationTools, extent, hasNodeList, isInput, matchesSearch, noteAt, placementType, svg, toolIcon,
+  toolLabels, uid,
+} from "./common.ts";
+import * as creation from "./creation.ts";
+import * as drawing from "./drawing.ts";
+import * as edgesModule from "./edges.ts";
+import * as filesModule from "./files.ts";
+import * as gestures from "./gestures.ts";
+import * as menus from "./menus.ts";
+import { mountMinimap } from "./minimap.ts";
+import * as selection from "./selection.ts";
+import { formatCombo, resolveShortcuts } from "./shortcuts.ts";
+import * as sizing from "./sizing.ts";
+import * as toolbarModule from "./toolbar.ts";
+
+type CropState = {
+  id: string;
+  node: CanvasNode;
+  box: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  };
+  flip: Flip;
+  whole: Box;
+  frame: Box;
+  start: Box;
+  ratio: number;
+  cleanup?: (() => void) | undefined;
+  layer?: HTMLElement;
+  seen?: {
+    shown: Box;
+    crop: Box;
+  };
+};
+
+// Keep method entry points on Board so callbacks and host integrations share one owner.
+// Feature modules borrow this instance and use its existing commit and cleanup paths.
+class Board {
+  declare toolKeyButtons?: Map<string, { button: HTMLButtonElement, label: string }>;
+  declare localPrefs?: Preferences;
+  declare edgeDom?: Map<string, { look: string, g: SVGGElement }>;
+  declare arrangeSeed?: number;
+  declare cropping?: CropState | null;
+  declare viewer?: { layer: HTMLDivElement; zoom: (factor: number) => void; fit: () => void; } | null;
+  declare lastArrange?: { command: string; key: string; reversed: boolean; };
+  declare host: HTMLElement;
+  declare session: import("../core/session.ts").FileSession;
+  declare view: import("../types/host.ts").BoardView;
+  declare dom: ViewDocument;
+  declare items: Map<string, import("../types/card.ts").BoardItem>;
+  declare camera: { x: number; y: number; z: number; };
+  declare routes: ReturnType<typeof routeEdges>;
+  declare life: AbortController;
+  declare activeEdge: string | null;
+  declare zoomLinesTimer?: number;
+  declare penMode: boolean;
+  declare connecting: boolean;
+  declare pen: { mode: string; color: string; width: number; };
+  declare stage: HTMLDivElement;
+  declare toolbar: HTMLDivElement;
+  declare world: HTMLDivElement;
+  declare edgeLayer: SVGSVGElement;
+  declare handles: SVGSVGElement;
+  declare connectionLayer: SVGSVGElement;
+  declare connectionPreview: SVGPathElement;
+  declare connectionPin: SVGCircleElement;
+  declare columnDropMark: HTMLDivElement;
+  declare columnHint: HTMLDivElement;
+  declare columnPlus: HTMLButtonElement;
+  declare columnTab: HTMLButtonElement;
+  declare resizeFrame: HTMLDivElement;
+  declare connectDots: HTMLDivElement;
+  declare connectDot: HTMLDivElement;
+  declare placePreview: HTMLDivElement;
+  declare contextToolbar: HTMLDivElement;
+  declare creationButtons: Map<string, HTMLButtonElement>;
+  declare penButton: HTMLButtonElement;
+  declare groupButton: HTMLButtonElement;
+  declare connectButton: HTMLButtonElement;
+  declare moreButton: HTMLButtonElement;
+  declare mapPanel: HTMLDivElement;
+  declare viewTools: HTMLDivElement;
+  declare zoomValue: HTMLSpanElement;
+  declare status: HTMLSpanElement;
+  declare penDock: HTMLDivElement;
+  declare searchPanel: HTMLDivElement;
+  declare searchInput: HTMLInputElement;
+  declare searchCounter: HTMLSpanElement;
+  declare searchResults: CanvasNode[];
+  declare connectionPress: { id: number; x: number; y: number } | null;
+  declare space: boolean;
+  declare map: ReturnType<typeof mountMinimap>;
+  declare resizeObs: ResizeObserver;
+  declare tooltipEl?: HTMLDivElement | null;
+  declare hideTooltip?: (() => void);
+  declare resolvedFor?: Record<string, string>;
+  declare resolvedShortcuts?: Map<string, string>;
+  declare searchActive?: string | null;
+  declare popover?: Popover | null;
+  declare pendingViewport?: Viewport | null;
+  declare fitted?: boolean;
+  declare groundPainted?: string;
+  declare gridPainted?: { size: string; position: string; };
+  declare zoomTimer?: number;
+  declare lastZoomAt?: number;
+  declare liveZoomed?: boolean;
+  declare appliedZoom?: number;
+  declare transientText?: { id: string; depth: number } | null;
+  declare renderedZoom?: number;
+  declare routedKey?: string | null;
+  declare routedNodes?: CanvasNode[];
+  declare routedData?: CanvasData;
+  declare routedZoom?: number;
+  declare routedDuringGesture?: boolean;
+  declare gesture?: boolean;
+  declare endGesture?: (() => void) | null;
+  declare hoverPort?: Connection | null;
+  declare placement?: { kind: string; anchor: HTMLButtonElement; fields: CardFields; } | null;
+  declare columnPlusSlot?: { index: number; y: number; preceding: number; body: boolean; column: CanvasNode; } | null;
+  declare connectionStart?: Connection | null;
+  declare penSketch?: string | null;
+  declare penTarget?: string | null;
+  declare connectionClick?: boolean;
+  declare selected: Set<string>;
+
+  constructor(host: HTMLElement, session: import("../core/session.ts").FileSession, view: import("../types/host.ts").BoardView) {
+    this.host = host;
+    this.session = session;
+    this.view = view;
+    this.dom = (host.ownerDocument as ViewDocument);
+    this.items = new Map();
+    this.selected = new Set();
+    this.camera = { x: 0, y: 0, z: 1 };
+    this.routes = new Map();
+    this.life = new this.dom.defaultView.AbortController();
+    this.activeEdge = null;
+    this.zoomLinesTimer = undefined;
+    this.penMode = false;
+    this.connecting = false;
+    this.pen = { mode: "pen", color: "", width: 4 };
+    this.stage = host.createDiv({ cls: "fc-stage" });
+    this.stage.tabIndex = 0;
+    this.toolbar = this.stage.createDiv({ cls: "fc-tools" });
+    this.toolbar.setAttribute("role", "toolbar");
+    this.toolbar.setAttribute("aria-label", "画布工具");
+    this.toolbar.setAttribute("aria-orientation", "vertical");
+    this.world = this.stage.createDiv({ cls: "fc-world" });
+    this.edgeLayer = svg(this.dom, "svg", {
+      class: "fc-edges",
+      width: 1,
+      height: 1,
+    });
+    this.handles = svg(this.dom, "svg", {
+      class: "fc-edges fc-handles",
+      width: 1,
+      height: 1,
+    });
+    this.connectionLayer = svg(this.dom, "svg", {
+      class: "fc-edges fc-connection", width: 1, height: 1, "aria-hidden": "true",
+    });
+    this.connectionPreview = svg(this.dom, "path", {
+      class: "fc-connection-preview", "vector-effect": "non-scaling-stroke",
+    });
+    this.connectionPin = svg(this.dom, "circle", {
+      class: "fc-connection-port", "vector-effect": "non-scaling-stroke",
+    });
+    this.connectionLayer.append(this.connectionPreview, this.connectionPin);
+    this.world.append(this.edgeLayer, this.handles, this.connectionLayer);
+    this.bindEdgeEvents();
+    this.columnDropMark = this.world.createDiv({ cls: "fc-column-drop" });
+    this.columnDropMark.hidden = true;
+    // A picked container offers to add text: resting on a gap between its cards shows an insertion
+    // line with a round + on it (a click adds text there), and a tab hangs under its bottom edge to
+    // add text at the end. Both keep their size on screen at any zoom; neither changes the container.
+    this.columnHint = this.world.createDiv({ cls: "fc-column-hint" });
+    this.columnHint.hidden = true;
+    this.columnPlus = this.world.createEl("button", { cls: "fc-column-plus", attr: { type: "button", "aria-label": "在此处添加文字", "data-canvas-control": "true" } });
+    toolIcon(this.columnPlus, "plus");
+    this.columnPlus.hidden = true;
+    this.columnTab = this.world.createEl("button", { cls: "fc-column-add-tab", attr: { type: "button", "data-canvas-control": "true" } });
+    toolIcon(this.columnTab, "plus");
+    this.columnTab.createSpan({ text: "添加文字" });
+    this.columnTab.hidden = true;
+    for (const button of [this.columnPlus, this.columnTab]) {
+      button.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); });
+      button.addEventListener("dblclick", (e) => e.stopPropagation());
+    }
+    this.columnPlus.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const slot = this.columnPlusSlot;
+      this.hideColumnHint();
+      if (!slot) return;
+      if (slot.body) {
+        this.select([slot.column.id]);
+        this.items.get(slot.column.id)?.ctrl?.editBody?.();
+      } else this.insertColumnText(slot.column.id, slot.index);
+    });
+    this.columnTab.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const column = this.pickedColumn();
+      if (!column) return;
+      this.columnTab.hidden = true;
+      this.insertColumnText(column.id, (columnContents(this.nodes).get(column.id) || []).length);
+    });
+    this.bind(this.stage, "pointermove", (e) => this.paintColumnHint(e));
+    this.bind(this.stage, "pointerdown", (e) => { if (!this.columnPlus.contains((e.target as Node | null))) this.hideColumnHint(); }, { capture: true });
+    this.bind(this.stage, "pointerleave", () => this.hideColumnHint());
+    this.resizeFrame = this.world.createDiv({ cls: "fc-multi-resize" });
+    this.resizeFrame.hidden = true;
+    this.mountResizeHandles(this.resizeFrame);
+    const ports = this.mountConnectDots();
+    this.connectDots = ports.layer;
+    this.connectDot = ports.dot;
+    this.placePreview = this.world.createDiv({ cls: "fc-place-preview" });
+    this.placePreview.hidden = true;
+    this.contextToolbar = this.stage.createDiv({ cls: "fc-context-tools" });
+    this.contextToolbar.setAttribute("role", "toolbar");
+    this.contextToolbar.setAttribute("aria-label", "选区工具");
+    this.contextToolbar.hidden = true;
+    const tools = this.mountToolbar();
+    this.creationButtons = tools.creationButtons;
+    this.penButton = tools.penButton;
+    this.groupButton = tools.groupButton;
+    this.connectButton = tools.connectButton;
+    this.moreButton = tools.moreButton;
+    this.mapPanel = tools.mapPanel;
+    this.viewTools = tools.viewTools;
+    this.zoomValue = tools.zoomValue;
+    this.status = tools.status;
+    this.penDock = tools.penDock;
+    this.searchPanel = tools.searchPanel;
+    this.searchInput = tools.searchInput;
+    this.searchCounter = tools.searchCounter;
+    this.searchResults = [];
+    this.mountTooltip();
+    this.applyPreferences();
+    for (const toolbar of [this.toolbar, this.viewTools, this.contextToolbar]) {
+      this.bind(toolbar, "keydown", (e) => this.toolbarKeys(toolbar, e));
+      this.bind(toolbar, "scroll", () => this.closeToolMenus());
+    }
+    this.bind(this.dom, "pointerdown", (e) => {
+      const p = this.popover;
+      if (p && !p.el.contains((e.target as Node | null)) && !p.anchor?.contains((e.target as Node | null)))
+        this.closePopover();
+    }, { capture: true });
+    this.bind(this.dom, "keydown", (e) => {
+      if (e.key !== "Escape" || !this.popover) return;
+      const { el } = this.popover;
+      if (!this.host.contains((e.target as Node | null)) && !el.contains((e.target as Node | null))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.closePopover(true);
+    }, { capture: true });
+    this.bind(this.stage, "pointerdown", (e) => this.background(e));
+    this.bind(this.stage, "pointerdown", (e) => {
+      if (!this.placement || this.space || e.button !== 0 || this.isCanvasTool(e.target)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const { kind, fields } = this.placement;
+      this.stopPlacement();
+      this.add(kind, this.point(e), fields);
+    }, { capture: true });
+    this.bind(this.stage, "pointermove", (e) => this.previewPlacement(e));
+    this.bind(this.stage, "contextmenu", (e) => {
+      if (e.defaultPrevented || this.isCanvasTool((e.target)) || (e.target as Element).closest(".fc-frame,.fc-edges")) return;
+      e.preventDefault();
+      this.rightMenu(e, { blank: true });
+    });
+    this.bind(this.stage, "pointerdown", (e) => this.drawPointerDown(e), { capture: true });
+    this.bind(this.stage, "pointerdown", (e) => this.connectionPointerDown(e), { capture: true });
+    this.bind(this.stage, "pointermove", (e) => this.updateConnection(e));
+    this.bind(this.stage, "pointerup", (e) => {
+      const press = this.connectionPress;
+      this.connectionPress = null;
+      if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 5)
+        this.finishConnection(this.connectionTarget(e, this.dom.elementFromPoint(e.clientX, e.clientY)), e);
+    });
+    this.bind(this.stage, "pointercancel", () => { this.connectionPress = null; });
+    this.bind(this.stage, "pointerleave", () => {
+      this.clearConnectionPreview();
+      this.placePreview.hidden = true;
+    });
+    this.bind(this.stage, "click", (e) => {
+      if (!e.detail || (!this.connectionClick && !(this.penMode && !this.isCanvasTool(e.target)))) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, { capture: true });
+    this.bind(this.stage, "dblclick", (e) => {
+      if (this.connecting || this.connectionClick || this.penMode || this.placement) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (this.columnDoubleClick(e)) return;
+      const kind = this.prefs.doubleClick;
+      if ((e.target === this.stage || e.target === this.world) && kind !== "none")
+        this.add(TEXT_CREATE_KINDS.includes(kind) ? kind : "note", this.point(e));
+    }, { capture: true });
+    this.bind(this.stage, "dragover", (e) => {
+      if (e.dataTransfer?.types.includes(placementType) && this.placement) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        this.previewPlacement(e);
+        return;
+      }
+      if (
+        e.dataTransfer?.types.includes("Files") ||
+        e.dataTransfer?.types.includes("text/plain") ||
+        e.dataTransfer?.types.includes("text/uri-list")
+      ) {
+        e.preventDefault();
+        if (e.dataTransfer.types.includes("Files")) e.dataTransfer.dropEffect = "copy";
+      }
+    });
+    this.bind(this.stage, "dragleave", (e) => {
+      if (!this.stage.contains((e.relatedTarget as Node | null))) this.placePreview.hidden = true;
+    });
+    this.bind(this.stage, "drop", (e) => {
+      const kind = e.dataTransfer?.getData(placementType);
+      if (kind && this.placement?.kind === kind) {
+        e.preventDefault();
+        const { fields } = this.placement;
+        this.stopPlacement();
+        this.add(kind, this.point(e), fields);
+        return;
+      }
+      // Several files, or one picture or video, dragged from Obsidian's file explorer.
+      const drag = (this.view.app as DragApp)?.dragManager?.draggable;
+      const dragged = drag && (drag.type === "file" || drag.type === "files")
+        ? (drag.files ?? (drag.file ? [drag.file] : [])).filter((f) => f && typeof f.path === "string" && "extension" in f)
+        : [];
+      if (dragged.length > 1 || (dragged.length === 1 && mediaKind(dragged[0].path) !== "other")) {
+        e.preventDefault();
+        e.stopPropagation();
+        void this.addVaultFiles(dragged, this.point(e));
+        return;
+      }
+      // Files from Finder or another app: copied into the attachment folder.
+      const files = [...(e.dataTransfer?.files || [])];
+      if (files.length && !dragged.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        void this.importFiles(files, this.point(e));
+        return;
+      }
+      const plain = e.dataTransfer?.getData("text/plain") || "",
+        uri = e.dataTransfer?.getData("text/uri-list") || "";
+      const link = plain.match(
+        /^!?\[\[([^\]|#]+)(#[^\]|]*)?(?:\|[^\]]*)?\]\]$/,
+      );
+      const file =
+        link &&
+        this.view.app.metadataCache.getFirstLinkpathDest(
+          link[1],
+          this.session.file.path,
+        );
+      if (file) {
+        e.preventDefault();
+        this.add(
+          {
+            type: "file",
+            file: file.path,
+            ...(link[2] ? { subpath: link[2] } : {}),
+          },
+          this.point(e),
+        );
+      } else if (/^https?:\/\//i.test(uri)) {
+        e.preventDefault();
+        this.add({ type: "link", url: uri.split(/\r?\n/)[0] }, this.point(e));
+      }
+    });
+    this.bind(
+      this.stage,
+      "wheel",
+      (e) => {
+        if (this.isCanvasTool(e.target)) return;
+        const dx = e.shiftKey ? e.deltaX || e.deltaY : e.deltaX;
+        const dy = e.shiftKey ? 0 : e.deltaY;
+        const zooming = e.ctrlKey || e.metaKey;
+        if (!zooming && canScrollWithin((e.target as Element | null), this.stage, dx, dy)) return;
+        e.preventDefault();
+        const scale =
+          e.deltaMode === 1
+            ? 16
+            : e.deltaMode === 2
+              ? this.stage.clientHeight
+              : 1;
+        if (zooming) {
+          const p = this.point(e);
+          const z = this.camera.z;
+          this.camera.z = Math.max(
+            0.04,
+            Math.min(
+              8,
+              z *
+                Math.exp(
+                    Math.max(-0.15, Math.min(0.15, -e.deltaY * scale * (e.metaKey && !e.ctrlKey ? 0.002 : 0.01))),
+                ),
+            ),
+          );
+          this.camera.x += p.x * (z - this.camera.z);
+          this.camera.y += p.y * (z - this.camera.z);
+        } else {
+          this.camera.x -= dx * scale;
+          this.camera.y -= dy * scale;
+        }
+        this.transform();
+      },
+      { passive: false },
+    );
+    this.bind(this.stage, "keydown", (e) => this.keys(e));
+    this.bind(this.stage, "keyup", (e) => {
+      if (e.code === "Space") this.space = false;
+    });
+    this.bind(this.dom.defaultView, "blur", () => {
+      this.space = false;
+      this.connectionPress = null;
+      this.clearConnectionPreview();
+      this.endGesture?.();
+      this.closeToolMenus();
+    });
+    for (const name of (["copy", "cut", "paste"] as const))
+      this.bind(this.stage, name, (e) => this.clip(name, e));
+    this.map = mountMinimap(this.mapPanel, {
+      getNodes: () => this.nodes,
+      getView: () => this.viewport(),
+      setCenter: (x, y) => this.center(x, y),
+    });
+    this.resizeObs = new ResizeObserver(() => {
+      if (!this.fitted) this.fit();
+      else {
+        if (!this.mapPanel.hidden) this.map.update();
+        this.positionContext();
+        this.positionPopover();
+        this.positionPenDock();
+      }
+    });
+    this.resizeObs.observe(this.stage);
+    this.refresh();
+    this.fit();
+  }
+  bind<K extends keyof HTMLElementEventMap>(el: EventTarget, type: K, fn: (event:HTMLElementEventMap[K])=>void, opts: AddEventListenerOptions = {}) {
+    el.addEventListener(type, (fn as EventListener), { ...opts, signal: this.life.signal });
+  }
+  mountTooltip() {
+    return toolbarModule.mountTooltip(this);
+  }
+  mountToolbar() {
+    return toolbarModule.mountToolbar(this);
+  }
+  addTool(parent: HTMLElement, command: ToolCommand) {
+    return toolbarModule.addTool(this, parent, command);
+  }
+  /** The tooltip names the tool's key; the accessible name stays the plain label. */
+  showToolKey(button: HTMLButtonElement, label: string, tool: string) {
+    (this.toolKeyButtons ??= new Map<string, { button: HTMLButtonElement, label: string }>()).set(tool, { button, label });
+    this.paintToolKey(tool);
+  }
+  paintToolKey(tool: string) {
+    const entry = this.toolKeyButtons?.get(tool);
+    if (!entry) return;
+    const combo = this.shortcuts.get("tool-" + tool);
+    // The key shows in the button's tooltip (see mountTooltip).
+    if (combo) {
+      entry.button.dataset.key = formatCombo(combo);
+      entry.button.setAttribute("aria-keyshortcuts", combo.replace("Mod", "Meta"));
+    } else {
+      delete entry.button.dataset.key;
+      entry.button.removeAttribute("aria-keyshortcuts");
+    }
+  }
+  get shortcuts() {
+    const own = this.prefs.shortcuts;
+    if (!this.resolvedShortcuts || this.resolvedFor !== own) {
+      this.resolvedFor = own;
+      this.resolvedShortcuts = resolveShortcuts(own);
+    }
+    return this.resolvedShortcuts;
+  }
+  runShortcut(id: string) {
+    return toolbarModule.runShortcut(this, id);
+  }
+  /** A tool's letter key: the same as pressing its toolbar button. */
+  useToolKey(tool: string) {
+    if (tool === "select") {
+      if (this.placement) this.stopPlacement();
+      if (this.penMode) this.setPenMode(false);
+      if (this.connecting) this.setConnectionMode(false);
+      return;
+    }
+    if (tool === "pen") return this.setPenMode(!this.penMode);
+    if (tool === "connect") return this.setConnectionMode(!this.connecting);
+    if (tool === "group" && this.selected.size) return this.group();
+    const anchor = tool === "group" ? this.groupButton : this.creationButtons.get(tool);
+    if (anchor) this.startPlacement(tool, toolLabels[tool], anchor);
+  }
+  bindTool(button: HTMLButtonElement, options: ToolCommand) {
+    return toolbarModule.bindTool(this, button, options);
+  }
+  toolbarKeys(toolbar: HTMLElement, e: KeyboardEvent) {
+    const arrows = toolbar === this.toolbar ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
+    if (![...arrows, "Home", "End"].includes(e.key) || e.altKey || e.metaKey || e.ctrlKey) return;
+    const buttons = ([...toolbar.querySelectorAll("button:not(:disabled)")] as HTMLButtonElement[]);
+    const current = (buttons as readonly (EventTarget | null)[]).indexOf(e.target);
+    if (current < 0) return;
+    const next = e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1
+      : (current + buttons.length + (e.key === arrows[0] ? -1 : 1)) % buttons.length;
+    e.preventDefault();
+    e.stopPropagation();
+    buttons[next].focus();
+  }
+  zoomBy(factor: number) {
+    const { x, y, width, height } = this.viewport();
+    this.camera.z = clamp(this.camera.z * factor, 0.04, 8);
+    this.center(x + width / 2, y + height / 2);
+  }
+  mountSearch(corner: HTMLElement, viewTools: HTMLElement) {
+    return toolbarModule.mountSearch(this, corner, viewTools);
+  }
+  openSearch() {
+    this.searchPanel.hidden = false;
+    this.updateSearch();
+    this.searchInput.focus({ preventScroll: true });
+    this.searchInput.select();
+  }
+  closeSearch() {
+    this.searchPanel.hidden = true;
+    this.searchActive = null;
+    this.updateSearch();
+    this.stage.focus({ preventScroll: true });
+  }
+  updateSearch(reset = false) {
+    const query = this.searchPanel.hidden ? "" : this.searchInput.value.trim().toLowerCase();
+    this.searchResults = query ? this.nodes.filter(n => matchesSearch(n, query)) : [];
+    if (reset || !this.searchResults.some(n => n.id === this.searchActive)) this.searchActive = null;
+    const matches = new Set(this.searchResults.map(n => n.id));
+    for (const [id, item] of this.items) {
+      item.el.classList.toggle("is-search-match", matches.has(id));
+      item.el.classList.toggle("is-search-current", this.searchActive === id);
+    }
+    const index = this.searchResults.findIndex(n => n.id === this.searchActive);
+    this.searchCounter.textContent = query ? (index < 0 ? String(matches.size) : `${index + 1} / ${matches.size}`) : "";
+  }
+  navigateSearch(delta: number) {
+    const matches = this.searchResults;
+    if (!matches.length) return;
+    const index = matches.findIndex(n => n.id === this.searchActive);
+    const n = matches[(matches.length + (index < 0 && delta < 0 ? 0 : index) + delta) % matches.length];
+    this.searchActive = n.id;
+    this.updateSearch();
+    this.center(n.x + n.width / 2, n.y + n.height / 2);
+  }
+  toolAnchor(label: string) {
+    if (this.contextToolbar.hidden) return null;
+    return [...this.contextToolbar.querySelectorAll("button")]
+      .find((button) => button.getAttribute("aria-label") === label) || null;
+  }
+  renderContext() {
+    return toolbarModule.renderContext(this);
+  }
+  positionContext() {
+    return toolbarModule.positionContext(this);
+  }
+  edgeToolbarPosition(nominal: Point, alternatives: Point[], width: number, height: number, route: Route | null = null, place: (x:number,y:number)=>Point = (a, b) => ({ x: a, y: b })) {
+    return toolbarModule.edgeToolbarPosition(this, nominal, alternatives, width, height, route, place);
+  }
+  closePopover(restoreFocus = false) {
+    if (!this.popover) return;
+    const { el, anchor } = this.popover;
+    this.popover.restore?.();
+    this.popover = null;
+    el.remove();
+    anchor?.setAttribute("aria-expanded", "false");
+    if (restoreFocus) (anchor?.isConnected ? anchor : this.stage).focus({ preventScroll: true });
+  }
+  closeToolMenus() {
+    this.closePopover();
+    if (this.selected.size === 1)
+      this.items.get([...this.selected][0])?.ctrl?.closeTools?.();
+  }
+  showPopover(origin: Origin, label: string, build: BuildMenu) {
+    return toolbarModule.showPopover(this, origin, label, build);
+  }
+  positionPopover() {
+    return toolbarModule.positionPopover(this);
+  }
+  get data() {
+    return this.session.doc.data;
+  }
+  get nodes(): import("../types/canvas.ts").CanvasNode[] {
+    return this.data.nodes || [];
+  }
+  viewport() {
+    const { x, y, z } = this.camera;
+    return {
+      x: -x / z,
+      y: -y / z,
+      width: this.stage.clientWidth / z,
+      height: this.stage.clientHeight / z,
+    };
+  }
+  center(x: number, y: number) {
+    this.camera.x = this.stage.clientWidth / 2 - x * this.camera.z;
+    this.camera.y = this.stage.clientHeight / 2 - y * this.camera.z;
+    this.transform();
+  }
+  restoreViewport(view: Viewport) {
+    if (this.stage.clientWidth < 50 || this.stage.clientHeight < 50) {
+      this.pendingViewport = view;
+      this.fitted = false;
+      return;
+    }
+    this.camera.z = view.zoom;
+    this.center(view.centerX, view.centerY);
+    this.fitted = true;
+  }
+  fit(nodes: CanvasNode[] = this.nodes) {
+    return camera.fit(this, nodes);
+  }
+  fitSelection() {
+    if (this.selected.size) this.fit(this.nodes.filter(node => this.selected.has(node.id)));
+  }
+  get prefs(): Preferences {
+    return this.view.preferences || (this.localPrefs ??= { ...DEFAULT_PREFERENCES });
+  }
+  setPreference<K extends keyof Preferences>(key: K, value: Preferences[K]) {
+    if (this.prefs[key] === value) return;
+    this.prefs[key] = value;
+    this.view.savePreferences?.();
+    this.applyPreferences();
+  }
+  applyPreferences() {
+    return camera.applyPreferences(this);
+  }
+  get gridSize() {
+    const size = Number(this.prefs.gridSize);
+    return size >= 4 && size <= 200 ? size : DEFAULT_PREFERENCES.gridSize;
+  }
+  /** A board coordinate on the grid when snapping is on. */
+  snap(value: number) {
+    return this.prefs.snap ? Math.round(value / this.gridSize) * this.gridSize : value;
+  }
+  paintGrid() {
+    return camera.paintGrid(this);
+  }
+  gridMenu(el: HTMLElement) {
+    return camera.gridMenu(this, el);
+  }
+  transform() {
+    return camera.transform(this);
+  }
+  /**
+   * `--fc-zoom` is inherited by every card, so changing it restyles the whole board, and edges
+   * are redrawn for the new zoom. A lone zoom step applies both at once; during a burst of steps
+   * (wheel, pinch) they wait until the zoom settles.
+   */
+  scheduleZoomStyles() {
+    const clock = this.dom.defaultView.performance;
+    // Measured from the end of the last step, so a slow step does not end its own burst.
+    const burst = clock.now() - (this.lastZoomAt ?? -Infinity) < 160;
+    window.clearTimeout(this.zoomTimer);
+    if (burst) {
+      this.zoomTimer = window.setTimeout(() => this.applyZoomStyles(), 140);
+      this.paintLiveZoom();
+    } else this.applyZoomStyles();
+    this.lastZoomAt = clock.now();
+  }
+  /**
+   * Labels drawn at screen size (group titles, edge labels' grips, the edit badges) would jump
+   * when the burst ends; they are few, so they take each zoom step themselves.
+   */
+  paintLiveZoom() {
+    const z = this.camera.z;
+    for (const el of this.world.querySelectorAll(LIVE_ZOOM)) (el as HTMLElement).style.setProperty("--fc-zoom", String(z));
+    this.liveZoomed = true;
+  }
+  applyZoomStyles() {
+    return camera.applyZoomStyles(this);
+  }
+  point(e: PointerLike) {
+    const r = this.stage.getBoundingClientRect(),
+      c = this.camera;
+    return {
+      x: (e.clientX - r.left - c.x) / c.z,
+      y: (e.clientY - r.top - c.y) / c.z,
+    };
+  }
+  commit(fn: (data:CanvasData)=>void|boolean, options: {history?:boolean,base?:string} = {}, keep?: string) {
+    const changed = this.session.doc.edit(fn, options);
+    if (changed) {
+      this.refresh(keep);
+      this.view.scheduleSave();
+    }
+    return changed;
+  }
+  /**
+ * Existing-node edits must not materialize a missing list on a legacy canvas.
+   * Insertions and free-end lines use commit directly.
+ */
+  commitNodes(fn: (data:CanvasWithNodes)=>void|boolean, options?: {history?:boolean,base?:string}, keep?: string) {
+    return this.commit(draft => hasNodeList(draft) ? fn(draft) : false, options, keep);
+  }
+  columnTextMembers(id: string) {
+    return (columnContents(this.nodes).get(id) || []).filter(n =>
+      n.type === "text" && (n.folio?.kind === "table" || TEXT_FIT_KINDS.has(n.folio?.kind || "note")));
+  }
+  patch(id: string, fields: Partial<CanvasNode>, options: PatchOptions = {}) {
+    const field = options.columnFont;
+    const members = (field && new Set(this.columnTextMembers(id).map(n => n.id))) as Set<string> | undefined;
+    const applied = this.commitNodes(
+      (d) => {
+        const before = this.nodes;
+        const node = d.nodes.find((n) => n.id === id);
+        if (!node) return;
+        Object.assign(node, fields);
+        if (members?.size && field && fields.folio) {
+          for (const child of d.nodes) {
+            if (!members.has(child.id) || child.folio?.[field] === fields.folio[field]) continue;
+            child.folio = { ...child.folio, [field]: fields.folio[field] };
+          }
+        }
+        const changed =
+          options.history === false && !options.layout
+            ? new Set([id])
+            : layoutColumns(before, d.nodes, new Set([id]));
+        fitGroups(before, d.nodes, changed, {
+          quiet: options.history === false,
+        });
+      },
+      options,
+      id,
+    );
+    if (applied && members?.size && field !== "fontColor") this.growColumnText(id, members);
+  }
+  select(ids: Iterable<string>, edge: string|null = null) {
+    return selection.select(this, ids, edge);
+  }
+  /**
+   * A first press on a card inside a container picks the container (to select or drag it whole);
+   * once the container or one of its cards is selected, presses reach the cards inside.
+   */
+  /**
+   * A press on a card. A card inside a container answers through its container: while neither is
+   * selected, or while the container is, the press picks and drags the container, and only a click
+   * that does not move (on a selected container) goes on to pick the card itself. Once a card of the
+   * container is picked, presses on its cards pick and drag those cards.
+   */
+  pressCard(id: string, e: PointerEvent) {
+    const outer = this.outerPick(id, e);
+    const wasPicked = this.selected.size === 1 && this.selected.has(outer);
+    if (!this.selectClick(outer, e)) return false;
+    this.move(outer, e, outer !== id && wasPicked ? { onClick: () => this.select([id]) } : {});
+    return true;
+  }
+  outerPick(id: string, e: Partial<Pick<MouseEvent,"ctrlKey"|"shiftKey"|"altKey"|"metaKey">>) {
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || this.selected.has(id)) return id;
+    for (const [columnId, members] of columnContents(this.nodes)) {
+      if (!members.some((member) => member.id === id)) continue;
+      // A card of this container already picked: the press is for its cards.
+      return members.some((member) => this.selected.has(member.id)) ? id : columnId;
+    }
+    return id;
+  }
+  selectClick(id: string, e: PointerEvent) {
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      const set = new Set(this.selected);
+      if (set.has(id)) set.delete(id);
+      else set.add(id);
+      this.select(set);
+    } else if (!this.selected.has(id)) this.select([id]);
+    return this.selected.has(id);
+  }
+  refresh(keep?: string) {
+    const alive = new Set();
+    for (const [index, n] of this.nodes.entries()) {
+      alive.add(n.id);
+      let item = this.items.get(n.id);
+      if (!item) {
+        const el = this.world.createDiv({ cls: "fc-frame" });
+        el.dataset.id = n.id;
+        const body = el.createDiv({ cls: "fc-card" });
+        this.mountResizeHandles(el, n.id);
+        item = { el, body, node: { ...n }, ctrl: null, key: null };
+        this.items.set(n.id, item);
+        el.addEventListener("pointerdown", (e) => {
+          if (
+            e.defaultPrevented ||
+            isInput(e.target) ||
+            (e.target as Element).closest("[data-canvas-control]") ||
+            e.button !== 0
+          )
+            return;
+          if (this.space) return;
+          if (this.pressCard(n.id, e)) e.stopPropagation();
+        });
+        el.addEventListener("contextmenu", (e) => {
+          if (e.defaultPrevented || isInput(e.target)) return;
+          e.preventDefault();
+          if (!this.selected.has(n.id)) this.select([n.id]);
+          this.rightMenu(e);
+        });
+      }
+      const key = JSON.stringify(
+        Object.fromEntries(
+          Object.entries(n).filter(
+            ([k]) => !["x", "y", "width", "height"].includes(k),
+          ),
+        ),
+      );
+      this.paintFrameBounds(item.el, n);
+      // DOM order within each layer follows file order, including undo and reorder.
+      if (item.order !== index) {
+        this.world.append(item.el);
+        item.order = index;
+      }
+      item.el.classList.toggle("is-picked", this.selected.has(n.id));
+      item.el.classList.toggle("fc-group", n.type === "group");
+      // Layers: groups at the back, containers above them, cards on top (see .fc-frame in board.css).
+      item.el.classList.toggle("fc-column-frame", n.type === "group" && n.folio?.kind === "column");
+      item.el.classList.toggle("fc-mindmap-frame", n.folio?.kind === "mindmap");
+      item.el.style.removeProperty("translate");
+      for (const k of Object.keys(item.node))
+        if (!(k in n)) delete item.node[k];
+      Object.assign(item.node, n);
+      if (item.key !== key && !(keep === n.id && item.key !== null)) {
+        item.ctrl?.dispose?.();
+        item.body.replaceChildren();
+        // eslint-disable-next-line @typescript-eslint/no-this-alias -- the card context methods below need the board
+        const board = this;
+        const ctx: import("../types/card.ts").CardContext = {
+          app: this.view.app,
+          file: this.session.file,
+          patch: (fields, opts) => this.patch(n.id, fields, opts),
+          previewColumnInk: color => {
+            for (const child of this.columnTextMembers(n.id)) this.items.get(child.id)?.ctrl?.previewInk(color);
+          },
+          // Quiet edits (no undo step) can be folded into the next step, or taken back entirely.
+          historyMark: () => ({ source: this.session.doc.source, depth: this.session.doc.undoStack.length }),
+          restoreMark: (mark) => {
+            const doc = this.session.doc;
+            if (!mark || doc.undoStack.length !== mark.depth) return false;
+            if (doc.source !== mark.source) {
+              doc.load(mark.source);
+              this.refresh();
+              this.view.scheduleSave();
+            }
+            return true;
+          },
+          zoom: () => this.camera.z,
+          renderTable,
+          boardOwnsPointer: () => this.space || this.connecting || this.penMode,
+          trackTopic: (...args) => this.track(...args),
+          dropTopic: (...args) => this.dropTopic(...args),
+          icon: toolIcon,
+          move: (e) => board.pressCard(n.id, e),
+          pressGoesOuter: () => board.outerPick(n.id, {}) !== n.id,
+          select: () => {
+            if (!board.selected.has(n.id)) board.select([n.id]);
+          },
+          isSelected: () => this.selected.has(n.id),
+          get selected() {
+            return board.selected.has(n.id);
+          },
+          markdown: (text, el, path) => this.view.markdown(text, el, path),
+          nodes: () => this.nodes,
+          patchNode: (id, fields) => this.patch(id, fields),
+          grow: (height) => {
+            const current = this.nodes.find((node) => node.id === n.id);
+            if (current && height > current.height) this.patch(n.id, { height: Math.ceil(height) }, { history: false });
+          },
+          paragraphHint: (event) => {
+            const p = event && this.point(event);
+            const target = p ? noteAt(this.nodes, p.x, p.y, n.id) : null;
+            this.paintMergeTarget(target);
+            return target ? "merge" : "new";
+          },
+          dropParagraph: (event, block, rest) => this.dropParagraph(n.id, this.point(event), block, rest),
+          removeIfBlank: () => {
+            // Text a double click added to a container and left empty goes, along with its undo step.
+            const transient = this.transientText?.id === n.id && this.transientText;
+            if (transient) this.transientText = null;
+            const doc = this.session.doc;
+            const untouched = transient && doc.undoStack.length === transient.depth;
+            if (!untouched && !this.prefs.dropEmptyText) return this.fitColumnText(n.id);
+            const current = this.nodes.find((node) => node.id === n.id);
+            if (!current || !isBlankText(current.text) || this.items.get(n.id)?.el.querySelector("[data-editing='true']"))
+              return this.fitColumnText(n.id);
+            if (untouched) {
+              doc.history();
+              doc.redoStack.length = 0;
+              this.refresh();
+              this.view.scheduleSave();
+            } else this.commit((d) => this.deleteObjects(d, new Set([n.id])));
+            this.selected.delete(n.id);
+            this.select([...this.selected]);
+          },
+          reveal: (id) => {
+            const target = this.nodes.find((node) => node.id === id);
+            if (!target) return;
+            this.select([id]);
+            this.center(target.x + target.width / 2, target.y + target.height / 2);
+          },
+          onEdit: () => this.renderContext(),
+          onToolsChange: () => this.renderContext(),
+          startCrop: () => this.startCrop(n.id),
+          keepDrawing: () => this.keepDrawing(n.id),
+          replaceFile: () => this.replaceFile(n.id),
+          viewImage: (image) => this.viewImage(n.id, image),
+          toolAnchor: (label) => this.selected.size === 1 && this.selected.has(n.id)
+            ? this.toolAnchor(label) : null,
+        };
+        try {
+          item.ctrl = renderCard(item.body, item.node, ctx);
+        } catch (error) {
+          item.body.textContent = "暂以只读方式保留此卡片";
+          console.error("Folio Canvas card", error);
+        }
+      }
+      item.key = key;
+      item.ctrl?.update?.(item.node, this.selected.has(n.id));
+    }
+    for (const [id, item] of this.items)
+      if (!alive.has(id)) {
+        item.ctrl?.dispose?.();
+        item.el.remove();
+        this.items.delete(id);
+        this.selected.delete(id);
+      }
+    if (this.connectionStart && !this.connectionStart.free && !alive.has(this.connectionStart.id)) this.setConnectionMode(false);
+    else if (this.connecting) this.clearConnectionPreview();
+    this.stage.classList.toggle("has-multi-selection", this.selected.size > 1);
+    this.lines();
+    if (!this.mapPanel.hidden) this.map.update();
+    this.renderContext();
+    if (!this.searchPanel.hidden) this.updateSearch();
+  }
+  lines(nodes: CanvasNode[] = this.nodes, moved: Set<string>|null = null) {
+    return edgesModule.lines(this, nodes, moved);
+  }
+  drawEdgeHandles(e: CanvasEdge, r: Route) {
+    return edgesModule.drawEdgeHandles(this, e, r);
+  }
+  paintEdges(edges: CanvasEdge[]) {
+    return edgesModule.paintEdges(this, edges);
+  }
+  bindEdgeEvents() {
+    return edgesModule.bindEdgeEvents(this);
+  }
+  track(e: PointerEvent, move: TrackPointer, finish: TrackPointer, cancel?: ()=>void) {
+    return gestures.track(this, e, move, finish, cancel);
+  }
+  move(id: string, e: PointerEvent, options: {onClick?:()=>void} = {}) {
+    return gestures.move(this, id, e, options);
+  }
+  paintMergeTarget(target: CanvasNode|null) {
+    for (const [id, item] of this.items) item.el.classList.toggle("fc-merge-target", id === target?.id);
+  }
+  mergeIntoNote(sourceId: string, targetId: string) {
+    return gestures.mergeIntoNote(this, sourceId, targetId);
+  }
+  dropParagraph(sourceId: string, p: Point, block: string, rest: string) {
+    return gestures.dropParagraph(this, sourceId, p, block, rest);
+  }
+  growColumnText(columnId: string, members: Set<string>) {
+    return sizing.growColumnText(this, columnId, members);
+  }
+  fitColumnText(id: string) {
+    return sizing.fitColumnText(this, id);
+  }
+  growToText(id: string) {
+    return sizing.growToText(this, id);
+  }
+  mountResizeHandles(parent: HTMLElement, id?: string) {
+    return sizing.mountResizeHandles(this, parent, id);
+  }
+  dropTopic(sourceId: string, topicId: string, pointer: PointerLike, targetEl: HTMLElement|null) {
+    return sizing.dropTopic(this, sourceId, topicId, pointer, targetEl);
+  }
+  fitToContent(id: string, side: string) {
+    return sizing.fitToContent(this, id, side);
+  }
+  /** Fits each selected card (or `ids`) to its content, as one undo step. */
+  fitSelectedToContent(ids: string[] = [...this.selected]) {
+    const targets = ids.filter((id) => this.items.has(id));
+    if (!targets.length) return false;
+    const depth = this.session.doc.undoStack.length;
+    for (const id of targets) this.fitToContent(id, "se");
+    // Several cards fitted undo together: keep only the step taken before the first.
+    const stack = this.session.doc.undoStack;
+    if (stack.length > depth + 1) stack.splice(depth + 1);
+    return true;
+  }
+  measureContent(id: string, side: string) {
+    return sizing.measureContent(this, id, side);
+  }
+  /** Patch a fitted size, keeping the edge opposite `side` where it was. */
+  applyFit(node: CanvasNode, fields: (Partial<CanvasNode> & Pick<Rect,"width"|"height">) | null, side: string = "se") {
+    if (!fields) return false;
+    const next = { ...fields };
+    if (next.x === undefined) next.x = side.includes("w") ? node.x + node.width - next.width : node.x;
+    if (next.y === undefined) next.y = side.includes("n") ? node.y + node.height - next.height : node.y;
+    next.width = Math.round(next.width);
+    next.height = Math.round(next.height);
+    if (Object.entries(next).every(([key, value]) => key === "folio" ? JSON.stringify(value) === JSON.stringify(node.folio) : node[key] === value)) return false;
+    this.patch(node.id, next);
+    return true;
+  }
+  fitToText(id: string, side: string) {
+    return sizing.fitToText(this, id, side);
+  }
+  positionResizeFrame() {
+    const bounds = this.selected.size > 1 && extent(this.selectionRoots());
+    this.resizeFrame.hidden = !bounds || this.gesture || this.penMode || this.connecting;
+    if (bounds) this.paintBounds(this.resizeFrame, { x: bounds.x, y: bounds.y, width: bounds.w, height: bounds.h });
+    this.positionConnectDots();
+    this.positionColumnTab();
+  }
+  /** The container picked on its own, if that is the selection. */
+  pickedColumn() {
+    if (this.selected.size !== 1) return null;
+    return this.nodes.find((n) => this.selected.has(n.id) && n.type === "group" && n.folio?.kind === "column") || null;
+  }
+  /** The add-text tab under a picked container's bottom edge; gone while it moves or is edited. */
+  positionColumnTab() {
+    if (!this.columnTab) return;
+    const column = this.pickedColumn();
+    const el = column && this.items.get(column.id)?.el;
+    const busy = !column || this.gesture || this.penMode || this.connecting || this.placement ||
+      el?.querySelector("[data-editing='true'], .folio-live-editor, textarea, input");
+    this.columnTab.hidden = !!busy;
+    if (busy) return;
+    Object.assign(this.columnTab.style, { left: column.x + column.width / 2 + "px", top: column.y + column.height + "px" });
+  }
+  mountConnectDots() {
+    return edgesModule.mountConnectDots(this);
+  }
+  hoverPortAt(e: PointerEvent, pressing: boolean = false): PinnedConnection | null {
+    return edgesModule.hoverPortAt(this, e, pressing);
+  }
+  showHoverPort(port: PinnedConnection|null) {
+    this.hoverPort = port;
+    this.connectDots.hidden = !port;
+    this.stage.classList.toggle("is-connect-hover", !!port);
+    if (port) Object.assign(this.connectDot.style, { left: port.anchor.x + "px", top: port.anchor.y + "px" });
+  }
+  positionConnectDots() {
+    if (this.hoverPort && (this.gesture || this.penMode || this.connecting || this.placement)) this.showHoverPort(null);
+  }
+  paintFrameBounds(el: HTMLElement, { x, y, width, height }: Rect) {
+    Object.assign(el.style, { left: x + "px", top: y + "px" });
+    // Keep previews and refreshes overridable by the frame's measuring classes.
+    el.style.setProperty("--fc-frame-w", width + "px");
+    el.style.setProperty("--fc-frame-h", height + "px");
+  }
+  paintBounds(el: HTMLElement, { x, y, width, height }: Rect) {
+    Object.assign(el.style, { left: x + "px", top: y + "px", width: width + "px", height: height + "px" });
+  }
+  resize(id: string | undefined, side: string, e: PointerEvent) {
+    return gestures.resize(this, id, side, e);
+  }
+  background(e: PointerEvent) {
+    return gestures.background(this, e);
+  }
+  expanded(ids: Iterable<string>) {
+    const out = new Set(ids);
+    for (const id of ids) {
+      const n = this.nodes.find((n) => n.id === id);
+      if (n?.type === "group")
+        for (const m of groupMembers(this.nodes, id)) out.add(m);
+    }
+    return out;
+  }
+  cardFields(kind: string | CardSeed): CardFields {
+    return creation.cardFields(this, kind);
+  }
+  /** A new text card's `folio`: its kind, plus the default font size when the settings change it. */
+  createTextFolio(kind: TextKind): CardData<TextKind> {
+    const size = Number(this.prefs.fontSize);
+    return size >= 8 && size <= 144 && size !== 16 ? { kind, fontSize: size } : { kind };
+  }
+  startPlacement(kind: string, label: string, anchor: HTMLButtonElement, drag: boolean = false) {
+    const same = this.placement?.kind === kind;
+    this.stopPlacement();
+    if (same && !drag) return;
+    if (this.connecting) this.setConnectionMode(false);
+    if (this.penMode) this.setPenMode(false);
+    this.placement = { kind, anchor, fields: this.cardFields(kind) };
+    this.paintPlacePreview(kind, label);
+    anchor?.setAttribute("aria-pressed", "true");
+    this.stage.classList.add("is-placing");
+    this.status.textContent = label + " · 点击放置，Esc 取消";
+    if (!drag) this.stage.focus({ preventScroll: true });
+  }
+  paintPlacePreview(kind: string|Partial<CanvasNode>, label: string) {
+    return creation.paintPlacePreview(this, kind, label);
+  }
+  stopPlacement() {
+    if (!this.placement) return;
+    this.placement.anchor?.setAttribute("aria-pressed", "false");
+    this.placement = null;
+    this.stage.classList.remove("is-placing");
+    this.status.textContent = "";
+    this.placePreview.hidden = true;
+  }
+  previewPlacement(e: MouseEvent) {
+    const fields = this.placement?.fields;
+    if (!fields || this.isCanvasTool(e.target)) {
+      this.placePreview.hidden = true;
+      return;
+    }
+    const p = this.point(e);
+    this.paintBounds(this.placePreview, {
+      ...fields, x: p.x - fields.width / 2, y: p.y - fields.height / 2,
+    });
+    this.placePreview.hidden = false;
+  }
+  columnSlot(e: MouseEvent, options: {end?:boolean} = {}) {
+    return creation.columnSlot(this, e, options);
+  }
+  hideColumnHint() {
+    this.columnHint.hidden = this.columnPlus.hidden = true;
+    this.columnPlusSlot = null;
+  }
+  paintColumnHint(e: PointerEvent) {
+    // Over the + (or the icon inside it) the line stays as it is.
+    if (this.columnPlus.contains((e.target as Node | null))) return;
+    const slot = this.columnSlot(e);
+    // Drawn at canvas scale, the line goes when too far out to read.
+    if (!slot || this.camera.z < 0.35) return this.hideColumnHint();
+    const width = Math.max(8, slot.column.width - 24);
+    Object.assign(this.columnHint.style, { left: slot.column.x + 12 + "px", top: slot.y + "px", width: width + "px" });
+    Object.assign(this.columnPlus.style, { left: slot.column.x + slot.column.width / 2 + "px", top: slot.y + "px" });
+    this.columnPlus.setAttribute("aria-label", slot.body ? "添加正文" : "在此处添加文字");
+    this.columnPlusSlot = slot;
+    this.columnHint.hidden = this.columnPlus.hidden = false;
+  }
+  /** A double click on a container's free space writes its body, or adds text at that slot. */
+  columnDoubleClick(e: MouseEvent) {
+    const slot = this.columnSlot(e, { end: true });
+    if (!slot) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    this.hideColumnHint();
+    if (slot.body) {
+      this.select([slot.column.id]);
+      this.items.get(slot.column.id)?.ctrl?.editBody?.();
+    } else this.insertColumnText(slot.column.id, slot.index);
+    return true;
+  }
+  insertColumnText(columnId: string, index: number) {
+    return creation.insertColumnText(this, columnId, index);
+  }
+  add(kind: string | CardSeed, p?: Point, fields: CardFields = this.cardFields(kind)) {
+    const port = this.viewport();
+    p ??= { x: port.x + port.width / 2, y: port.y + port.height / 2 };
+    return this.insertCard({ id: uid(), ...fields, x: 0, y: 0 }, true, p);
+  }
+  insertCard(n: CanvasNode, select: boolean = true, center?: Point) {
+    return creation.insertCard(this, n, select, center);
+  }
+  group() {
+    return creation.group(this);
+  }
+  topicRect(node: CanvasNode, topicId: string) {
+    const rect = this.items.get(node.id)?.ctrl?.topicRect?.(topicId);
+    return rect ? { ...rect, x: node.x + rect.x, y: node.y + rect.y } : null;
+  }
+  connectionEdge(id: string, from: Connection, to: Connection): EditableEdge {
+    const edge: EditableEdge = { id, fromNode: "", toNode: "", folio: {} };
+    for (const [name, anchor] of ([["from", from], ["to", to]] as [string,Connection][])) {
+      if (anchor?.free) edge.folio[name] = { x: Math.round(anchor.point.x), y: Math.round(anchor.point.y) };
+      else if (anchor) this.writeConnectionAnchor(edge, name, anchor);
+    }
+    return edge;
+  }
+  writeConnectionAnchor(edge: CanvasEdge, name: string, anchor: CardConnection) {
+    edge.folio ??= {};
+    edge[name + "Node"] = anchor.id;
+    if (anchor.side) {
+      edge[name + "Side"] = anchor.side;
+      edge.folio[name + "T"] = Math.round((anchor.t ?? 0.5) * 1000) / 1000;
+      edge.folio.autoRoute = false;
+      delete edge.folio[name + "Float"];
+    } else edge.folio[name + "Float"] = true;
+    if (anchor.topic) edge.folio[name + "Topic"] = anchor.topic;
+  }
+  makeEdge(from: Connection, to: Connection) {
+    return edgesModule.makeEdge(this, from, to);
+  }
+  duplicateEdge(from: Connection, to: Connection) {
+    return edgesModule.duplicateEdge(this, from, to);
+  }
+  connectSelection() {
+    const [from, to] = [...this.selected].map((id) => ({ id }));
+    if (to) this.makeEdge(from, to);
+    else if (from) this.setConnectionMode(true, from);
+    this.stage.focus({ preventScroll: true });
+  }
+  setConnectionMode(active: boolean, start: Connection|null = null) {
+    this.connecting = active;
+    this.connectionStart = start;
+    this.connectionPress = null;
+    this.clearConnectionPreview();
+    if (active) this.closeToolMenus();
+    this.stage.classList.toggle("is-connecting", active);
+    this.status.textContent = active ? (start ? "选择终点卡片" : "选择起点卡片") : "";
+    this.connectButton.setAttribute("aria-pressed", String(active));
+    this.positionContext();
+  }
+  isCanvasTool(target: EventTarget | null) {
+    return Boolean((target as Element | null)?.closest(".fc-tools,.fc-view-controls,.fc-context-tools,.fc-pen-dock"));
+  }
+  mountPenDock() {
+    return drawing.mountPenDock(this);
+  }
+  positionPenDock() {
+    return drawing.positionPenDock(this);
+  }
+  setPenMode(active: boolean) {
+    return drawing.setPenMode(this, active);
+  }
+  /** Pen mode drawing into one drawing card ("继续画"), even when it was resized. */
+  keepDrawing(id: string) {
+    const node = this.nodes.find((n) => n.id === id);
+    if (node?.folio?.kind !== "drawing") return false;
+    this.setPenMode(true);
+    // Keep drawing means the pen, not the highlighter or eraser.
+    if (this.pen.mode !== "pen") (this.penDock.querySelector('[aria-label="钢笔"]') as HTMLButtonElement)?.click();
+    this.penTarget = id;
+    this.penSketch = id;
+    this.items.get(id)?.el.classList.add("is-pen-target");
+    this.status.textContent = "继续画在这张笔迹卡上 · Esc 退出";
+    return true;
+  }
+  drawPointerDown(e: PointerEvent) {
+    return drawing.drawPointerDown(this, e);
+  }
+  eraseDrawings(e: PointerEvent) {
+    return drawing.eraseDrawings(this, e);
+  }
+  clearConnectionPreview() {
+    this.connectionPin.removeAttribute("r");
+    this.connectionPreview.removeAttribute("d");
+  }
+  connectionTarget(e: PointerEvent, surface: Element|null = e.target instanceof this.dom.defaultView.Element ? e.target : null): CardConnection | null {
+    return edgesModule.connectionTarget(this, e, surface);
+  }
+  canConnectTo(target: Connection|null) {
+    const from = this.connectionStart;
+    return target && (!from || from.free || from.id !== target.id ||
+      (from.topic && target.topic && from.topic !== target.topic));
+  }
+  /** Where the line being drawn starts, in canvas coordinates. */
+  connectionOrigin() {
+    const from = this.connectionStart;
+    if (!from) return null;
+    if (from.free) return from.point;
+    if (from.anchor) return from.anchor;
+    const n = this.items.get(from.id)?.node;
+    return n && { x: n.x + n.width / 2, y: n.y + n.height / 2 };
+  }
+  connectionPointerDown(e: PointerEvent) {
+    return edgesModule.connectionPointerDown(this, e);
+  }
+  finishConnection(target: Connection|null, e: PointerEvent|null = null) {
+    return edgesModule.finishConnection(this, target, e);
+  }
+  updateConnection(e: PointerEvent) {
+    return edgesModule.updateConnection(this, e);
+  }
+  showConnectionPin(target: Connection|null) {
+    const pin = this.connectionPin;
+    if (!target?.anchor) {
+      pin.removeAttribute("r");
+      return;
+    }
+    pin.setAttribute("cx", String(target.anchor.x));
+    pin.setAttribute("cy", String(target.anchor.y));
+    pin.setAttribute("r", String(5 / this.camera.z));
+  }
+  remove() {
+    const ids = new Set(this.selected),
+      edge = this.activeEdge;
+    if (!ids.size && !edge) return;
+    this.commit((d) => this.deleteObjects(d, ids, edge));
+    this.select([]);
+  }
+  deleteObjects(d: CanvasData, ids: Set<string>, edge: string|null = null) {
+    if (!ids.size && !edge) return;
+    if (d.nodes) d.nodes = d.nodes.filter(n => !ids.has(n.id));
+    const keep = (e: CanvasEdge) => e.id !== edge && !ids.has(e.fromNode) && !ids.has(e.toNode);
+    if (d.edges) d.edges = d.edges.filter(keep);
+    if (d.folio?.lines) d.folio.lines = d.folio.lines.filter(keep);
+    if (d.nodes) fitGroups(this.nodes, d.nodes, layoutColumns(this.nodes, d.nodes, ids));
+  }
+  history(redo: boolean) {
+    this.finishCrop(false);
+    this.closeViewer();
+    if (this.session.doc.history(redo)) {
+      this.refresh();
+      this.view.scheduleSave();
+    }
+  }
+  editFocusedTopic(target: Element) {
+    const id = (target.closest?.(".fc-frame") as HTMLElement)?.dataset.id;
+    if (!id) return;
+    return this.items.get(id)?.ctrl?.editFocusedTopic?.(target);
+  }
+  keys(e: KeyboardEvent) {
+    return selection.keys(this, e);
+  }
+  nudge([dx, dy]: number[], step: number) {
+    const ids = this.expanded(this.selected);
+    this.commitNodes((draft) => {
+      for (const n of draft.nodes) if (ids.has(n.id)) {
+        n.x += dx * step;
+        n.y += dy * step;
+      }
+      fitGroups(this.nodes, draft.nodes, ids, { movedIds: ids });
+    });
+  }
+  ungroup() {
+    const ids = new Set(this.nodes.filter(n => n.type === "group" && this.selected.has(n.id)).map(n => n.id));
+    if (!ids.size) return;
+    const members = this.expanded(ids);
+    for (const id of ids) members.delete(id);
+    this.commit(draft => this.deleteObjects(draft, ids));
+    this.select(members);
+  }
+  clip(type: string, e: ClipboardEvent, at?: Point) {
+    return clipboard.clip(this, type, e, at);
+  }
+  viewCenter() {
+    const vp = this.viewport();
+    return { x: vp.x + vp.width / 2, y: vp.y + vp.height / 2 };
+  }
+  importFiles(files: File[], at: Point) {
+    return filesModule.importFiles(this, files, at);
+  }
+  /** Notes and attachments already in the vault, laid out in a row. */
+  async addVaultFiles(files: import("obsidian").TFile[], at: Point) {
+    const win = this.dom.defaultView;
+    const resource = (file: import("obsidian").TFile) => this.view.app?.vault?.getResourcePath?.(file);
+    const entries = await Promise.all(files.map(async (file) => {
+      const kind = mediaKind(file.path);
+      const url = resource(file);
+      const natural = url ? await measureMedia(win, kind, url) : null;
+      return { path: file.path, size: fitSize(kind, natural?.width, natural?.height) };
+    }));
+    if (!this.life.signal.aborted) this.placeFiles(entries, at);
+  }
+  placeFiles(entries: {path:string,size:ReturnType<typeof fitSize>}[], at: Point) {
+    return filesModule.placeFiles(this, entries, at);
+  }
+  duplicate() {
+    if (!this.selected.size) return;
+    this.insertFragment(this.session.doc.fragment(this.expanded(this.selected)));
+    this.stage.focus({ preventScroll: true });
+  }
+  insertFragment(bundle: string, at?: Point) {
+    // Keep large integers inside foreign extensions on the copy/paste path.
+    const payload = (JSON.parse as FragmentParser)(bundle, (_key, v, context) =>
+      typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v) &&
+      context?.source && (JSON as JSON & {rawJSON?:(source:string)=>{rawJSON:string}}).rawJSON ? (JSON as JSON & {rawJSON:(source:string)=>{rawJSON:string}}).rawJSON(context.source) : v,
+    );
+    this.insertBundle(payload, at);
+  }
+  insertBundle(payload: CanvasData, at?: Point) {
+    return clipboard.insertBundle(this, payload, at);
+  }
+  selectionRoots() {
+    const selected = this.nodes.filter((n) => this.selected.has(n.id));
+    const childIds = new Set(
+      selected
+        .filter((n) => n.type === "group")
+        .flatMap((n) => groupMembers(this.nodes, n.id)),
+    );
+    return selected.filter((n) => !childIds.has(n.id));
+  }
+  arrange(distribute: boolean, axis: "x" | "y" = distribute ? "x" : "y", fraction: number = 0) {
+    return arrangement.arrange(this, distribute, axis, fraction);
+  }
+  get arrangeGap() {
+    const gap = Number(this.prefs.arrangeGap);
+    return gap >= 0 && gap <= 200 ? gap : DEFAULT_PREFERENCES.arrangeGap;
+  }
+  startCrop(id: string) {
+    return filesModule.startCrop(this, id);
+  }
+  pickFile(accept: string): Promise<File | null> {
+    return filesModule.pickFile(this, accept);
+  }
+  vaultPathOf(file: File) {
+    return filesModule.vaultPathOf(this, file);
+  }
+  replaceFile(id: string) {
+    return filesModule.replaceFile(this, id);
+  }
+  pickVaultFile(current = ""): Promise<string | null> {
+    return filesModule.pickVaultFile(this, current);
+  }
+  applyReplacement(id: string, path: string, natural: {width:number,height:number}|null) {
+    return filesModule.applyReplacement(this, id, path, natural);
+  }
+  viewImage(id: string, image: {src:string,alt:string}) {
+    return filesModule.viewImage(this, id, image);
+  }
+  closeViewer() {
+    if (!this.viewer) return;
+    this.viewer.layer.remove();
+    this.viewer = null;
+    this.stage.classList.remove("is-viewing");
+    this.stage.focus({ preventScroll: true });
+  }
+  finishCrop(apply = true) {
+    return filesModule.finishCrop(this, apply);
+  }
+  arrangeBy(command: string) {
+    return arrangement.arrangeBy(this, command);
+  }
+  arrangePanel(el: HTMLElement) {
+    return arrangement.arrangePanel(this, el);
+  }
+  packSelection(direction: string) {
+    return arrangement.packSelection(this, direction);
+  }
+  batchColors(el: HTMLElement) {
+    return menus.batchColors(this, el);
+  }
+  blankMenu(origin: MouseEvent) {
+    this.rightMenu(origin, { blank: true });
+  }
+  rightMenu(origin: MouseEvent, options: {blank?:boolean} = {}) {
+    return menus.rightMenu(this, origin, options);
+  }
+  /** A shortcut as the menus show it: the user's own key for a command, or a fixed one. */
+  menuKey(id: string) {
+    return this.shortcuts.get(id) || "";
+  }
+  /** A panel opened from a menu item, where the menu was. */
+  menuPanel(spot: PointerLike, label: string, build: BuildMenu) {
+    return () => this.showPopover(spot, label, build);
+  }
+  canvasMenu(at: Point, spot: PointerLike) {
+    return menus.canvasMenu(this, at, spot);
+  }
+  cardMenu(id: string, at: Point) {
+    return menus.cardMenu(this, id, at);
+  }
+  selectionMenu(ids: string[], spot: PointerLike) {
+    return menus.selectionMenu(this, ids, spot);
+  }
+  edgeMenu(edge: CanvasEdge, spot: PointerLike) {
+    return menus.edgeMenu(this, edge, spot);
+  }
+  /** Cards on the clipboard as the canvas copies them, so a paste anywhere brings them back. */
+  async menuCopy(cut: boolean) {
+    if (!this.selected.size) return;
+    const packet = this.session.doc.fragment(cut ? this.selected : this.expanded(this.selected));
+    try {
+      await this.dom.defaultView.navigator.clipboard.writeText(packet);
+    } catch {
+      new Notice("无法写入剪贴板，请使用系统复制快捷键。");
+      return;
+    }
+    if (cut && !this.life.signal.aborted) this.remove();
+  }
+  plainTextOf(nodes: CanvasNode[]) {
+    return menus.plainTextOf(nodes);
+  }
+  async copyPlainText(nodes: CanvasNode[]) {
+    try {
+      await this.dom.defaultView.navigator.clipboard.writeText(this.plainTextOf(nodes));
+    } catch {
+      new Notice("无法写入剪贴板。");
+    }
+  }
+  /** Several cards to the top (or bottom) of the stack in one step, keeping their order among themselves. */
+  reorderCards(ids: string[], front: boolean) {
+    const picked = new Set(ids);
+    this.commitNodes((d) => {
+      const indexes = d.nodes.map((node, i) => node.type === "group" ? -1 : i).filter((i) => i >= 0);
+      const cards = indexes.map((i) => d.nodes[i]);
+      const moving = cards.filter((node) => picked.has(node.id));
+      if (!moving.length) return;
+      const rest = cards.filter((node) => !picked.has(node.id));
+      const order = front ? [...rest, ...moving] : [...moving, ...rest];
+      if (order.every((node, i) => node === cards[i])) return;
+      indexes.forEach((index, i) => { d.nodes[index] = order[i]; });
+    });
+  }
+  addConnected(id: string) {
+    return menus.addConnected(this, id);
+  }
+  /** A card out of its container: beside it, the container closing the gap. */
+  moveOutOfColumn(id: string, columnId: string) {
+    const column = this.nodes.find((n) => n.id === columnId);
+    if (!column) return;
+    this.commitNodes((d) => {
+      const node = d.nodes.find((n) => n.id === id);
+      if (!node) return;
+      node.x = Math.round(column.x + column.width + 40);
+    });
+    this.select([id]);
+  }
+  revealFile(file: import("obsidian").TFile) {
+    const explorer = (this.view.app as ExplorerApp)?.internalPlugins?.getEnabledPluginById?.("file-explorer");
+    if (explorer?.revealInFolder) explorer.revealInFolder(file);
+    else new Notice("文件列表未启用。");
+  }
+  convertCard(id: string, to: string) {
+    return menus.convertCard(this, id, to);
+  }
+  reverseEdge() {
+    return menus.reverseEdge(this);
+  }
+  pasteAt(at: Point) {
+    return menus.pasteAt(this, at);
+  }
+  menu(origin: Origin) {
+    return menus.menu(this, origin);
+  }
+  askLink() {
+    return menus.askLink(this);
+  }
+  /** The creation tools in the order chosen in the settings; tools not listed keep their place after. */
+  orderedTools() {
+    const order = Array.isArray(this.prefs.toolOrder) ? this.prefs.toolOrder : [];
+    const rank = (kind: string) => { const i = order.indexOf(kind); return i < 0 ? order.length + creationTools.findIndex(([k]) => k === kind) : i; };
+    return [...creationTools].sort(([a], [b]) => rank(a) - rank(b));
+  }
+  toolHidden(kind: string) {
+    return (Array.isArray(this.prefs.hiddenTools) ? this.prefs.hiddenTools : MORE_TOOLS).includes(kind);
+  }
+  /** A creation tool chosen from a menu: a card at the centre of the view, or the picker it needs. */
+  createFromTool(kind: string) {
+    if (kind === "file") return this.pickVaultFile().then((path) => path && this.add({ type: "file", file: path }));
+    if (kind === "link") return this.askLink();
+    this.add(kind);
+  }
+  menuChoice(parent: HTMLElement, label: string, run: ()=>boolean|void|Promise<void>, icon: string|null = null) {
+    const button = parent.createEl("button", { type: "button", cls: "fc-menu-choice" });
+    if (icon) {
+      button.classList.add("has-icon");
+      toolIcon(button, icon);
+    }
+    button.createSpan({ text: label });
+    button.onclick = () => {
+      this.closePopover(true);
+      void run();
+    };
+    return button;
+  }
+  popupTool(label: string, icon: string, build: BuildMenu, disabled: boolean = false) {
+    const openAt = (anchor: Origin) => this.showPopover(anchor, label, build);
+    return { label, icon, popup: true, disabled, run: openAt, openAt };
+  }
+  contextCommands(): { mode: string, sections: (ToolCommand & {openAt?:(anchor:Origin)=>void})[][] } {
+    return menus.contextCommands(this);
+  }
+  arrangeMenu(el: HTMLElement, distribute: boolean) {
+    return menus.arrangeMenu(this, el, distribute);
+  }
+  applyEdge(patch: (edge:EditableEdge)=>void) {
+    this.commit((d) => {
+      const edge = allEdges(d).find((item) => item.id === this.activeEdge);
+      if (!edge) return;
+      edge.folio = { ...edge.folio };
+      patch((edge as EditableEdge));
+    });
+  }
+  routeMenu(el: HTMLElement) {
+    return menus.routeMenu(this, el);
+  }
+  styleMenu(el: HTMLElement, edge: CanvasEdge) {
+    return menus.styleMenu(this, el, edge);
+  }
+  edgeLabelMenu(el: HTMLElement, selected: CanvasEdge) {
+    return menus.edgeLabelMenu(this, el, selected);
+  }
+  geometryMenu(el: HTMLElement, ids: string[]) {
+    return menus.geometryMenu(this, el, ids);
+  }
+  reorderCard(id: string, front: boolean) {
+    this.commitNodes((d) => {
+      const indexes = d.nodes.map((node, i) => node.type === "group" ? -1 : i).filter((i) => i >= 0);
+      const cards = indexes.map((i) => d.nodes[i]);
+      const at = cards.findIndex((node) => node.id === id);
+      if (at < 0 || at === (front ? cards.length - 1 : 0)) return;
+      const [card] = cards.splice(at, 1);
+      if (front) cards.push(card);
+      else cards.unshift(card);
+      indexes.forEach((index, i) => { d.nodes[index] = cards[i]; });
+    });
+  }
+  hasEditor() {
+    return [...this.items.values()].some(
+      (v) =>
+        v.ctrl?.isEditing?.() ||
+        v.body.querySelector(
+          "textarea:focus,input:focus,[contenteditable=true]:focus",
+        ),
+    );
+  }
+  finishEditors() {
+    for (const v of this.items.values()) v.ctrl?.finish?.();
+    if (
+      isInput(this.dom.activeElement) &&
+      this.host.contains(this.dom.activeElement)
+    )
+      (this.dom.activeElement as HTMLElement).blur();
+  }
+  destroy() {
+    this.hideTooltip?.();
+    this.finishCrop(false);
+    this.closeViewer();
+    window.clearTimeout(this.zoomTimer);
+    window.clearTimeout(this.zoomLinesTimer);
+    this.life.abort();
+    this.closeToolMenus();
+    this.endGesture?.();
+    this.resizeObs.disconnect();
+    this.map.destroy();
+    for (const v of this.items.values()) v.ctrl?.dispose?.();
+    this.items.clear();
+    this.host.replaceChildren();
+  }
+}
+
+export { Board };

@@ -1,0 +1,2147 @@
+import { versionIssue } from "../core/schema.ts";
+import { trackCardDrag } from "./drag.ts";
+import { string } from "../core/values.ts";
+import { columnBodyHeight } from "../layout/columns.ts";
+import { isVaultFile, locksRatio } from "../media/attachments.ts";
+import { aspectLabel, cropOf, flipOf, formatBytes, formatDuration, isCropped } from "../media/crop.ts";
+import { GifPlayer } from "../media/gif.ts";
+import type {
+  CanvasData, CanvasNode, FolioNodeData, MindmapData, MindmapExtra, MindmapTopic, Point,
+} from "../types/canvas.ts";
+import type { CalendarUi, CardContext, CardUiState, PatchOptions, ToolCommand } from "../types/card.ts";
+import type { ViewWindow } from "../types/host.ts";
+import { art } from "../ui/art.ts";
+import { button, control, element } from "../ui/buttons.ts";
+import { GRAPHITE, surfaceColors } from "../ui/color-controls.ts";
+import { fullHex, inkOn, nearestColorName, PICKS, randomNamedColor } from "../ui/colors.ts";
+import { optionStrip } from "../ui/controls.ts";
+import { cardTone, inlineEdit, inlineRange, VERSION } from "../ui/palette.ts";
+import { positionPopup, showFloating } from "../ui/popup.ts";
+import {
+  type CardMedia, type SwatchChanges, appearanceSettings, applyAppearance, borderPaint,
+  borderStyleStrip, borderWidthStrip, cardBorder, cardColorPatch, cardKind, colorRibbon,
+  CONVERTIBLE_TEXT, defaultBorder, EDITABLE, FILE_CHROME, fontSizeStrip, isBarePicture, isBlankText,
+  isImagePath, LABELS, paintColors, palette, presetColor, RADII, REFERENCE_TYPES, referenceFields,
+  referencePatch, safeColor, safeUrl, selectField, SHADOWS, SUPPORTED, surfaceHex, svg, swatchColor,
+  swatchData, swatchPatch, TEXT_ALIGNMENT, TEXT_KINDS, TEXT_STYLE_KINDS, textKindPatch,
+} from "./appearance.ts";
+import {
+  type ActiveEditor, type EditOptions, type EditorInput, type SaveEdit, AUTHORING, authoringShortcut,
+  editorSubmissions, markdownEdit, SLASH_COMMANDS, textCaret,
+} from "./authoring.ts";
+import { calendarPatch, datedTasks, taskLines, toggleTaskLine } from "./calendar/model.ts";
+import { renderCalendar } from "./calendar/view.ts";
+import { markdown, navigateFile, renderFile, renderGroup, renderLink, renderText } from "./content.ts";
+import { renderDrawing } from "./drawing.ts";
+import { renderKanban } from "./kanban/view.ts";
+import { createLiveEditor, hasMarkdownSyntax } from "./live-editor.ts";
+import {
+  type ExtraEdit, type ExtraField, type Extras, type TopicRects, type TopicValue, addExtra,
+  CANVAS_CLIPBOARD, EXTRA_FIELDS, extraChange, extractTopic, extraRun, findTopic, graftTopic,
+  layoutMindmap, locateTopic, MAP_LAYOUTS, MAP_THEMES, mapKeyboardAction, mindmapFromTopic,
+  mindmapPatch, nextVisibleTopic, outermostTopics, readMindmap, summaryOfTopic, topicChange, topicId,
+  topicLines, topicOutline, validExtra, validSummary, WHOLE_MAP,
+} from "./mindmap/model.ts";
+import { drawMindmap, MAP_THEME_NAMES, mapExample } from "./mindmap/view.ts";
+import { markdownBlocks, moveBlock, takeBlock } from "./paragraphs.ts";
+
+function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: CardContext) {
+  let node = initialNode;
+  const ctx = { ...inputContext };
+  let editor: ActiveEditor | null = null;
+  let selectedTopic: string | null = null;
+  // More topics picked with Shift or ⌘ besides the selected one (for a boundary, copy or delete).
+  let pickedTopics: Set<string> = new Set();
+  let topicRects: TopicRects = new Map();
+  let card: HTMLElement;
+  let editTarget: HTMLElement | null = null;
+  let columnBody: HTMLElement | null = null;
+  let bodyWatch: ResizeObserver | null = null; // follows the container body's rendered height (see watchColumnBody)
+  let bodyRefit = false; // the body was just saved: fit the band to its rendered text once
+  let disposed = false;
+  let interactions: AbortController | undefined;
+  function interactionSignal() {
+    const win = host.ownerDocument.defaultView as ViewWindow;
+    return (interactions ??= new win.AbortController()).signal;
+  }
+  let tools: {type:string, panel:HTMLElement, anchor:HTMLElement, life:AbortController, resize:ResizeObserver, reposition:(fresh?:boolean)=>void} | null = null;
+  let table: ReturnType<CardContext["renderTable"]> | null = null;
+  let applying = false;
+  let media: CardMedia = {};
+  let gif: GifPlayer | null = null;
+  // Kanban and calendar cards: state kept across redraws (an open day, an inline edit).
+  const widgetState: CardUiState = {};
+  let taskSignature = '';
+
+  function patch(fields: Partial<CanvasNode>, options?: PatchOptions) {
+    if (disposed) return false;
+    const before = node;
+    node = { ...node, ...fields };
+    applying = true;
+    let accepted;
+    try {
+      accepted = inputContext.patch(fields, options) !== false;
+      if (!accepted) node = before;
+    } finally {
+      applying = false;
+    }
+    redraw();
+    tools?.reposition();
+    return accepted;
+  }
+
+  function patchFolio(fields: FolioNodeData, options?: PatchOptions) {
+    if (cardKind(node) === 'column') {
+      // Only the control being used is shared. Never replay the whole container style.
+      const field = ['fontColor', 'fontFamily', 'fontSize'].find(key => Object.hasOwn(fields, key));
+      if (field) {
+        options = { ...options, columnFont: field };
+        if (field !== 'fontColor' && node.folio?.description) bodyRefit = true;
+      }
+    }
+    return patch({ folio: { ...node.folio, ...fields } }, options);
+  }
+
+  function patchColor(color: string|undefined, variant?: string) {
+    const fields = cardColorPatch(node, color, variant);
+    return fields.color === node.color && !fields.folio ? true : patch(fields);
+  }
+
+  function focusBoard() {
+    if (host.isConnected) (host.closest('[tabindex]') as HTMLElement)?.focus({ preventScroll: true });
+  }
+
+  function focusTopic(id: string | undefined) {
+    const current = id && topicRects.get(id);
+    if (current) current.el.focus({ preventScroll: true });
+    else focusBoard();
+  }
+
+  function editTopic(id: string, selectAll = false) {
+    const current = topicRects.get(id);
+    if (!current) return false;
+    selectTopic(id);
+    return startEditor(current.contents, current.topic.text, '编辑思维导图主题',
+      (text) => changeTopic(id, 'text', text), { topicId: id, selectAll });
+  }
+
+  function changeTopic(id: string, action: string, value?: TopicValue, { focus = false, editNew = false }: {focus?:boolean,editNew?:boolean} = {}) {
+    const mm = readMindmap(node.folio);
+    if (!mm) return;
+    const next = topicChange(mm, id, action, value);
+    if (next === mm) return;
+    if (action === 'delete') {
+      selectedTopic = locateTopic(mm, id)?.parent?.id || next.root.id;
+    } else if (action === 'add' || action === 'sibling') {
+      const origin = locateTopic(next, id);
+      const created = action === 'sibling' && origin?.parent
+        ? origin.parent.children[origin.index + 1] : origin?.topic.children.at(-1);
+      if (!created) return;
+      selectedTopic = created.id;
+    } else {
+      selectedTopic = id;
+    }
+    patch(mindmapPatch(node, mm, next));
+    if (editNew) editTopic(selectedTopic, true);
+    else if (focus) focusTopic(selectedTopic);
+  }
+
+  /** The selected topic and those picked with it, in that order. */
+  function topicSelection() {
+    if (!selectedTopic) return [];
+    return [selectedTopic, ...[...pickedTopics].filter((id) => id !== selectedTopic && topicRects.has(id))];
+  }
+
+  function pickTopic(id: string) {
+    if (!selectedTopic || id === selectedTopic) return;
+    closeTools();
+    if (pickedTopics.has(id)) pickedTopics.delete(id);
+    else pickedTopics.add(id);
+    paintTopics();
+    ctx.onToolsChange?.();
+  }
+
+  function paintTopics() {
+    let picking = false;
+    let layer: HTMLElement | null = null;
+    for (const { topic, el, toggle } of topicRects.values()) {
+      const active = ctx.selected && selectedTopic === topic.id;
+      const picked = Boolean(ctx.selected && !active && selectedTopic && pickedTopics.has(topic.id));
+      el.dataset.picked = String(picked);
+      el.dataset.active = String(Boolean(active));
+      el.tabIndex = active ? 0 : -1;
+      if (toggle) toggle.hidden = !active;
+      picking ||= picked;
+      layer ||= el.parentElement;
+    }
+    if (layer) layer.dataset.picking = String(picking);
+  }
+
+  function selectTopic(id: string, keepPicked = false) {
+    if (id !== selectedTopic) closeTools();
+    if (!keepPicked) pickedTopics = new Set();
+    selectedTopic = id;
+    paintTopics();
+    ctx.onToolsChange?.();
+  }
+
+  function dragTopic(id: string, event: PointerEvent) {
+    if (!ctx.trackTopic) return;
+    const mm = readMindmap(node.folio);
+    const origin = mm && findTopic(mm.root, id);
+    if (!origin?.parent) return;
+    event.stopPropagation();
+    const dom = host.ownerDocument;
+    let marked: HTMLElement | null;
+    let ghost: HTMLElement | null;
+    const clear = () => {
+      marked?.classList.remove('is-reparent-target');
+      marked = null;
+    };
+    const finish = () => {
+      clear();
+      ghost?.remove();
+      ghost = null;
+    };
+    const moved = (pointer: PointerEvent) => Math.hypot(pointer.clientX - event.clientX, pointer.clientY - event.clientY) >= 5;
+    // A topic of this map (not the branch's own parent or inside it), or of another map.
+    const targetAt = (pointer: PointerEvent) => {
+      if (!moved(pointer)) return null;
+      const hit = (dom.elementFromPoint(pointer.clientX, pointer.clientY)?.closest('[data-topic-id]') as HTMLElement | null);
+      if (!hit || hit.dataset.summary === 'true') return null;
+      if (!host.contains(hit)) return hit.closest('.folio-mindmap') ? hit : null;
+      const target = hit.dataset.topicId;
+      return !target || target === origin.parent?.id || findTopic(origin.topic, target) ? null : hit;
+    };
+    ctx.trackTopic(event, (pointer) => {
+      if (moved(pointer)) {
+        ghost ??= element(dom.body, 'div', 'folio-topic-ghost', origin.topic.text.trim() || '空白主题');
+        ghost.style.left = `${pointer.clientX + 14}px`;
+        ghost.style.top = `${pointer.clientY + 10}px`;
+      }
+      const target = targetAt(pointer);
+      if (ghost) ghost.dataset.mode = target ? 'attach' : host.contains(dom.elementFromPoint(pointer.clientX, pointer.clientY)) ? 'stay' : 'split';
+      if (target === marked) return;
+      clear();
+      marked = target;
+      marked?.classList.add('is-reparent-target');
+    }, (pointer) => {
+      const target = targetAt(pointer);
+      finish();
+      if (!moved(pointer)) return;
+      if (target && host.contains(target)) {
+        if (!ctx.selected) ctx.select?.();
+        changeTopic(id, 'move', target.dataset.topicId, { focus: true });
+        return;
+      }
+      // Onto another map, or out onto the canvas: the board moves the branch between cards.
+      ctx.dropTopic?.(node.id, id, pointer, target);
+    }, finish);
+  }
+
+  function changeExtra(field: ExtraField, id: string, change: ExtraEdit) {
+    const mm = readMindmap(node.folio);
+    const next = mm && extraChange(mm, field, id, change);
+    if (!next || next === mm) return false;
+    patch(mindmapPatch(node, mm, next));
+    return true;
+  }
+
+  function addMapExtra(kind: string) {
+    const mm = readMindmap(node.folio);
+    if (!mm) return false;
+    const id = selectedTopic || mm.root.id;
+    const ids = topicSelection().filter((item) => findTopic(mm.root, item));
+    const added = addExtra(mm, ids.length ? ids : id, kind);
+    if (!added) return;
+    closeTools();
+    patch(mindmapPatch(node, mm, added.mm));
+    if (kind === 'summary') editTopic(added.id, true);
+    else focusTopic(id);
+  }
+
+  /** ⌘C / ⌘X on topics: each picked branch goes out as a mind map of its own (and an outline as text). */
+  function copyTopics(event: ClipboardEvent, cut: boolean) {
+    if (cardKind(node) !== 'mindmap' || !ctx.selected || editor || !event.clipboardData) return false;
+    const mm = readMindmap(node.folio);
+    if (!mm) return false;
+    const topics = outermostTopics(mm, topicSelection()).filter(topic => topic !== mm.root);
+    if (!topics.length) return false;
+    const nodes = topics.map(({ id }) => {
+      const branch = extractTopic(mm, id);
+      if (!branch) return null;
+      const { topic, extras } = branch;
+      const fields = mindmapFromTopic(topic, mm, extras);
+      const rect = topicRects.get(id);
+      const box = layoutMindmap(fields.folio.mm).rects[0];
+      return {
+        id: topicId(), ...fields,
+        x: Math.round(node.x + (rect ? rect.x : 0) - fields.folio.ox - box.x),
+        y: Math.round(node.y + (rect ? rect.y : 0) - fields.folio.oy - box.y),
+      };
+    });
+    if (nodes.includes(null)) return false;
+    event.clipboardData.setData(CANVAS_CLIPBOARD, JSON.stringify({ nodes, edges: [] }));
+    event.clipboardData.setData('text/plain', topics.flatMap(topic => topicOutline(topic)).join('\n'));
+    event.preventDefault();
+    if (cut) deleteTopics(topics.map(topic => topic.id));
+    return true;
+  }
+
+  /** ⌘V with a topic selected: copied maps come in under it, and each line of text is a new subtopic. */
+  function pasteTopics(event: ClipboardEvent, hasBundle: boolean) {
+    if (cardKind(node) !== 'mindmap' || !ctx.selected || editor || !selectedTopic || !event.clipboardData) return false;
+    if ((event.target as HTMLElement)?.closest?.('input,textarea,[contenteditable="true"]')) return false;
+    const mm = readMindmap(node.folio);
+    if (!mm || !findTopic(mm.root, selectedTopic)) return false;
+    const data = event.clipboardData;
+    const plain = data.getData('text/plain') || '';
+    let bundle = hasBundle ? data.getData(CANVAS_CLIPBOARD) : '';
+    if (!bundle && /^\s*\{/.test(plain)) bundle = plain;
+    let next = mm;
+    const made: string[] = [];
+    // Stage the whole paste before patching. A failed attachment must not select
+    // the previous last child or leave a partially pasted selection.
+    const parentId = selectedTopic;
+    const rejectPaste = () => {
+      // This was a topic paste, not a request to create unrelated cards.
+      event.preventDefault();
+      return true;
+    };
+    const attached = (updated: MindmapData | null) => {
+      if (!updated || updated === next) return false;
+      const child = findTopic(updated.root, parentId)?.topic.children.at(-1);
+      if (!child) return false;
+      made.push(child.id);
+      next = updated;
+      return true;
+    };
+    if (bundle) {
+      let payload: CanvasData;
+      try { payload = (JSON.parse as (input:string)=>CanvasData)(bundle); } catch { return false; }
+      if (versionIssue(payload)) return false;
+      const maps = Array.isArray(payload?.nodes) ? payload.nodes.map((item) => item?.folio?.kind === 'mindmap' && readMindmap(item.folio)) : [];
+      // Cards that are not all mind maps paste onto the board as cards.
+      if (!maps.length || maps.some((map) => !map)) return false;
+      for (const map of (maps as MindmapData[])) {
+        const extras: Extras = {};
+        for (const field of EXTRA_FIELDS) {
+          const inner = Array.isArray(map[field]) ? map[field].filter((entry) => validExtra(entry) && entry.parent !== WHOLE_MAP) : [];
+          if (inner.length) extras[field] = inner;
+        }
+        if (!attached(graftTopic(next, parentId, map.root, extras))) return rejectPaste();
+      }
+    } else {
+      if (data.files?.length && !plain.trim()) return false;
+      for (const line of topicLines(plain)) {
+        if (!attached(topicChange(next, parentId, 'add', line))) return rejectPaste();
+      }
+    }
+    if (!made.length) return false;
+    event.preventDefault();
+    patch(mindmapPatch(node, mm, next));
+    selectedTopic = made[0];
+    pickedTopics = new Set(made.slice(1));
+    paintTopics();
+    focusTopic(made[0]);
+    return true;
+  }
+
+  /** Delete the picked branches together (one undo step). */
+  function deleteTopics(ids: string[]) {
+    const mm = readMindmap(node.folio);
+    if (!mm) return;
+    let next = mm;
+    for (const id of ids) next = topicChange(next, id, 'delete');
+    if (next === mm) return;
+    selectedTopic = locateTopic(mm, ids[0])?.parent?.id || next.root.id;
+    pickedTopics = new Set();
+    patch(mindmapPatch(node, mm, next));
+    focusTopic(selectedTopic);
+  }
+
+  function editBoundary(id: string, label: HTMLElement) {
+    const mm = readMindmap(node.folio);
+    const entry = mm?.boundaries?.find((item) => validExtra(item) && item.id === id);
+    if (!entry) return false;
+    if (!ctx.selected) ctx.select?.();
+    return startEditor(label, typeof entry.label === 'string' ? entry.label : '', '编辑外框标题',
+      (text) => changeExtra('boundaries', id, { label: text.trim() || undefined }), { singleLine: true });
+  }
+
+  /** The boundary and summary controls for the runs this topic belongs to (or the summary it is). */
+  function extraControls(drawer: HTMLElement, mm: MindmapData, topic: MindmapTopic) {
+    const own = summaryOfTopic(mm, topic.id);
+    if (!own) {
+      element(drawer, 'div', 'folio-popover-label', '外框与概要');
+      optionStrip(drawer, {
+        field: 'mapExtra', tiles: true,
+        options: [
+          { value: 'boundary', label: '添加外框', art: art.boundary(), text: '添加外框' },
+          { value: 'summary', label: '添加概要', art: art.summary(), text: '添加概要' },
+        ],
+        onChange: (value) => { addMapExtra(value); return false; },
+      });
+    }
+    const covers = (entry: MindmapExtra) => extraRun(mm, entry)?.topics.some((item) => item.id === topic.id);
+    const spans = (parent: HTMLElement, field: ExtraField, entry: MindmapExtra) => optionStrip(parent, {
+      title: '范围', field: field === 'boundaries' ? 'boundarySpan' : 'summarySpan', tiles: true,
+      options: [['grow-start', '含前一项'], ['grow-end', '含后一项'], ['shrink-start', '去掉首项'], ['shrink-end', '去掉末项']]
+        .map(([value, label]) => ({ value, label, art: art.span(value), text: label })),
+      onChange: (value) => { changeExtra(field, entry.id, value); return false; },
+    });
+    const boundaries = (Array.isArray(mm.boundaries) ? mm.boundaries : []).filter((entry) => validExtra(entry) && covers(entry));
+    for (const entry of own ? [] : boundaries) {
+      const section = element(drawer, 'div', 'folio-map-extra');
+      section.dataset.boundaryId = entry.id;
+      element(section, 'div', 'folio-popover-label', '外框');
+      const title = control(element(section, 'input', 'folio-map-extra-title'));
+      title.type = 'text';
+      title.placeholder = '外框标题（可留空）';
+      title.value = typeof entry.label === 'string' ? entry.label : '';
+      title.setAttribute('aria-label', '外框标题');
+      title.addEventListener('change', () => changeExtra('boundaries', entry.id, { label: title.value.trim() || undefined }));
+      title.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.isComposing) title.blur();
+      });
+      optionStrip(section, {
+        title: '线型', field: 'boundaryDash', value: entry.dash && ['solid', 'dotted'].includes(entry.dash) ? entry.dash : 'dashed', tiles: true,
+        options: [['dashed', '虚线'], ['dotted', '点线'], ['solid', '实线']]
+          .map(([value, label]) => ({ value, label, art: art.border(value), text: label })),
+        onChange: (value) => changeExtra('boundaries', entry.id, { dash: value === 'solid' || value === 'dotted' ? value : undefined }),
+      });
+      optionStrip(section, {
+        title: '填充', field: 'boundaryFill', value: entry.fill === 'none' ? 'none' : 'tint', tiles: true,
+        options: [['tint', '淡色'], ['none', '无']].map(([value, label]) => ({ value, label, art: art.tint(value === 'tint'), text: label })),
+        onChange: (value) => changeExtra('boundaries', entry.id, { fill: value === 'none' ? 'none' : undefined }),
+      });
+      spans(section, 'boundaries', entry);
+      const remove = button(section, '删除外框', () => {
+        closeTools();
+        changeExtra('boundaries', entry.id, 'delete');
+        focusTopic(topic.id);
+      }, 'folio-map-extra-remove');
+      remove.dataset.danger = 'true';
+    }
+    const summaries = own ? [own] : (Array.isArray(mm.summaries) ? mm.summaries : []).filter(validSummary).filter(covers);
+    for (const entry of summaries) {
+      const section = element(drawer, 'div', 'folio-map-extra');
+      section.dataset.summaryId = entry.id;
+      element(section, 'div', 'folio-popover-label', own ? '概要范围' : `概要：${entry.topic.text.trim().slice(0, 24) || '空白概要'}`);
+      spans(section, 'summaries', entry);
+      const remove = button(section, '删除概要', () => {
+        closeTools();
+        changeExtra('summaries', entry.id, 'delete');
+        focusTopic(own ? extraRun(mm, own)?.topics[0]?.id : topic.id);
+      }, 'folio-map-extra-remove');
+      remove.dataset.danger = 'true';
+    }
+  }
+
+  function topicActions(drawer: HTMLElement, mm: MindmapData, topic: MindmapTopic) {
+    const label = topic.text.trim().replace(/\s+/g, ' ') || '空白主题';
+    element(drawer, 'p', 'folio-topic-selection', label);
+    if (summaryOfTopic(mm, topic.id)) {
+      const actions = element(drawer, 'div', 'folio-topic-commands');
+      button(actions, '编辑概要', () => editTopic(topic.id));
+      extraControls(drawer, mm, topic);
+      return;
+    }
+    const actions = element(drawer, 'div', 'folio-topic-commands');
+    button(actions, '编辑主题', () => editTopic(topic.id));
+    button(actions, '添加子主题', () => changeTopic(topic.id, 'add', '新主题', { editNew: true }));
+    const match = findTopic(mm.root, topic.id);
+    if (!match?.parent) {
+      extraControls(drawer, mm, topic);
+      return;
+    }
+    button(actions, '添加同级主题', () => changeTopic(topic.id, 'sibling', '新主题', { editNew: true }));
+    const remove = button(actions, '删除分支', () => {
+      closeTools();
+      changeTopic(topic.id, 'delete', undefined, { focus: true });
+    }, null, '删除主题及其分支');
+    remove.dataset.danger = 'true';
+    const candidates = [...topicRects.values()].filter((item) => item.topic.id !== match.parent?.id
+      && !findTopic(match.topic, item.topic.id));
+    const options = candidates.map((item) =>
+      [item.topic.id, item.topic.text.trim().replace(/\s+/g, ' ').slice(0, 42) || '空白主题']);
+    const list = selectField(drawer, '移动到', [['', options.length ? '选择新父主题' : '暂无可选主题'], ...options], '', (id) => {
+      if (!id) return;
+      closeTools();
+      changeTopic(topic.id, 'move', id, { focus: true });
+    });
+    list.setAttribute('aria-label', '选择主题的新父主题');
+    list.disabled = !options.length;
+    extraControls(drawer, mm, topic);
+  }
+
+  function imageSettings(drawer: HTMLElement) {
+    const setFolioField = (field: string, value: string|boolean|number) => node.folio?.[field] === value || patchFolio({ [field]: value });
+    const framed = () => node.folio?.showName !== false;
+    optionStrip(drawer, {
+      title: '尺寸', field: 'imageSize', tiles: true,
+      options: ([[1, '原尺寸'], [0.75, '75%'], [0.5, '50%'], [0.25, '25%']] as [number,string][])
+        .map(([value, label]) => ({ value, label, art: art.size(value), text: label })),
+      onChange: (value) => {
+        const picture = (card?.querySelector('.folio-file-preview') as HTMLImageElement);
+        const apply = () => {
+          if (disposed || !picture.naturalWidth || !picture.naturalHeight) return;
+          // The size of the part shown; a caption under the picture keeps its height.
+          const shown = cropOf(node);
+          const extra = Number(node.folio?.captionHeight) || 0;
+          const width = Math.max(24, Math.round(picture.naturalWidth * shown.w * value));
+          const height = Math.max(24, Math.round(picture.naturalHeight * shown.h * value));
+          patch(framed() ? { width: width + FILE_CHROME.width, height: height + FILE_CHROME.height + extra } : { width, height: height + extra });
+        };
+        // A lazily loaded picture may not know its size yet: apply once it does.
+        if (picture?.naturalWidth) apply();
+        else picture?.decode?.().then(apply, () => {});
+        return false;
+      },
+    });
+    optionStrip(drawer, {
+      title: '比例', field: 'lockRatio', value: locksRatio(node), tiles: true,
+      options: ([[true, '锁定'], [false, '自由']] as [boolean, string][]).map(([value, label]) => ({ value, label, art: art.ratio(value), text: label })),
+      onChange: (value) => setFolioField('lockRatio', value),
+    });
+    const { radius, shadow } = node.folio || {};
+    optionStrip(drawer, {
+      title: '圆角', field: 'radius', value: typeof radius === 'number' && RADII.includes(radius) ? radius : 7, tiles: true,
+      options: ([[0, '直角'], [7, '标准'], [14, '圆润'], [24, '大圆角']] as [number, string][])
+        .map(([value, label]) => ({ value, label, art: art.radius(Math.min(value, 12)), text: label })),
+      onChange: (value) => setFolioField('radius', value),
+    });
+    optionStrip(drawer, {
+      title: '阴影', field: 'shadow', value: shadow && SHADOWS.includes(shadow) ? shadow : 'none', tiles: true,
+      options: [['none', '无'], ['soft', '柔和'], ['lifted', '浮起']]
+        .map(([value, label], level) => ({ value, label, art: art.shadow(level), text: label })),
+      onChange: (value) => setFolioField('shadow', value),
+    });
+    flipStrip(drawer);
+    optionStrip(drawer, {
+      title: '文件名', field: 'showName', value: framed(), tiles: true,
+      options: ([[true, '显示'], [false, '隐藏']] as [boolean, string][]).map(([value, label]) => ({ value, label, art: art.caption(value), text: label })),
+      onChange: (value) => {
+        const fields = { showName: value };
+        // Keep the picture the same size when its frame comes or goes.
+        const grow = value ? 1 : -1;
+        const resize = framed() !== value
+          ? { width: Math.max(24, node.width + grow * FILE_CHROME.width), height: Math.max(24, node.height + grow * FILE_CHROME.height) } : {};
+        return patch({ ...resize, folio: { ...node.folio, ...fields } });
+      },
+    });
+    linkField(drawer);
+  }
+
+  /** Two toggles: mirror left to right, and upside down. */
+  function flipStrip(drawer: HTMLElement) {
+    const block = element(drawer, 'div', 'fc-option-block');
+    element(block, 'div', 'fc-option-title', '翻转');
+    const strip = element(block, 'div', 'fc-option-strip');
+    strip.setAttribute('role', 'group');
+    strip.setAttribute('aria-label', '翻转');
+    strip.dataset.appearanceField = 'flip';
+    strip.dataset.stretch = 'true';
+    strip.dataset.tiles = 'true';
+    strip.dataset.columns = '2';
+    for (const [axis, field, label] of [['h', 'flipH', '水平翻转'], ['v', 'flipV', '垂直翻转']]) {
+      const toggle = element(strip, 'button', 'fc-option');
+      toggle.type = 'button';
+      toggle.dataset.value = axis;
+      toggle.setAttribute('aria-label', label);
+      art.flip(axis)(toggle);
+      element(toggle, 'span', 'fc-option-text', label.slice(0, 2));
+      toggle.setAttribute('aria-pressed', String(node.folio?.[field] === true));
+      toggle.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const folio = { ...node.folio };
+        if (folio[field] === true) delete folio[field];
+        else folio[field] = true;
+        if (patch({ folio })) toggle.setAttribute('aria-pressed', String(node.folio?.[field] === true));
+      });
+    }
+  }
+
+  /** The picture's link (shown as a strip above it), typed or pasted. */
+  function linkField(drawer: HTMLElement) {
+    const block = element(drawer, 'div', 'fc-option-block');
+    element(block, 'div', 'fc-option-title', '链接');
+    const row = element(block, 'div', 'folio-media-link-field');
+    ctx.icon?.(row, 'globe');
+    const input = control(element(row, 'input', 'folio-media-link-input'));
+    input.type = 'url';
+    input.placeholder = '粘贴网址，回车保存';
+    input.value = string(node.folio?.link);
+    input.setAttribute('aria-label', '图片链接');
+    const save = () => {
+      let url = input.value.trim();
+      if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
+      if (url && !safeUrl(url)) {
+        input.setAttribute('aria-invalid', 'true');
+        return;
+      }
+      input.removeAttribute('aria-invalid');
+      if (url === string(node.folio?.link)) return;
+      const folio = { ...node.folio };
+      if (url) folio.link = url;
+      else delete folio.link;
+      if (patch({ folio })) fitMediaExtras();
+    };
+    input.addEventListener('change', save);
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        save();
+      }
+    });
+    if (string(node.folio?.link)) {
+      const clear = button(row, '', () => {
+        input.value = '';
+        save();
+        clear.remove();
+      }, 'folio-media-link-clear', '移除链接');
+      ctx.icon?.(clear, 'x');
+    }
+  }
+
+  /**
+   * A picture's link strip and caption are part of the card: its height is the picture's plus
+   * theirs. The height already counted is kept in folio.captionHeight, so opening a
+   * board never resizes anything; only editing the caption or link does, in the same undo step.
+   */
+  function fitMediaExtras() {
+    window.setTimeout(() => {
+      if (disposed || editor || !card?.isConnected) return;
+      // Each one's own height and margins (the capsules sit a little apart from the picture).
+      const measure = (el: HTMLElement | null) => {
+        if (!el || el.hidden || !el.isConnected) return 0;
+        const style = (el.ownerDocument.defaultView as ViewWindow).getComputedStyle(el);
+        return Math.ceil(el.offsetHeight + (Number.parseFloat(style.marginTop) || 0) + (Number.parseFloat(style.marginBottom) || 0));
+      };
+      const height = measure(card.querySelector('.folio-media-link')) + measure(card.querySelector('.folio-media-desc'));
+      const counted = Number(node.folio?.captionHeight) || 0;
+      if (height === counted) return;
+      const folio = { ...node.folio };
+      if (height) folio.captionHeight = height;
+      else delete folio.captionHeight;
+      patch({ height: Math.max(24, Math.round(node.height - counted + height)), folio }, { history: false });
+    }, 40);
+  }
+
+  function editDescription() {
+    if (!media.desc || editor) return false;
+    if (!ctx.selected) ctx.select?.();
+    media.desc.hidden = false;
+    card.dataset.mediaExtras = 'true';
+    return startEditor(media.desc, string(node.folio?.caption), '编辑说明', (text) => {
+      const value = text.replace(/\s+$/, '');
+      if (value === string(node.folio?.caption)) return;
+      const folio = { ...node.folio };
+      if (value) folio.caption = value;
+      else delete folio.caption;
+      if (patch({ folio })) fitMediaExtras();
+    }, { toolbar: true });
+  }
+
+  /** File, picture and video details. */
+  function infoSettings(drawer: HTMLElement) {
+    const file = ctx.app?.vault?.getAbstractFileByPath?.(string(node.file));
+    const grid = element(drawer, 'div', 'folio-info');
+    const section = (title: string) => element(grid, 'div', 'folio-info-section', title);
+    const row = (label: string, value: string|number|undefined) => {
+      if (!value) return;
+      element(grid, 'div', 'folio-info-label', label);
+      element(grid, 'div', 'folio-info-value', String(value));
+    };
+    section('文件');
+    row('名称', file?.name || string(node.file).split('/').at(-1));
+    const folder = file?.parent?.path;
+    row('位置', folder && folder !== '/' ? folder : '库根目录');
+    const mediaFile = isVaultFile(file) ? file : null;
+    row('格式', (mediaFile?.extension || string(node.file).split('.').at(-1) || '').toUpperCase());
+    row('大小', formatBytes(mediaFile?.stat?.size));
+    if (mediaFile?.stat?.mtime) row('修改时间', new Date(mediaFile.stat.mtime).toLocaleString('zh-CN', { hour12: false }));
+    const picture = media.image;
+    if (picture?.naturalWidth) {
+      const w = picture.naturalWidth, h = picture.naturalHeight;
+      section('图片');
+      row('原始尺寸', `${w} × ${h} px`);
+      row('宽高比', aspectLabel(w, h));
+      row('像素', `${((w * h) / 1e6).toFixed(2)} MP`);
+      if (isCropped(node)) {
+        const shown = cropOf(node);
+        row('裁剪后', `${Math.round(w * shown.w)} × ${Math.round(h * shown.h)} px`);
+      }
+      const flip = flipOf(node);
+      if (flip.h || flip.v) row('翻转', [flip.h && '水平', flip.v && '垂直'].filter(Boolean).join('、'));
+      if (gif && gif.count > 1) row('帧数', `${gif.count} 帧`);
+    }
+    const video = media.video;
+    if (video?.videoWidth) {
+      section('视频');
+      row('尺寸', `${video.videoWidth} × ${video.videoHeight} px`);
+      row('宽高比', aspectLabel(video.videoWidth, video.videoHeight));
+      row('时长', formatDuration(video.duration));
+    }
+  }
+
+  function mapSettings(drawer: HTMLElement, mm: MindmapData) {
+    const change = (field: string, value: string|boolean) => {
+      const current = readMindmap(node.folio);
+      if (current && current[field] !== value) patch(mindmapPatch(node, current, { ...current, [field]: value }));
+    };
+    const layout = mm.layout && MAP_LAYOUTS.some(([value]) => value === mm.layout) ? mm.layout : 'right';
+    const theme = mm.theme && MAP_THEMES.includes(mm.theme) ? mm.theme : 'classic';
+    const choices = <V extends string>(field: string, title: string, entries: [V,string][], current: V, example: (button:HTMLElement,value:V)=>void) => {
+      element(drawer, 'div', 'folio-popover-label', title);
+      const grid = element(drawer, 'div', 'folio-map-examples');
+      grid.dataset.mapField = field;
+      for (const [value, name] of entries) {
+        const option = button(grid, '', () => {
+          change(field, value);
+          for (const child of grid.children) child.setAttribute('aria-pressed', String(child === option));
+        }, 'folio-map-example', name);
+        option.dataset.value = value;
+        option.setAttribute('aria-pressed', String(value === current));
+        example(option, value);
+        element(option, 'span', null, name);
+      }
+    };
+    choices('layout', '布局', MAP_LAYOUTS, layout, (option, value) => mapExample(option, value, theme));
+    choices('theme', '主题', MAP_THEMES.map((value, i): [string,string] => [value, MAP_THEME_NAMES[i]]), theme,
+      (option, value) => mapExample(option, layout, value));
+    optionStrip(drawer, {
+      title: '尺寸', value: mm.size || 'normal', tiles: true,
+      options: [['compact', '紧凑'], ['normal', '常规'], ['large', '大号']]
+        .map(([value, label], level) => ({ value, label, art: art.scale(level), text: label })),
+      onChange: (value) => change('size', value),
+    }).dataset.mapField = 'size';
+  }
+
+  function openTopicStyle(anchor: HTMLElement) {
+    const id = selectedTopic;
+    if (!id) return false;
+    const mm = readMindmap(node.folio);
+    const topic = mm && (findTopic(mm.root, id)?.topic || summaryOfTopic(mm, id)?.topic);
+    if (!topic) return false;
+    return showTools('topic-style', '主题样式', anchor, (drawer) => {
+      const style = topic.style || {};
+      const change = (key: string, value: string|number|boolean|undefined) => changeTopic(id, 'style', { [key]: value });
+      const shapes = [['', '主题默认', 'default'], ['rect', '直角'], ['rounded', '圆角'], ['pill', '胶囊'], ['underline', '下划线']];
+      optionStrip(drawer, {
+        title: '形状', field: 'topicShape', value: style.shape || '',
+        options: shapes.map(([value, label, artKind]) => ({ value, label, art: art.shape(artKind || value) })),
+        onChange: value => change('shape', value || undefined),
+      });
+      fontSizeStrip(drawer, '字号', 'topicFontSize', style.fontSize, [12, 14, 16, 18, 22, 28, 36, 48, 64], '默认',
+        value => change('fontSize', value ? Number(value) : undefined));
+      const format = element(drawer, 'div', 'fc-option-strip folio-topic-format');
+      format.setAttribute('role', 'group');
+      format.setAttribute('aria-label', '文字样式');
+      for (const [key, label, glyph, css] of ([['bold', '粗体', 'B', { fontWeight: '750' }], ['italic', '斜体', 'I', { fontStyle: 'italic', fontFamily: 'Georgia, serif' }]] as const)) {
+        const toggle = button(format, '', () => {
+          const active = toggle.getAttribute('aria-pressed') === 'true';
+          change(key, !active);
+          toggle.setAttribute('aria-pressed', String(!active));
+        }, 'fc-option', label);
+        art.glyph(glyph, css)(toggle);
+        toggle.setAttribute('aria-pressed', String(style[(key)] ?? (key === 'bold' && topic === mm.root)));
+      }
+      surfaceColors(drawer, '主题填充', style.fill, value => change('fill', value || undefined), { empty: '主题默认' });
+      button(drawer, '透明填充', () => change('fill', 'none'));
+      surfaceColors(drawer, '主题文字颜色', style.textColor, value => change('textColor', value || undefined));
+      surfaceColors(drawer, '分支颜色', topic.branchColor, value => changeTopic(id, 'branchColor', value));
+      borderStyleStrip(drawer, '主题边框', 'topicBorder', style.border === false ? 'none' : style.borderDash || '', value => changeTopic(id, 'style', {
+        border: value ? value !== 'none' : undefined, borderDash: value && value !== 'none' ? value : undefined,
+      }), { withDefault: true });
+      borderWidthStrip(drawer, '主题边框粗细', 'topicBorderWidth', style.borderWidth,
+        value => change('borderWidth', value ? Number(value) : undefined), { withDefault: true });
+      surfaceColors(drawer, '主题边框颜色', style.borderColor, value => change('borderColor', value || undefined));
+    });
+  }
+
+  function setSwatch(changes: SwatchChanges) {
+    const fields = swatchPatch(node, changes);
+    return !fields || patch(fields);
+  }
+
+  function shuffleSwatch() {
+    return setSwatch({ color: randomNamedColor(swatchData(node).color).hex });
+  }
+
+  function copySwatch(flash: HTMLElement | null) {
+    const hex = swatchData(node).color;
+    if (!hex) return;
+    const done = () => {
+      if (!flash?.isConnected) return;
+      flash.dataset.copied = 'true';
+      window.setTimeout(() => { if (flash.isConnected) delete flash.dataset.copied; }, 1100);
+    };
+    const clipboard = host.ownerDocument.defaultView?.navigator?.clipboard;
+    if (clipboard?.writeText) clipboard.writeText(hex).then(done, () => {});
+  }
+
+  /** Opens the system colour picker (wheel, sliders, eyedropper) on the swatch's colour. */
+  function pickSwatch() {
+    const input = (card?.querySelector('.folio-swatch-input') as HTMLInputElement);
+    if (!input) return false;
+    input.click();
+    return true;
+  }
+
+  function swatchButton(parent: HTMLElement, className: string, label: string, draw: string[], run: (button:HTMLButtonElement)=>void) {
+    const button = element(parent, 'button', className);
+    button.type = 'button';
+    button.setAttribute('aria-label', label);
+    const icon = svg(button, 'svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+    for (const d of draw) svg(icon, 'path', { d });
+    armOnPress(button, () => run(button));
+    return button;
+  }
+
+  /**
+   * Swatch controls act only on a card that was already selected when pressed: the press that
+   * selects a card must not also shuffle or copy it. Keyboard clicks (no press) need a selection.
+   */
+  function armOnPress(button: HTMLElement, run: ()=>void) {
+    let armed = false;
+    button.addEventListener('pointerdown', (event) => {
+      armed = Boolean(ctx.selected);
+      if (armed) event.stopPropagation();
+      else button.blur();
+    });
+    button.addEventListener('dblclick', (event) => event.stopPropagation());
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const ready = event.detail ? armed : ctx.selected;
+      armed = false;
+      if (ready) run();
+    });
+  }
+
+  function renderSwatch(body: HTMLElement) {
+    const { color, name, description } = swatchData(node);
+    const hex = color ? fullHex(color) : '#888888';
+    const shown = name || nearestColorName(hex);
+    body.classList.add('folio-swatch');
+    const area = element(body, 'div', 'folio-swatch-area');
+    area.style.backgroundColor = hex;
+    area.style.setProperty('--folio-swatch-ink', inkOn(hex));
+    const code = element(area, 'button', 'folio-swatch-code', color || '—');
+    code.type = 'button';
+    code.setAttribute('aria-label', '拷贝色码 ' + (color || ''));
+    code.title = '拷贝色码';
+    armOnPress(code, () => copySwatch(code));
+    const input = element(area, 'input', 'folio-swatch-input');
+    input.type = 'color';
+    input.tabIndex = -1;
+    input.setAttribute('aria-hidden', 'true');
+    input.value = hex.toLowerCase();
+    input.addEventListener('pointerdown', (event) => event.stopPropagation());
+    // Live preview while dragging in the picker; one undo step when it is confirmed.
+    input.addEventListener('input', () => {
+      const live = input.value.toUpperCase();
+      area.style.backgroundColor = live;
+      area.style.setProperty('--folio-swatch-ink', inkOn(live));
+      code.textContent = live;
+    });
+    input.addEventListener('change', () => setSwatch({ color: input.value }));
+    swatchButton(area, 'folio-swatch-pick', '更换颜色', [
+      'm2 22 1-1h3l9-9', 'M3 21v-3l9-9', 'm15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z',
+    ], () => pickSwatch());
+    const bar = element(body, 'div', 'folio-swatch-bar');
+    const label = element(bar, 'div', 'folio-swatch-name', shown);
+    label.title = shown;
+    swatchButton(bar, 'folio-swatch-shuffle', '随机颜色', [
+      'M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22', 'm18 2 4 4-4 4',
+      'M2 6h1.9c1.5 0 2.9.9 3.6 2.2', 'M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8', 'm18 14 4 4-4 4',
+    ], () => shuffleSwatch());
+    if (description.trim()) markdown(element(body, 'div', 'folio-swatch-markdown'), description, ctx);
+  }
+
+  function swatchSettings(drawer: HTMLElement) {
+    const current = swatchData(node);
+    const form = element(drawer, 'form', 'folio-swatch-form');
+    const colorRow = element(form, 'label', 'folio-card-field');
+    element(colorRow, 'span', null, '颜色');
+    const controls = element(colorRow, 'span', 'folio-swatch-inputs');
+    const color = control(element(controls, 'input', 'folio-swatch-hex'));
+    color.type = 'text';
+    color.setAttribute('aria-label', '色卡颜色');
+    color.placeholder = '#RRGGBB';
+    color.value = current.color;
+    const picker = control(element(controls, 'input', 'folio-card-custom-color'));
+    picker.type = 'color';
+    picker.setAttribute('aria-label', '选择色卡颜色');
+    const syncPicker = () => {
+      const hex = swatchColor(color.value);
+      if (hex.length === 7) picker.value = hex;
+      else if (hex.length === 4) picker.value = '#' + [...hex.slice(1)].map((part) => part + part).join('');
+    };
+    syncPicker();
+    color.addEventListener('input', () => {
+      color.setCustomValidity('');
+      syncPicker();
+    });
+    picker.addEventListener('input', () => {
+      color.value = picker.value.toUpperCase();
+      color.setCustomValidity('');
+    });
+    const nameRow = element(form, 'label', 'folio-card-field');
+    element(nameRow, 'span', null, '名称');
+    const name = control(element(nameRow, 'input', 'folio-swatch-name-input'));
+    name.type = 'text';
+    name.setAttribute('aria-label', '色卡名称');
+    name.value = current.name;
+    name.placeholder = nearestColorName(current.color || '#888888');
+    // Traditional colours, one hue family per row: a click applies at once.
+    const grid = element(form, 'div', 'folio-swatch-picks');
+    grid.setAttribute('role', 'group');
+    grid.setAttribute('aria-label', '传统色');
+    for (const row of PICKS) for (const pick of row) {
+      const chip = control(element(grid, 'button', 'folio-swatch-chip'));
+      chip.type = 'button';
+      chip.style.backgroundColor = pick.hex;
+      chip.title = pick.name + ' ' + pick.hex;
+      chip.setAttribute('aria-label', pick.name);
+      chip.setAttribute('aria-pressed', String(swatchColor(current.color) === pick.hex));
+      chip.addEventListener('click', () => {
+        if (setSwatch({ color: pick.hex })) closeTools(true);
+      });
+    }
+    const shuffle = control(element(form, 'button', 'folio-swatch-random', '随机传统色'));
+    shuffle.type = 'button';
+    shuffle.addEventListener('click', () => {
+      if (shuffleSwatch()) closeTools(true);
+    });
+    const save = element(form, 'button', 'folio-popover-apply', '保存');
+    save.type = 'submit';
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const changedColor = color.value !== current.color;
+      if (changedColor && !swatchColor(color.value)) {
+        color.setCustomValidity('请输入 #RGB 或 #RRGGBB 十六进制颜色。');
+        color.reportValidity();
+        return;
+      }
+      const fields = swatchPatch(node, {
+        ...(changedColor ? { color: color.value } : {}),
+        ...(name.value !== current.name ? { name: name.value } : {}),
+      });
+      if (!fields || patch(fields)) closeTools(true);
+    });
+    return name;
+  }
+
+  function changeLook(look: import("../types/canvas.ts").CardKind) {
+    if (look === cardKind(node)) return;
+    const folio = { ...node.folio, kind: look };
+    delete folio.border;
+    if (look === 'text') folio.markdown = true;
+    return patch({ folio });
+  }
+
+  function previewPaint(sample: CanvasNode) {
+    paintColors(card, sample, cardKind(node));
+    const frame = card.querySelector(':scope > .folio-card-frame rect');
+    if (frame && card.dataset.border !== 'none') frame.setAttribute('stroke', borderPaint(sample));
+    if (isBarePicture(node)) card.style.setProperty('--folio-picture-border-color', borderPaint(sample));
+  }
+
+  function styleRibbon(drawer: HTMLElement, type: "color"|"font"|"border") {
+    const columnInk = type === 'font' && cardKind(node) === 'column';
+    const key = type === 'font' ? 'fontColor' : 'borderColor';
+    const value = type === 'color' ? cardTone(node)?.hex || (node.color && '原有配色') : string(node.folio?.[key]);
+    const patchFor: (color?:string)=>Partial<CanvasNode> = color => type === 'color' ? cardColorPatch(node, color, color ? VERSION : undefined)
+      : { folio: { ...node.folio, [key]: color } };
+    const ribbon = colorRibbon(drawer, type, {
+      background: surfaceHex(card),
+      current: value,
+      label: { color: '卡片背景', font: '字体颜色', border: '边框颜色' }[type],
+      reset: { color: '跟随主题', font: '自动字色', border: '自动边框' }[type],
+      choose: color => {
+        if (columnInk) return patchFolio({ fontColor: color });
+        if (type !== 'color' && !color && !node.folio?.[key]) return true;
+        return patch(patchFor(color));
+      },
+      preview: color => {
+        previewPaint(color ? { ...node, ...patchFor(color) } : node);
+        if (columnInk) ctx.previewColumnInk?.(color);
+      },
+    });
+    drawer.closest('.folio-card-popover')?.addEventListener('folio-close', ribbon.restore);
+    return ribbon;
+  }
+
+  function closeTools(restoreFocus = false) {
+    table?.closeTools?.();
+    if (!tools) return;
+    const { panel, anchor, life, resize } = tools;
+    tools = null;
+    panel.dispatchEvent(new (panel.ownerDocument.defaultView as ViewWindow).Event('folio-close'));
+    delete host.dataset.styling;
+    life.abort();
+    resize?.disconnect();
+    if (anchor.hasAttribute('aria-haspopup')) anchor.setAttribute('aria-expanded', 'false');
+    else anchor.removeAttribute('aria-expanded');
+    panel.remove();
+    if (restoreFocus && anchor.isConnected) anchor.focus({ preventScroll: true });
+  }
+
+  function showTools(type: string, label: string, anchor: HTMLElement, render: (drawer:HTMLElement)=>HTMLElement|void) {
+    if (disposed || editor || !ctx.selected || !anchor?.isConnected) return false;
+    if (tools?.type === type) {
+      closeTools(true);
+      return true;
+    }
+    closeTools();
+    const dom = host.ownerDocument;
+    const win = (dom.defaultView as ViewWindow);
+    const view = host.closest('.fc-view');
+    const panel = control(element(view || dom.body, 'div', 'folio-card-popover'));
+    panel.dataset.tool = type;
+    // While its colour or border is being chosen, the card shows its own border, not the selection's.
+    const styling = ['color', 'font', 'border'].includes(type);
+    if (styling) host.dataset.styling = 'true';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', label);
+    panel.tabIndex = -1;
+    anchor.setAttribute('aria-expanded', 'true');
+    const header = element(panel, 'div', 'folio-popover-header');
+    element(header, 'strong', null, label);
+    button(header, '×', () => closeTools(true), 'folio-popover-close', '关闭设置');
+    const drawer = element(panel, 'div', 'folio-popover-body');
+    const initialFocus = render(drawer);
+    // The panel is placed beside its anchor once. Choices inside it can resize the card (a
+    // mind-map theme, a font size) and move the anchor with it; the panel then stays where it
+    // was opened, only kept inside the view, so the next choice is still under the pointer.
+    // Panning or zooming the board closes it, and a window or view resize places it afresh.
+    let placed: (Point & {bottom?:number}) | null = null;
+    const keepInView = (position: Point & {bottom?:number}) => {
+      const bounds = view?.getBoundingClientRect();
+      const left = Math.max(0, bounds?.left ?? 0) + 6;
+      const right = Math.min(win.innerWidth, bounds?.right ?? win.innerWidth) - 6;
+      const top = Math.max(0, bounds?.top ?? 0) + 6;
+      const bottom = Math.min(win.innerHeight, bounds?.bottom ?? win.innerHeight) - 6;
+      const rect = panel.getBoundingClientRect();
+      const dx = Math.min(0, right - (position.x + rect.width)) || Math.max(0, left - position.x);
+      // Expanding the legacy colours above a toolbar grows away from the card.
+      const y = position.bottom == null ? position.y : position.bottom - rect.height;
+      const dy = Math.min(0, bottom - (y + rect.height)) || Math.max(0, top - y);
+      panel.style.left = parseFloat(panel.style.left || '0') + (position.x + dx - rect.left) + 'px';
+      panel.style.top = parseFloat(panel.style.top || '0') + (y + dy - rect.top) + 'px';
+    };
+    const reposition = (fresh = false) => {
+      if (!anchor.isConnected || anchor.closest('[hidden]')) {
+        closeTools();
+        return;
+      }
+      if (placed && fresh !== true) {
+        keepInView(placed);
+        return;
+      }
+      if (styling && anchor.parentElement) {
+        const target = anchor.getBoundingClientRect();
+        const group = anchor.parentElement.getBoundingClientRect();
+        const above = target.bottom <= host.getBoundingClientRect().top;
+        const left = (group.left + group.right - panel.offsetWidth) / 2;
+        positionPopup(panel, { left, top: target.top, bottom: target.bottom },
+          { within: view, side: above ? 'above' : 'below', preferredRoom: 200 });
+      } else positionPopup(panel, anchor, { within: view });
+      const rect = panel.getBoundingClientRect();
+      placed = { x: rect.left, y: rect.top };
+      if (styling && rect.bottom <= anchor.getBoundingClientRect().top) placed.bottom = rect.bottom;
+    };
+    const replace = () => reposition(true);
+    const life = new win.AbortController();
+    const resize = win.ResizeObserver && new win.ResizeObserver(() => reposition());
+    tools = { type, panel, anchor, life, resize, reposition };
+    if (panel.showPopover) {
+      panel.setAttribute('popover', 'manual');
+      panel.showPopover();
+    }
+    reposition();
+    if (!tools) return false;
+    resize?.observe(panel);
+    // A ResizeObserver also reports once when it starts; only a real change of the view's size
+    // places the panel afresh (that first report can arrive after a choice moved the anchor).
+    let viewSize = view && `${view.clientWidth}x${view.clientHeight}`;
+    const viewResize = view && win.ResizeObserver && new win.ResizeObserver(() => {
+      const size = `${view.clientWidth}x${view.clientHeight}`;
+      if (size === viewSize) return;
+      viewSize = size;
+      replace();
+    });
+    if (view) viewResize?.observe(view);
+    life.signal.addEventListener('abort', () => viewResize?.disconnect());
+    win.addEventListener('resize', replace, { signal: life.signal });
+    dom.addEventListener('pointerdown', (event) => {
+      if (!panel.contains((event.target as Node | null)) && !anchor.contains((event.target as Node | null))) closeTools();
+    }, { capture: true, signal: life.signal });
+    panel.addEventListener('focusout', (event) => {
+      const next = event.relatedTarget;
+      if (next && !panel.contains((next as Node)) && !anchor.contains((next as Node))) closeTools();
+    });
+    panel.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeTools(true);
+    });
+    (initialFocus || panel).focus({ preventScroll: true });
+    return true;
+  }
+
+  function openTopicTools(anchor: HTMLElement) {
+    const mm = readMindmap(node.folio);
+    if (!mm) return false;
+    const id = selectedTopic || mm.root.id;
+    const topic = findTopic(mm.root, id)?.topic || summaryOfTopic(mm, id)?.topic;
+    if (!topic) return false;
+    return showTools('topic', '主题操作', anchor, (drawer) => topicActions(drawer, mm, topic));
+  }
+
+  function getTools(): ToolCommand[] {
+    if (disposed || editor) return [];
+    const kind = cardKind(node);
+    const toolsForCard: ToolCommand[] = [];
+    if (kind === 'mindmap') {
+      const mm = readMindmap(node.folio);
+      if (mm) toolsForCard.push(
+        { label: '脑图设置', icon: 'network', popup: true, run: (anchor) => showTools('mindmap', '脑图设置', anchor, (drawer) => mapSettings(drawer, mm)) },
+        { label: '主题操作', icon: 'git-branch', popup: true, run: openTopicTools },
+        ...(selectedTopic ? [{ label: '主题样式', icon: 'palette', popup: true, run: openTopicStyle }] : []),
+      );
+    } else if (kind === 'swatch') {
+      toolsForCard.push(
+        { label: '编辑色卡', icon: 'palette', popup: true, run: (anchor) => showTools('swatch', '编辑色卡', anchor, swatchSettings) },
+        { label: '更换颜色', icon: 'pipette', run: () => pickSwatch() },
+        { label: '随机颜色', icon: 'shuffle', run: () => shuffleSwatch() },
+        { label: '拷贝色码', icon: 'copy', run: () => copySwatch(card?.querySelector('.folio-swatch-code')) },
+      );
+    } else if (kind === 'table') {
+      toolsForCard.push(...(table?.getTools() || []));
+    } else if (kind === 'drawing') {
+      toolsForCard.push({ label: '继续画', icon: 'pen-line', run: () => ctx.keepDrawing?.() });
+    } else if (kind === 'kanban') {
+      toolsForCard.push({ label: '添加列', icon: 'columns-3', run: () => (card?.querySelector('.folio-kb-addcol') as HTMLButtonElement)?.click() });
+    } else if (kind === 'calendar') {
+      const view = widgetUI().view;
+      const month = node.folio?.mode !== 'week';
+      const locked = node.folio?.locked === true;
+      toolsForCard.push(
+        { label: '回到今天', icon: 'calendar-check', run: () => view((folio) => { delete folio.anchor; }) },
+        { label: month ? '切换为周视图' : '切换为月视图', icon: month ? 'calendar-range' : 'calendar-days',
+          run: () => view((folio) => { if (month) folio.mode = 'week'; else delete folio.mode; }) },
+        { label: locked ? '解除锁定' : '锁定翻页', icon: locked ? 'lock' : 'lock-open', pressed: locked,
+          run: () => view((folio) => { if (locked) delete folio.locked; else folio.locked = true; }) },
+      );
+    } else if (EDITABLE.has(kind) || REFERENCE_TYPES.has(kind)) {
+      if (node.type === 'text' && CONVERTIBLE_TEXT.has(kind)) {
+        toolsForCard.push({
+          label: '文本类型', icon: 'repeat', popup: true,
+          run: (anchor) => showTools('type', '文本类型', anchor, (drawer) => {
+            for (const [next, label] of TEXT_KINDS) {
+              const option = button(drawer, label, () => {
+                const fields = textKindPatch(node, next);
+                if (!fields || patch(fields)) closeTools(true);
+              }, 'folio-type-option');
+              option.setAttribute('aria-pressed', String(cardKind(node) === next || (next === 'note' && cardKind(node) === 'text')));
+            }
+          }),
+        });
+      }
+      if (editTarget) {
+        const editLabel = kind === 'file' ? '更改文件' : REFERENCE_TYPES.has(kind) ? '更改网址'
+          : ['group', 'column'].includes(kind) ? '编辑标题' : '编辑内容';
+        // 更改文件 opens the system's file dialog; double-click still edits the path as text.
+        if (kind === 'file' && ctx.replaceFile) toolsForCard.push({ label: editLabel, icon: 'file-up', run: () => ctx.replaceFile?.() });
+        else toolsForCard.push({ label: editLabel, icon: 'pencil', run: edit });
+        if (kind === 'file' && isImagePath(node.file)) {
+          toolsForCard.push({ label: '图片', icon: 'image', popup: true, run: (anchor) => showTools('image', '图片', anchor, imageSettings) });
+          if (media.image) toolsForCard.push({ label: '裁剪', icon: 'crop', run: () => ctx.startCrop?.() });
+          if (node.folio?.showName === false) toolsForCard.push({
+            label: '打开图片', icon: 'external-link', run: () => navigateFile(ctx, string(node.file), string(node.subpath), false),
+          });
+        }
+        if (kind === 'file' && media.desc) {
+          toolsForCard.push({ label: string(node.folio?.caption) ? '编辑说明' : '添加说明', icon: 'captions', run: editDescription });
+          toolsForCard.push({ label: '信息', icon: 'info', popup: true, run: (anchor) => showTools('info', '信息', anchor, infoSettings) });
+        }
+        if (kind === 'column') toolsForCard.push({ label: '编辑容器正文', icon: 'align-left', run: editColumnBody });
+      }
+    }
+    // The shared look of every card, in one order on every toolbar (the board puts these in the
+    // middle section, after the card's own tools).
+    const tone = cardTone(node);
+    const colors = palette(node);
+    const ink = safeColor(node.folio?.fontColor);
+    const indicators: (colors:Partial<import("../ui/palette.ts").PaletteRecipe>)=>Record<string,string> = colors => ({
+      font: (ink && ink !== 'auto' ? ink : ink === 'auto' || kind === 'text' ? colors.ink : colors.body) || 'var(--text-normal)',
+      color: colors.fill || (kind === 'sticky' ? '#ffe68d' : 'var(--background-primary)'),
+      border: safeColor(node.folio?.borderColor) || (tone && colors.accent) || GRAPHITE,
+    });
+    const appearance = (type: "color"|"font"|"border", label: string, icon: string) => ({
+      paint: indicators(colors)[type], nightPaint: tone && indicators(tone.night)[type],
+      line: type === 'border' ? node.folio?.border || defaultBorder(kind, node) : undefined,
+      label, icon, popup: true, part: 'style', run: (anchor: HTMLButtonElement) => showTools(type, label, anchor, (drawer) =>
+        appearanceSettings(drawer, node, kind, type, patchColor, patchFolio, changeLook, () => styleRibbon(drawer, type))),
+    });
+    if (TEXT_STYLE_KINDS.has(kind)) toolsForCard.push(appearance('font', '字体与文字颜色', 'fc-style-font'));
+    if (kind !== 'mindmap') toolsForCard.push(appearance('color', '卡片颜色', 'paintbrush'));
+    toolsForCard.push(appearance('border', '边框', 'fc-style-edge'));
+    return toolsForCard;
+  }
+
+  function paintSelection() {
+    if (!card) return;
+    card.dataset.selected = String(Boolean(ctx.selected));
+    const kind = cardKind(node);
+    if ((kind === 'group' || kind === 'column') && editTarget?.firstChild && !node.label && !editor) {
+      editTarget.firstChild.textContent = ctx.selected ? LABELS[kind] : '';
+    }
+    if (kind === 'mindmap') paintTopics();
+  }
+
+  /**
+   * A grip beside the paragraph under the pointer of a selected text card. Dragging it moves the
+   * paragraph within the card, out onto the canvas as a new card, or into a note.
+   */
+  function mountParagraphGrip(body: HTMLElement) {
+    const doc = host.ownerDocument;
+    const grip = control(element(card, 'button', 'folio-para-grip'));
+    grip.type = 'button';
+    grip.hidden = true;
+    grip.setAttribute('aria-label', '拖动段落');
+    grip.title = '拖动段落：在卡片内调整顺序，拖到画布上成为新卡片，拖到另一张文本上并入';
+    ctx.icon?.(grip, 'grip-vertical');
+    let current = -1;
+    let dragging = false;
+    // Only when the rendered blocks line up one to one with the source blocks.
+    const blockElements = () => {
+      const rendered = body.querySelector(':scope > .folio-card-rendered');
+      if (!rendered) return null;
+      const elements = [...rendered.children];
+      const blocks = markdownBlocks(node.text);
+      return blocks.length && elements.length === blocks.length ? elements : null;
+    };
+    const place = (el: Element) => {
+      const zoom = ctx.zoom?.() || 1;
+      const top = (el.getBoundingClientRect().top - card.getBoundingClientRect().top) / zoom;
+      grip.style.top = `${Math.max(0, top)}px`;
+      grip.hidden = false;
+    };
+    body.addEventListener('pointermove', (event) => {
+      if (dragging) return;
+      const elements = !ctx.selected || editor ? null : blockElements();
+      if (!elements) {
+        grip.hidden = true;
+        return;
+      }
+      const index = elements.findIndex((el) => {
+        const rect = el.getBoundingClientRect();
+        return event.clientY >= rect.top - 6 && event.clientY <= rect.bottom + 6;
+      });
+      if (index < 0) return;
+      current = index;
+      place(elements[index]);
+    });
+    card.addEventListener('pointerleave', (event) => {
+      if (!dragging && event.relatedTarget !== grip) grip.hidden = true;
+    });
+    grip.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || editor) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const elements = blockElements();
+      const taken = elements && current >= 0 ? takeBlock(node.text, current) : null;
+      if (!elements || !taken) return;
+      const from = current;
+      const startX = event.clientX;
+      const startY = event.clientY;
+      let ghost: HTMLElement | null = null;
+      let line: HTMLElement | null = null;
+      let to = -1;
+      dragging = true;
+      elements[from].classList.add('folio-para-source');
+      const inside = (e: PointerEvent) => {
+        const rect = card.getBoundingClientRect();
+        return e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
+      };
+      const move = (e: PointerEvent) => {
+        if (!ghost) {
+          if (Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
+          ghost = element(doc.body, 'div', 'folio-para-ghost');
+          element(ghost, 'span', 'folio-para-ghost-text', taken.block.split('\n')[0].replace(/^\s*(?:#{1,6}\s+|[-*+]\s+(?:\[.\]\s+)?|>\s*)/, '').slice(0, 48) || '段落');
+          element(ghost, 'span', 'folio-para-ghost-hint');
+          line = element(doc.body, 'div', 'folio-para-drop-line');
+        }
+        ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`;
+        const hint = ghost.querySelector('.folio-para-ghost-hint');
+        if (!hint || !line) return;
+        if (inside(e)) {
+          ctx.paragraphHint?.(null);
+          to = elements.length;
+          for (let i = 0; i < elements.length; i++) {
+            const rect = elements[i].getBoundingClientRect();
+            if (e.clientY < rect.top + rect.height / 2) {
+              to = i;
+              break;
+            }
+          }
+          const before = elements[to - 1]?.getBoundingClientRect();
+          const after = elements[to]?.getBoundingClientRect();
+          const box = body.getBoundingClientRect();
+          const y = before && after ? (before.bottom + after.top) / 2 : before ? before.bottom + 3 : after.top - 3;
+          Object.assign(line.style, { left: `${box.left + 6}px`, top: `${y - 1}px`, width: `${Math.max(8, box.width - 12)}px` });
+          line.hidden = to === from || to === from + 1;
+          hint.textContent = '调整顺序';
+        } else {
+          to = -1;
+          line.hidden = true;
+          hint.textContent = ctx.paragraphHint?.(e) === 'merge' ? '并入文本' : '新卡片';
+        }
+      };
+      trackCardDrag(doc, interactionSignal(), move, (e) => {
+        if (!ghost) return;
+        if (to >= 0) {
+          const text = moveBlock(node.text, from, to);
+          if (text !== node.text) patch({ text });
+        } else ctx.dropParagraph?.(e, taken.block, taken.rest);
+      }, () => {
+        ghost?.remove();
+        line?.remove();
+        ctx.paragraphHint?.(null);
+        dragging = false;
+        elements[from].classList.remove('folio-para-source');
+        grip.hidden = true;
+      }, true);
+    });
+  }
+
+  /** The toolkit the kanban and calendar views draw with. */
+  function widgetUI(): CalendarUi {
+    return {
+      state: widgetState,
+      interactionSignal,
+      el: element,
+      control,
+      armOnPress,
+      icon: (el, name) => ctx.icon?.(el, name),
+      markdown: (el, text) => markdown(el, text, ctx, undefined, true),
+      selected: () => Boolean(ctx.selected),
+      select: () => { if (!ctx.selected) ctx.select?.(); },
+      setText: (text) => patch({ text }),
+      change: (fn) => patch(calendarPatch(node, fn)),
+      view: (fn) => {
+        const fields = calendarPatch(node, fn);
+        node = { ...node, ...fields };
+        inputContext.patch(fields, { history: false });
+        redraw();
+        ctx.onToolsChange?.();
+      },
+      redraw,
+      panel: (type, label, anchor, render) => showTools(type, label, anchor, render),
+      closePanel: () => closeTools(),
+      nodes: () => ctx.nodes?.() || [],
+      patchNode: (id, fields) => ctx.patchNode?.(id, fields),
+      reveal: (id) => ctx.reveal?.(id),
+      presetColor,
+      optionStrip,
+      imageUrl: (path) => {
+        const file = ctx.app?.vault?.getAbstractFileByPath?.(path);
+        return isVaultFile(file) ? ctx.app?.vault.getResourcePath?.(file) || '' : '';
+      },
+    };
+  }
+
+  /** Dated to-dos in other cards, so a calendar redraws when one of them changes. */
+  function datedTaskSignature() {
+    return JSON.stringify((ctx.nodes?.() || []).filter((n) => n.id !== node.id).flatMap(datedTasks)
+      .map(({ key, date, label, done, color }) => [key, date, label, done, color]));
+  }
+
+  function redraw() {
+    if (disposed || editor || widgetState.editing) return;
+    interactions?.abort();
+    interactions = undefined;
+    const kind = cardKind(node);
+    const safeKind = SUPPORTED.has(kind) ? kind : 'unsupported';
+    table?.dispose();
+    table = null;
+    gif?.destroy();
+    gif = null;
+    media = {};
+    host.replaceChildren();
+    card = element(host, 'div', `folio-card folio-card-${safeKind}`);
+    card.dataset.kind = safeKind;
+    // A card inside a container answers its first press through the container, whatever it holds
+    // (a table's cells, a map's topics, a link): the press picks and drags the container.
+    inertUntilSelected(card, () => Boolean(ctx.pressGoesOuter?.()));
+    applyAppearance(card, node, kind);
+    cardBorder(card, node, kind);
+    const body = element(card, 'div', 'folio-card-body');
+    if (CONVERTIBLE_TEXT.has(kind) && node.folio?.textAlign && TEXT_ALIGNMENT.some(([align]) => align === node.folio?.textAlign)) {
+      body.style.textAlign = node.folio.textAlign;
+    }
+    editTarget = null;
+    columnBody = null;
+    bodyWatch?.disconnect();
+    bodyWatch = null;
+    topicRects = new Map();
+    if (kind === 'mindmap') {
+      const mm = readMindmap(node.folio);
+      if (mm) {
+        topicRects = drawMindmap(body, node, mm, {
+          boardOwnsPointer: () => Boolean(ctx.boardOwnsPointer?.()),
+          select: (id, focus) => {
+            if (!ctx.selected) ctx.select?.();
+            selectTopic(id);
+            if (focus) focusTopic(id);
+          },
+          canPick: () => Boolean(ctx.selected && selectedTopic && !ctx.boardOwnsPointer?.()),
+          pick: pickTopic,
+          edit: (topic) => editTopic(topic.id),
+          editBoundary,
+          drag: dragTopic,
+          change: (id, action) => changeTopic(id, action, undefined, { focus: true }),
+        });
+        if (selectedTopic && !topicRects.has(selectedTopic)) selectedTopic = mm.root.id;
+        for (const id of pickedTopics) if (!topicRects.has(id)) pickedTopics.delete(id);
+      } else {
+        element(body, 'div', 'folio-card-muted', '无法读取此思维导图。');
+        if (node.text) element(body, 'div', 'folio-card-fallback', node.text);
+      }
+    } else if (kind === 'table') {
+      table = ctx.renderTable(body, node, ctx);
+    } else if (kind === 'drawing') {
+      renderDrawing(body, node);
+    } else if (kind === 'group' || kind === 'column') {
+      editTarget = renderGroup(card, body, node, ctx, kind);
+      if (kind === 'column') {
+        const source = string(node.folio?.description);
+        columnBody = element(body, 'div', 'folio-column-description');
+        columnBody.style.setProperty('--folio-column-body', columnBodyHeight(node) + 'px');
+        columnBody.classList.toggle('has-description', Boolean(source.trim()));
+        if (source.trim()) {
+          markdown(element(columnBody, 'div', 'folio-column-text'), source, ctx);
+          watchColumnBody();
+        }
+        columnBody.addEventListener('dblclick', (event) => {
+          if ((event.target as HTMLElement).closest('a,button,input,textarea,select')) return;
+          event.stopPropagation();
+          editColumnBody();
+        });
+      }
+    } else if (kind === 'file') {
+      media = renderFile(body, node, ctx) || {};
+      editTarget = body;
+      media.desc?.addEventListener('dblclick', (event) => {
+        if ((event.target as HTMLElement).closest('a, button, input')) return;
+        event.stopPropagation();
+        editDescription();
+      });
+      if (media.gif && media.image) gif = new GifPlayer(media.image, card, { read: media.read, icon: ctx.icon, control });
+      if (media.zoom) {
+        // Keep the magnifier on the picture's own corner (a link or caption may sit around it).
+        const zoom = media.zoom;
+        const place = () => {
+          const picture = media.image;
+          if (!picture?.isConnected) return;
+          zoom.style.right = `${Math.max(0, body.clientWidth - picture.offsetLeft - picture.offsetWidth)}px`;
+          zoom.style.bottom = `${Math.max(0, body.clientHeight - picture.offsetTop - picture.offsetHeight)}px`;
+        };
+        card.addEventListener('pointerenter', place);
+        place();
+      }
+    } else if (kind === 'link' || kind === 'bookmark') {
+      renderLink(body, node);
+      editTarget = body;
+    } else if (kind === 'swatch') {
+      renderSwatch(body);
+      editTarget = body;
+    } else if (kind === 'kanban') {
+      renderKanban(body, node, widgetUI());
+      inertUntilSelected(body);
+    } else if (kind === 'calendar') {
+      taskSignature = datedTaskSignature();
+      renderCalendar(body, node, widgetUI());
+      inertUntilSelected(body);
+    } else if (EDITABLE.has(kind)) {
+      editTarget = renderText(body, node, ctx, kind);
+      if (editTarget && node.type === 'text' && CONVERTIBLE_TEXT.has(kind)) mountParagraphGrip(body);
+    } else {
+      element(body, 'div', 'folio-card-muted', `未支持的卡片类型 · ${string(kind) || '未知'}`);
+      const fallback = string(node.text) || string(node.label) || string(node.file) || string(node.url);
+      if (fallback) element(body, 'div', 'folio-card-fallback', fallback);
+    }
+    paintSelection();
+    if (editTarget) editTarget.addEventListener('dblclick', (event) => {
+      if (!(event.target as HTMLElement).closest('a, button, input, select, textarea')) {
+        event.stopPropagation();
+        edit();
+      }
+    });
+  }
+
+  function startEditor(target: HTMLElement, source: string, label: string, save: SaveEdit, options: EditOptions = {}) {
+    if (editor || !target || disposed) return false;
+    closeTools();
+    target.replaceChildren();
+    const pane = options.reference ? element(target, 'div', 'folio-author-pane') : target;
+    // Markdown bodies edit in Obsidian's live preview; single-line fields and plain hosts use inputs.
+    const live = options.toolbar && !options.singleLine && !options.reference && ctx.app
+      ? createLiveEditor(ctx.app, pane, { value: source, file: ctx.file }) : null;
+    if (live) control(live.dom);
+    const input: EditorInput = (live || control(element(pane, options.singleLine ? 'input' : 'textarea', 'folio-card-editor')) as EditorInput);
+    if (options.singleLine) (input as HTMLInputElement).type = 'text';
+    if (options.reference) (input as HTMLInputElement | HTMLTextAreaElement).placeholder = options.reference === 'file' ? '资料/笔记.md#标题' : 'https://example.com';
+    if (!live) input.value = source;
+    input.setAttribute('aria-label', label);
+    const active: ActiveEditor = { input, source, save, options, live, target };
+    editor = active;
+    card.dataset.editing = 'true';
+    // Styles that depend on an open editor follow these classes.
+    target.classList.add('folio-editing-host');
+    host.closest('.fc-frame')?.classList.add('is-card-editing');
+    // A text card grows while its text outgrows it (the board keeps it out of the undo history).
+    const growing = node.type === 'text' && CONVERTIBLE_TEXT.has(cardKind(node)) && !options.singleLine;
+    if (growing) {
+      const grow = () => {
+        const body = card?.querySelector('.folio-card-body');
+        if (!body || editor !== active || !body.isConnected) return;
+        const extra = Math.ceil(body.scrollHeight - body.clientHeight);
+        if (extra > 1) ctx.grow?.(node.height + extra);
+      };
+      input.addEventListener('input', () => window.setTimeout(grow, 0));
+    }
+    if (options.onInput) input.addEventListener('input', () => window.setTimeout(() => editor === active && options.onInput?.(), 0));
+    const view = host.closest('.fc-view');
+    const portal = view || host.ownerDocument.body;
+    const lifecycle = new (host.ownerDocument.defaultView as ViewWindow).AbortController();
+    let inkMenu: {panel:HTMLElement,anchor:HTMLElement,from:number,to:number}|null;
+    const closeInk = () => {
+      if (!inkMenu) return;
+      inkMenu.anchor.setAttribute('aria-expanded', 'false');
+      inkMenu.panel.remove();
+      inkMenu = null;
+      delete pane.dataset.previewInk;
+      pane.style.removeProperty('--folio-selection-color');
+      pane.style.removeProperty('--folio-selection-bg');
+    };
+    const openInk = (anchor: HTMLElement, role: "inline"|"highlight") => {
+      const toggle = inkMenu?.anchor === anchor;
+      closeInk();
+      if (toggle) return;
+      const from = input.selectionStart, to = input.selectionEnd;
+      const range = inlineRange(input.value, from, to);
+      const panel = control(element(portal, 'div', 'folio-card-popover'));
+      panel.dataset.tool = 'inline-color';
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-label', anchor.getAttribute('aria-label') || (role === 'inline' ? '选区字色' : '选区高亮'));
+      anchor.setAttribute('aria-expanded', 'true');
+      inkMenu = { panel, anchor, from, to };
+      panel.addEventListener('pointerdown', event => event.preventDefault());
+      panel.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          event.preventDefault();
+          input.focus({ preventScroll: true });
+          closeInk();
+        }
+      });
+      const body = element(panel, 'div', 'folio-popover-body');
+      if (!range) element(body, 'span', null, '请选择同一行内的文字，避开 HTML 标签。');
+      else {
+        const bg = surfaceHex(card);
+        const foreground = range.inline || surfaceHex(card, 'color');
+        const highlight = role === 'highlight';
+        colorRibbon(body, role, {
+          background: !highlight && range.highlight || bg, foreground,
+          current: range[role], label: highlight ? '选区高亮' : '选区字色',
+          reset: highlight ? '清除高亮' : '跟随正文',
+          preview(value) {
+            if (!value) { delete pane.dataset.previewInk; return; }
+            pane.dataset.previewInk = 'true';
+            pane.style.setProperty('--folio-selection-color', highlight ? foreground ?? null : value);
+            pane.style.setProperty('--folio-selection-bg', highlight ? value : range.highlight || bg || 'transparent');
+          },
+          choose(value) {
+            if (editor !== active || input.selectionStart !== from || input.selectionEnd !== to) return false;
+            const next = inlineEdit(range, role, value ?? '');
+            closeInk();
+            input.focus({ preventScroll: true });
+            if (next.insert !== input.value.slice(next.from, next.to)) {
+              active.formatted = true;
+              input.setRangeText(next.insert, next.from, next.to, 'select');
+              input.setSelectionRange(next.start, next.end);
+              reposition();
+            }
+            return true;
+          },
+        });
+      }
+      showFloating(panel);
+      positionPopup(panel, anchor, { within: view, side: 'above' });
+    };
+    let slash: HTMLElement | null;
+    let commandStart: number;
+    let commandIndex = 0;
+    let commands: string[][] = [];
+    const toolbar = options.toolbar ? control(element(portal, 'div', 'folio-author-tools')) : null;
+    if (toolbar) showFloating(toolbar);
+    const hideSlash = () => {
+      slash?.remove();
+      slash = null;
+    };
+    const reposition = () => {
+      const zoom = ctx.zoom?.() || 1;
+      if (toolbar) {
+        if (inkMenu && (input.selectionStart !== inkMenu.from || input.selectionEnd !== inkMenu.to || slash)) closeInk();
+        toolbar.hidden = Boolean(slash) || input.selectionStart === input.selectionEnd;
+        if (!toolbar.hidden)
+          positionPopup(toolbar, textCaret(input, input.selectionStart, zoom), { within: view, side: 'above' });
+      }
+      if (slash) positionPopup(slash, textCaret(input, commandStart, zoom), { within: view, preferredRoom: 100 });
+    };
+    active.reposition = reposition;
+    active.removeUI = () => {
+      closeInk();
+      lifecycle.abort();
+      toolbar?.remove();
+      hideSlash();
+      live?.destroy();
+    };
+    const run = (action: string) => {
+      closeInk();
+      const { value, start, end } = markdownEdit(input.value, input.selectionStart, input.selectionEnd, action);
+      active.formatted ||= value !== input.value;
+      input.value = value;
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(start, end);
+    };
+    const chooseSlash = (action: string) => {
+      const end = input.selectionEnd;
+      input.setRangeText('', commandStart, end, 'end');
+      hideSlash();
+      run(action);
+    };
+    const selectCommand = (index: number) => {
+      if (!slash) return;
+      commandIndex = index;
+      Array.from(slash.querySelectorAll('button')).forEach((option, i) => {
+        option.classList.toggle('is-active', i === index);
+      });
+    };
+    const updateSlash = (event: Event & {isComposing?:boolean}) => {
+      if (event.isComposing) return;
+      const end = input.selectionEnd;
+      const match = input.selectionStart === end && input.value.slice(0, end).match(/(?:^|\s)([/、])([^\s/、]{0,23})$/);
+      if (!match) {
+        hideSlash();
+        return;
+      }
+      const query = match[2].toLowerCase();
+      commandStart = end - query.length - 1;
+      commands = SLASH_COMMANDS.filter(([action, title, , keys]) => `${action} ${title} ${keys}`.includes(query));
+      if (!slash) {
+        slash = control(element(portal, 'div', 'folio-slash-menu'));
+        slash.setAttribute('aria-label', '创建内容');
+        slash.setAttribute('role', 'group');
+        showFloating(slash);
+      }
+      slash.replaceChildren();
+      for (const [index, [action, title, icon]] of commands.entries()) {
+        const entry = button(slash, '', () => chooseSlash(action), null, title);
+        ctx.icon?.(entry, icon);
+        element(entry, 'span', null, title);
+        entry.tabIndex = -1;
+        entry.addEventListener('pointerdown', (e) => e.preventDefault());
+        entry.addEventListener('pointerenter', () => selectCommand(index));
+      }
+      if (!commands.length) element(slash, 'div', 'folio-slash-empty', '没有匹配的命令');
+      selectCommand(0);
+      reposition();
+    };
+    if (toolbar) {
+      toolbar.setAttribute('role', 'toolbar');
+      toolbar.setAttribute('aria-label', 'Markdown 格式');
+      for (const [action, fallback, title, key, icon] of AUTHORING) {
+        const command = button(toolbar, '', () => { hideSlash(); run(action); }, null, title);
+        ctx.icon?.(command, icon);
+        if (!command.querySelector('svg')) command.textContent = fallback;
+        command.addEventListener('pointerdown', (event) => event.preventDefault());
+        // The board's tooltip shows the name and key (one tooltip, not the host's plus a title).
+        command.dataset.fcTip = '';
+        command.dataset.key = `⌘ ${key}`;
+        command.setAttribute('aria-keyshortcuts', `Control+${key} Meta+${key}`);
+      }
+      for (const [role, label, icon] of ([['inline', '选区字色', 'fc-style-font'], ['highlight', '选区高亮', 'highlighter']] as const)) {
+        const anchor = button(toolbar, '', () => openInk(anchor, role), 'folio-ink-command', label);
+        ctx.icon?.(anchor, icon);
+        if (!anchor.querySelector('svg')) anchor.textContent = role === 'inline' ? 'A' : '▰';
+        anchor.setAttribute('aria-haspopup', 'dialog');
+        anchor.setAttribute('aria-expanded', 'false');
+        anchor.addEventListener('pointerdown', event => event.preventDefault());
+      }
+      input.addEventListener('input', closeInk);
+      input.addEventListener('scroll', closeInk);
+      input.addEventListener('input', updateSlash);
+      input.addEventListener('compositionend', updateSlash);
+      input.addEventListener('click', () => { hideSlash(); reposition(); });
+      input.addEventListener('select', reposition);
+      input.addEventListener('pointerup', reposition);
+      input.addEventListener('keyup', reposition);
+      input.addEventListener('scroll', reposition);
+    }
+    if (options.reference) {
+      const apply = button(pane, '应用', () => finishFromInput(true), 'folio-reference-save');
+      apply.addEventListener('pointerdown', (event) => event.preventDefault());
+      input.addEventListener('input', () => (input as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(''));
+    }
+
+    function finishFromInput(doSave: boolean) {
+      if (doSave && options.reference && input.value !== source && !referenceFields(options.reference, input.value)) {
+        (input as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(options.reference === 'file' ? '请输入相对于当前库的文件路径。' : '请输入 HTTP 或 HTTPS 地址。');
+        (input as HTMLInputElement | HTMLTextAreaElement).reportValidity();
+        input.focus({ preventScroll: true });
+        return;
+      }
+      finish(doSave);
+      if (options.topicId) focusTopic(options.topicId);
+      else focusBoard();
+    }
+
+    editorSubmissions.set(input, () => finishFromInput(true));
+    if (live) editorSubmissions.set(live.contentDOM, () => finishFromInput(true));
+    input.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (event.isComposing || (event as { keyCode?: number }).keyCode === 229) return;
+      if (inkMenu && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeInk();
+        return;
+      }
+      if (slash && !event.metaKey && !event.ctrlKey && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === 'Escape' || !commands.length) hideSlash();
+        else if (event.key === 'Enter' || event.key === 'Tab') chooseSlash(commands[commandIndex][0]);
+        else {
+          selectCommand((commandIndex + commands.length + (event.key === 'ArrowDown' ? 1 : -1)) % commands.length);
+          slash.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
+        }
+        return;
+      }
+      if (slash && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) hideSlash();
+      const topicCommand = options.topicId && mapKeyboardAction(event);
+      if (options.topicId && (topicCommand === 'add' || topicCommand === 'sibling')) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) {
+          finish();
+          changeTopic(options.topicId, topicCommand, '新主题', { editNew: true });
+        }
+        return;
+      }
+      const shortcut = options.toolbar && authoringShortcut(event);
+      if (shortcut) {
+        event.preventDefault();
+        event.stopPropagation();
+        hideSlash();
+        run(shortcut);
+        return;
+      }
+      const confirm = event.key === 'Enter' && (options.singleLine || event.ctrlKey || event.metaKey);
+      if (event.key === 'Escape' || confirm) {
+        event.preventDefault();
+        event.stopPropagation();
+        finishFromInput(event.key !== 'Escape');
+        return;
+      }
+      // The live editor's keydown listener runs before its keymap, so typing passes on to it here
+      // and is kept from the board once the editor has seen it (below).
+      if (!live && (!(event.ctrlKey || event.metaKey) || ['a', 'c', 'v', 'x', 'z', 'y'].includes(event.key.toLowerCase()))) {
+        event.stopPropagation();
+      }
+    });
+    live?.dom.addEventListener('keydown', (event) => {
+      if (!(event.ctrlKey || event.metaKey) || ['a', 'c', 'v', 'x', 'z', 'y'].includes(event.key.toLowerCase())) {
+        event.stopPropagation();
+      }
+    });
+    // Obsidian's own popups (link suggestions, menus) belong to the live editor too.
+    const belongsToEditor = (target: EventTarget | null) => pane.contains((target as Node | null)) || toolbar?.contains((target as Node | null)) || inkMenu?.panel.contains((target as Node | null)) || slash?.contains((target as Node | null))
+      || Boolean(live && (target as Element | null)?.closest?.('.suggestion-container, .menu, .modal-container'));
+    const handleFocusOut = ({ relatedTarget }: FocusEvent) => {
+      if (editor === active && !belongsToEditor(relatedTarget)) finish();
+    };
+    input.addEventListener('blur', handleFocusOut);
+    host.ownerDocument.addEventListener('pointerdown', (event) => {
+      if (editor === active && !belongsToEditor(event.target)) finish();
+    }, { capture: true, signal: lifecycle.signal });
+    for (const surface of ([pane, toolbar].filter(Boolean) as HTMLElement[])) {
+      surface.addEventListener('focusout', handleFocusOut);
+      surface.addEventListener('keydown', (event) => {
+        if (event.target !== input && !live?.dom.contains((event.target as Node | null)) && event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          input.focus({ preventScroll: true });
+        }
+      });
+    }
+    input.focus({ preventScroll: true });
+    // Focus handlers can synchronously close the editor or move to another view.
+    if (editor !== active || disposed) return false;
+    input.setSelectionRange(options.selectAll ? 0 : source.length, source.length);
+    ctx.onEdit?.(true);
+    reposition();
+    return true;
+  }
+
+  /**
+   * The size this card's content asks for, when the card knows it better than a measurement of
+   * its box: a mind map's topics, a table's cells, a picture's proportions. `side` is the edge
+   * double-clicked (an east or west edge keeps a picture's height and fits its width). Null: measure.
+   */
+  function fitFields(side: string) {
+    const kind = cardKind(node);
+    if (kind === 'mindmap') {
+      const mm = readMindmap(node.folio);
+      return mm ? mindmapPatch(node, mm, mm) : null;
+    }
+    if (table) {
+      const size = table.measure?.(false);
+      return size?.width && size?.height ? { width: size.width, height: size.height } : null;
+    }
+    const picture = (card?.querySelector('.folio-file-preview') as (HTMLImageElement | (HTMLMediaElement & {naturalWidth?:never,naturalHeight?:never})) | null | undefined);
+    if (kind === 'file' && picture?.naturalWidth && picture.naturalHeight) {
+      const shown = cropOf(node);
+      const ratio = (picture.naturalHeight * shown.h) / (picture.naturalWidth * shown.w);
+      const framed = node.folio?.showName !== false;
+      const chromeW = framed ? FILE_CHROME.width : 0;
+      const chromeH = (framed ? FILE_CHROME.height : 0) + (Number(node.folio?.captionHeight) || 0);
+      if (/^[ew]$/.test(side)) {
+        const width = Math.max(24, Math.round((node.height - chromeH) / ratio)) + chromeW;
+        return { width, height: node.height };
+      }
+      return { width: node.width, height: Math.max(24, Math.round((node.width - chromeW) * ratio)) + chromeH };
+    }
+    return null;
+  }
+
+  /**
+   * A board, calendar and the like answer only once their card is selected: before that a press
+   * anywhere in them selects the card and can drag it, and the click that follows does nothing.
+   */
+  function inertUntilSelected(body: HTMLElement, when = () => true) {
+    body.addEventListener('pointerdown', (event) => {
+      if (ctx.selected || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (ctx.boardOwnsPointer?.() || !when()) return;
+      event.stopPropagation();
+      event.preventDefault();
+      // The click that ends this press comes right after its pointerup; no later click is touched.
+      const swallow = (click: MouseEvent) => { click.stopPropagation(); click.preventDefault(); };
+      body.addEventListener('click', swallow, { capture: true, once: true });
+      const win = (body.ownerDocument.defaultView as ViewWindow);
+      win.addEventListener('pointerup', () => win.setTimeout(() => body.removeEventListener('click', swallow, { capture: true }), 0),
+        { capture: true, once: true, signal: interactionSignal() });
+      ctx.move?.(event);
+    }, { capture: true });
+  }
+
+  // ---- Container body: a band under the title as tall as its text ----
+
+  /** The band's height for its content: the editor while editing, else the rendered text. */
+  function measureColumnBody() {
+    if (!columnBody?.isConnected) return 0;
+    if (editor) return Math.ceil(columnBody.offsetHeight);
+    const text = (columnBody.querySelector('.folio-column-text') as HTMLElement);
+    if (!text) return 0;
+    const style = getComputedStyle(columnBody);
+    return Math.ceil(text.offsetHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom));
+  }
+  /** Record the band's height (no undo step of its own); the container restacks its cards. */
+  function fitColumnBody(height: number) {
+    if (!height || Math.abs(height - columnBodyHeight(node)) <= 1) return;
+    columnBody?.style.setProperty('--folio-column-body', height + 'px');
+    patchFolio({ descriptionHeight: height }, { history: false, layout: true });
+  }
+  /** Leave `folio.descriptionHeight` as `value` (absent when undefined), quietly, restacking the cards. */
+  function setColumnBodyHeight(value: number | undefined) {
+    if (node.folio?.descriptionHeight === value) return;
+    const folio = { ...node.folio };
+    if (value === undefined) delete folio.descriptionHeight;
+    else folio.descriptionHeight = value;
+    patch({ folio }, { history: false, layout: true });
+  }
+  /**
+   * The rendered body re-wraps when the container's width changes: fit the band then, and once
+   * after the body was saved. Opening a canvas writes nothing (the first report only notes the width).
+   */
+  function watchColumnBody() {
+    if (!columnBody) return;
+    const win = (columnBody.ownerDocument.defaultView as ViewWindow);
+    const text = (columnBody.querySelector('.folio-column-text') as HTMLElement);
+    if (!win?.ResizeObserver || !text) return;
+    let width: number;
+    bodyWatch = new win.ResizeObserver(() => {
+      if (editor || disposed || !text.isConnected) return;
+      const next = Math.round(text.offsetWidth);
+      const widened = width !== undefined && next !== width;
+      width = next;
+      if (!widened && !bodyRefit) return;
+      // The rendered markdown can arrive after the first report: wait until the text has height.
+      if (text.offsetHeight > 0) bodyRefit = false;
+      fitColumnBody(measureColumnBody());
+    });
+    bodyWatch.observe(text);
+  }
+
+  function editColumnBody() {
+    if (!ctx.selected) ctx.select?.();
+    if (!columnBody) return false;
+    // Growing while typing is quiet; saving makes one undo step back to before the edit.
+    const mark = ctx.historyMark?.();
+    const original = node.folio?.descriptionHeight;
+    let measured = 0;
+    let saved = false;
+    const started = startEditor(columnBody, string(node.folio?.description), '编辑容器正文', (description) => {
+      saved = true;
+      const text = description.trim() ? description : undefined;
+      const folio = { ...node.folio, description: text };
+      if (text && measured) folio.descriptionHeight = measured;
+      else delete folio.descriptionHeight;
+      patch({ folio }, { base: mark?.source });
+      bodyRefit = Boolean(text);
+    }, {
+      toolbar: true,
+      onInput: () => {
+        measured = measureColumnBody();
+        fitColumnBody(measured);
+      },
+      // Left without a change: the canvas returns to exactly how it was.
+      onFinish: () => {
+        if (!saved && !ctx.restoreMark?.(mark ?? null)) setColumnBodyHeight(original);
+      },
+    });
+    if (started) {
+      measured = measureColumnBody();
+      fitColumnBody(measured);
+    }
+    return started;
+  }
+
+  function edit() {
+    if (editor) return true;
+    const kind = cardKind(node);
+    if (table) return table.edit();
+    if (kind === 'swatch') {
+      const anchor = ctx.toolAnchor?.('编辑色卡') || card;
+      return showTools('swatch', '编辑色卡', anchor, swatchSettings);
+    }
+    if (kind === 'mindmap') {
+      const mm = readMindmap(node.folio);
+      if (!mm) return false;
+      const target = (selectedTopic && topicRects.get(selectedTopic)) || topicRects.get(mm.root.id);
+      return target ? editTopic(target.topic.id) : false;
+    }
+    if (REFERENCE_TYPES.has(kind)) {
+      if (!editTarget) return false;
+      const source = kind === 'file' ? `${string(node.file)}${string(node.subpath)}` : string(node.url);
+      return startEditor(editTarget, source, kind === 'file' ? '文件路径' : '网址', (value) => {
+        const fields = referencePatch(node, kind, value);
+        if (fields) patch(fields);
+      }, { singleLine: true, reference: kind });
+    }
+    if (!EDITABLE.has(kind) || !editTarget) return false;
+    const field = kind === 'group' || kind === 'column' ? 'label' : 'text';
+    return startEditor(editTarget, string(node[field]), `编辑${LABELS[kind]}`,
+      (text, formatted) => patch({
+        [field]: text,
+        ...(kind === 'text' && formatted && !node.folio?.markdown ? { folio: { ...node.folio, markdown: true } } : {}),
+      }), { singleLine: field === 'label', toolbar: CONVERTIBLE_TEXT.has(kind) });
+  }
+
+  function finish(save = true) {
+    if (!editor) return false;
+    const active = editor;
+    editor = null;
+    const value = active.input.value;
+    const connected = active.input.isConnected;
+    active.target.classList.remove('folio-editing-host');
+    host.closest('.fc-frame')?.classList.remove('is-card-editing');
+    active.removeUI?.();
+    editorSubmissions.delete(active.input);
+    if (active.live) editorSubmissions.delete(active.live.contentDOM);
+    ctx.onEdit?.(false);
+    // Text typed into live preview was seen rendered; keep rendering it after editing.
+    const formatted = active.formatted || Boolean(active.live && hasMarkdownSyntax(value));
+    if (save && active.source !== value) active.save(value, formatted);
+    active.options.onFinish?.();
+    if (connected) redraw();
+    ctx.onToolsChange?.();
+    // A text card left empty is removed; undo brings it back.
+    if (!disposed && node.type === 'text' && CONVERTIBLE_TEXT.has(cardKind(node)) && isBlankText(node.text))
+      window.setTimeout(() => { if (!disposed) ctx.removeIfBlank?.(); }, 0);
+    return true;
+  }
+
+  function onClick(event: MouseEvent) {
+    const box = (event.target as Element).closest?.('.folio-card-rendered input.task-list-item-checkbox');
+    if (box && node.type === 'text' && EDITABLE.has(cardKind(node)) && !editor) {
+      // The n-th rendered box is the n-th to-do line of the source.
+      const boxes = [...(card?.querySelectorAll('.folio-card-rendered input.task-list-item-checkbox') || [])];
+      const line = taskLines(node.text)[boxes.indexOf(box)];
+      event.preventDefault();
+      event.stopPropagation();
+      if (line !== undefined) patch({ text: toggleTaskLine(node.text, line) });
+      return;
+    }
+    const link = ((event.target as Element).closest('.folio-card-rendered a') as HTMLAnchorElement);
+    if (!link) return;
+    if (link.classList.contains('internal-link')) {
+      const target = link.dataset.href || link.getAttribute('href') || '';
+      event.preventDefault();
+      event.stopPropagation();
+      const sourcePath = (link.closest('[data-source-path]') as HTMLElement)?.dataset.sourcePath;
+      if (target) navigateFile(ctx, target, '', event.metaKey || event.ctrlKey, sourcePath);
+    }
+  }
+
+  function onPointerDown(event: PointerEvent) {
+    if ((event.target as HTMLElement).closest('.folio-card-rendered a, .folio-card-rendered button, .folio-card-rendered input')) {
+      event.stopPropagation();
+    }
+  }
+
+  function topicInput(id: string) {
+    if (editTopic(id, true) && editor?.options.topicId === id) return editor.input;
+    return null;
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    const id = (event.target as HTMLElement).dataset?.topicId;
+    if (!id || !ctx.selected || editor || event.defaultPrevented) return;
+    const action = mapKeyboardAction(event);
+    if (!action) {
+      if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey ||
+          event.key === ' ' || Array.from(event.key).length !== 1) return;
+      const input = topicInput(id);
+      if (!input) return;
+      input.setRangeText(event.key, input.selectionStart, input.selectionEnd, 'end');
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (action === 'board') focusBoard();
+    else if (action === 'actions') {
+      selectTopic(id);
+      const anchor = ctx.toolAnchor?.('主题操作') || topicRects.get(id)?.el;
+      if (anchor) openTopicTools(anchor);
+    }
+    else if (action === 'edit') editTopic(id);
+    else if (action.startsWith('Arrow')) {
+      const target = nextVisibleTopic(topicRects, id, action);
+      if (target) {
+        selectTopic(target);
+        focusTopic(target);
+      }
+    } else if (!event.repeat && action === 'delete') {
+      const many = topicSelection();
+      if (many.length > 1) deleteTopics(many);
+      else changeTopic(id, action, undefined, { focus: true });
+    }
+    else if (!event.repeat) changeTopic(id, action, '新主题', { editNew: true });
+  }
+
+  host.addEventListener('click', onClick);
+  host.addEventListener('pointerdown', onPointerDown);
+  host.addEventListener('keydown', onKeyDown);
+  redraw();
+  if (ctx.editing) edit();
+  return {
+    edit,
+    editBody: () => cardKind(node) === 'column' && editColumnBody(),
+    fitFields,
+    columnGrowth() {
+      if (table) return table.measure(true).height;
+      const body = card.querySelector('.folio-card-body');
+      return body && body.scrollHeight > body.clientHeight ? body.scrollHeight + 2 : undefined;
+    },
+    editFocusedTopic(target: Element) {
+      if (ctx.selected && !editor && selectedTopic && topicRects.get(selectedTopic)?.el === target) return editTopic(selectedTopic);
+      return false;
+    },
+    finish: () => table ? table.finish() : finish(),
+    syncSelection: () => table?.syncSelection(),
+    handleCopy: (e: ClipboardEvent, cut: boolean) => copyTopics(e, cut) || (!cut && Boolean(table?.handleCopy(e))),
+    handlePaste: (e: ClipboardEvent, bundle: boolean) => pasteTopics(e, bundle) || (!bundle && Boolean(table?.handlePaste(e))),
+    getTools,
+    previewInk(color: string|null) {
+      previewPaint(color ? { ...node, folio: { ...node.folio, fontColor: color } } : node);
+    },
+    previewFill(color: string|null) {
+      if (color) host.dataset.styling = 'true';
+      else delete host.dataset.styling;
+      previewPaint(color ? { ...node, ...cardColorPatch(node, color, VERSION) } : node);
+    },
+    closeTools,
+    isEditing: () => Boolean(editor) || table?.isEditing(),
+    repositionEditor: () => { editor?.reposition?.(); table?.reposition?.(); },
+    update(next: CanvasNode, selected: boolean = ctx.selected) {
+      const changed = ['type', 'text', 'color', 'folio', 'file', 'url', 'label', 'background', 'backgroundStyle', 'subpath']
+        .some((key) => node[key] !== next[key]);
+      const selectionChanged = ctx.selected !== selected;
+      node = next;
+      ctx.selected = selected;
+      if (!selected && selectionChanged) {
+        selectedTopic = null;
+        pickedTopics = new Set();
+      }
+      if (selectionChanged || (changed && !applying)) closeTools();
+      if (changed) redraw();
+      else if (cardKind(node) === 'calendar' && datedTaskSignature() !== taskSignature) redraw();
+      else if (selectionChanged) paintSelection();
+    },
+    topicRect(id: string) {
+      const rect = topicRects.get(id);
+      if (!rect) return null;
+      const { x, y, width, height } = rect;
+      return { x, y, width, height };
+    },
+    visibleTopics: () => topicRects.keys(),
+    focusMarqueeTopic(id: string|string[]) {
+      const ids = Array.isArray(id) ? id : [id];
+      selectTopic(ids[0]);
+      pickedTopics = new Set(ids.slice(1));
+      paintTopics();
+      focusTopic(ids[0]);
+    },
+    dispose() {
+      disposed = true;
+      interactions?.abort();
+      bodyWatch?.disconnect();
+      closeTools();
+      table?.dispose();
+      gif?.destroy();
+      gif = null;
+      if (editor) {
+        host.closest('.fc-frame')?.classList.remove('is-card-editing');
+        editor.removeUI?.();
+        editorSubmissions.delete(editor.input);
+        if (editor.live) editorSubmissions.delete(editor.live.contentDOM);
+      }
+      editor = null;
+      host.removeEventListener('click', onClick);
+      host.removeEventListener('pointerdown', onPointerDown);
+      host.removeEventListener('keydown', onKeyDown);
+      host.replaceChildren();
+    },
+  };
+}
+
+export { renderCard };

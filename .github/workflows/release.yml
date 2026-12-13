@@ -32,10 +32,7 @@ jobs:
           node -e "const v=require('./versions.json'); if(!v['$version']) { console.error('versions.json has no entry for $version'); process.exit(1); }"
 
       - run: npm ci
-      - run: npm test
-      - run: npm run lint
-      - run: node tools/lint-report.js --max 0
-      - run: npm run build
+      - run: npm run check
 
       - name: Attest build provenance
         uses: actions/attest@v4

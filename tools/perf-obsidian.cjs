@@ -6,12 +6,13 @@
 
 const { execFileSync } = require("node:child_process");
 const path = require("node:path");
+const generateCanvas = require("./perf-canvas.cjs");
 const root = process.argv[2];
 if (!root || !path.isAbsolute(root) || path.basename(root) !== "FolioCanvas-TestVault")
   throw Error("Supply the absolute path to FolioCanvas-TestVault.");
 const sizes = (process.argv[3] || "200,1000,3000").split(",").map(Number).filter(n => n > 0);
 
-async function measure(expectedVault, sizes) {
+async function measure(expectedVault, sizes, generate) {
   if (app.vault.adapter.getBasePath() !== expectedVault) throw Error("Unexpected test vault");
   const plugin = app.plugins.plugins["folio-canvas"];
   if (!plugin) throw Error("Folio Canvas is disabled");
@@ -34,44 +35,6 @@ async function measure(expectedVault, sizes) {
     void el.offsetHeight;
     return now() - t;
   };
-
-  let seq = 0;
-  const id = () => "p" + (seq++).toString(36);
-  function topicTree(depth, breadth, label) {
-    return { id: id(), text: label, children: depth ? Array.from({ length: breadth }, (_, i) => topicTree(depth - 1, breadth, label + "." + (i + 1))) : [] };
-  }
-  function generate(count) {
-    const nodes = [];
-    const edges = [];
-    const cols = Math.ceil(Math.sqrt(count));
-    const kinds = ["note", "text", "sticky", "callout", "checklist"];
-    for (let i = 0; i < count; i++) {
-      const x = (i % cols) * 260, y = Math.floor(i / cols) * 180;
-      const kind = kinds[i % kinds.length];
-      const text = kind === "checklist" ? "- [ ] 任务 " + i + "\n- [x] 完成 " + i + (i % 7 ? "" : " 📅 2026-12-" + String(1 + (i % 28)).padStart(2, "0"))
-        : "## 卡片 " + i + "\n\n第一段 **粗体** 与 [[链接 " + i + "]]\n\n- 列表一\n- 列表二";
-      nodes.push({ id: "n" + i, type: "text", x, y, width: 220, height: 140, text, ...(i % 6 === 0 && { color: String(1 + (i % 6)) }), folio: { kind } });
-      if (i > 0 && i % 3 !== 0) edges.push({ id: "e" + i, fromNode: "n" + (i - 1), fromSide: "right", toNode: "n" + i, toSide: "left" });
-      if (i >= cols && i % 5 === 0) edges.push({ id: "v" + i, fromNode: "n" + (i - cols), toNode: "n" + i });
-    }
-    // Groups and containers around some blocks of cards.
-    for (let g = 0; g * 12 < count / 10; g++) {
-      const first = nodes[g * 12 * 2];
-      if (!first) break;
-      nodes.unshift({ id: "g" + g, type: "group", x: first.x - 20, y: first.y - 40, width: 520, height: 380, label: "群组 " + g });
-    }
-    const below = Math.ceil(count / cols) * 180 + 200;
-    const mm = { root: topicTree(3, 8, "主题"), layout: "right", theme: "classic", size: "normal", align: false };
-    nodes.push({ id: "map", type: "text", x: 0, y: below, width: 1400, height: 4200, text: "主题", folio: { kind: "mindmap", mm, ox: 40, oy: 2100 } });
-    const rows = Array.from({ length: 60 }, (_, r) => "| " + Array.from({ length: 8 }, (_, c) => "R" + r + "C" + c).join(" | ") + " |");
-    nodes.push({ id: "table", type: "text", x: 1600, y: below, width: 900, height: 1800,
-      text: "| " + Array.from({ length: 8 }, (_, c) => "列" + c).join(" | ") + " |\n|" + " --- |".repeat(8) + "\n" + rows.join("\n"), folio: { kind: "table" } });
-    nodes.push({ id: "kb", type: "text", x: 2600, y: below, width: 880, height: 600,
-      text: ["待办", "进行中", "已完成"].map((t, c) => "## " + t + "\n" + Array.from({ length: 25 }, (_, i) => "- [" + (c === 2 ? "x" : " ") + "] 条目 " + c + "-" + i).join("\n")).join("\n\n"), folio: { kind: "kanban" } });
-    nodes.push({ id: "cal", type: "text", x: 2600, y: below + 700, width: 640, height: 520, text: "", folio: { kind: "calendar", anchor: "2026-12-01",
-      notes: Array.from({ length: 60 }, (_, i) => ({ id: "c" + i, date: "2026-12-" + String(1 + (i % 28)).padStart(2, "0"), text: "记事 " + i })) } });
-    return { nodes, edges };
-  }
 
   async function openCanvas(name, data) {
     const raw = JSON.stringify(data, null, "\t");
@@ -115,7 +78,6 @@ async function measure(expectedVault, sizes) {
   const baseline = { dom: document.getElementsByTagName("*").length, body: document.body.children.length };
   try {
     for (const count of sizes) {
-      seq = 0;
       const data = generate(count);
       const h0 = heap();
       const { v, f, bytes, openSync, openSettled, rendered } = await openCanvas("n" + count, data);
@@ -156,7 +118,6 @@ async function measure(expectedVault, sizes) {
     }
 
     // Repeated open / edit / close on a mid-sized canvas: stray DOM and heap growth.
-    seq = 0;
     const churnData = generate(Math.min(400, sizes[0] || 400));
     const churnFile = await app.vault.create(prefix + "-churn.canvas", JSON.stringify(churnData));
     files.push(churnFile);
@@ -193,6 +154,7 @@ async function measure(expectedVault, sizes) {
 }
 
 const cli = process.env.OBSIDIAN_CLI || (process.platform === "darwin" ? "/Applications/Obsidian.app/Contents/MacOS/obsidian-cli" : "obsidian");
-const output = execFileSync(cli, ["vault=" + path.basename(root), "eval", "code=(" + measure.toString() + ")(" + JSON.stringify(root) + "," + JSON.stringify(sizes) + ")"],
+const code = "(" + measure.toString() + ")(" + [JSON.stringify(root), JSON.stringify(sizes), generateCanvas.toString()].join(",") + ")";
+const output = execFileSync(cli, ["vault=" + path.basename(root), "eval", "code=" + code],
   { encoding: "utf8", timeout: 600000, maxBuffer: 16 * 1024 * 1024 });
 console.log(JSON.stringify(JSON.parse(output.trim().replace(/^=>\s*/, "")), null, 2));

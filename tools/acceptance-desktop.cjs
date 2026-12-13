@@ -68,8 +68,7 @@ async function exercise(expectedPath, canonicalMixed, only) {
   async function source(name) {
     const file = app.vault.getAbstractFileByPath(fixtures[name]);
     expect(file, "找不到样本 " + fixtures[name]);
-    // The vault samples were written under the old "vc" key; the working copy reads them as Folio data.
-    return (await app.vault.read(file)).replace(/"vc":/g, "\"folio\":");
+    return app.vault.read(file);
   }
   async function add(name, raw = blank) {
     const file = await app.vault.create(prefix + "-" + name + ".canvas", raw);
@@ -223,7 +222,11 @@ async function exercise(expectedPath, canonicalMixed, only) {
     return app.vault.read(file);
   }
   async function openEditedText(name) {
-    const raw = await source("text");
+    // Seed a Folio swatch only in this disposable working copy. A1 uses untouched inputs.
+    const sample = await source("text");
+    const swatch = JSON.parse(sample).nodes.find(n => n.text?.includes("#815476"));
+    expect(swatch && !swatch.folio, "缺少可用于色票测试的普通文本卡");
+    const raw = sample.replace(JSON.stringify(swatch.id), id => id + ',"folio":{"kind":"swatch","color":"#815476"}');
     const node = JSON.parse(raw).nodes.find(n => n.text === "测试：文本");
     expect(node, "旧文本样本缺少测试文字");
     const file = await add(name, raw);
@@ -270,7 +273,26 @@ async function exercise(expectedPath, canonicalMixed, only) {
     await scenario("A3", "原生 Canvas 读出编辑后的旧文本，回 Folio 后能打开目录文件卡指向的原有 .base", async () => {
       const { file, node } = await openEditedText("native-edited");
       const native = view.leaf;
-      button("用原生画布打开", ".view-action.fc-native-action", view.containerEl);
+      // Ask the host to render this temporary view's menu in the DOM.
+      // OS-native menu tracking blocks renderer input in unattended tests.
+      const populate = view.onPaneMenu;
+      view.onPaneMenu = function(menu, source) {
+        populate.call(this, menu, source);
+        menu.setUseNativeMenu(false);
+      };
+      async function requestNative() {
+        button("分屏与更多选项", ".view-action.fc-split-action", view.containerEl);
+        const item = await until(() => Array.from(document.querySelectorAll(".menu-item"))
+          .find(el => el.textContent.trim() === "用原生画布打开"), "缺少原生画布菜单项");
+        item.click();
+        await until(() => document.querySelector(".fc-native-confirm"), "没有切换提示");
+      }
+      await requestNative();
+      button("取消", ".fc-native-confirm button", document);
+      await wait(250);
+      expect(native.view === view, "取消后视图改变");
+      await requestNative();
+      button("继续打开", ".fc-native-confirm button", document);
       await until(() => native.view.getViewType() === "canvas" && native.view.file === file, "原生视图未打开同一文件");
       const data = await until(() => native.view.canvas?.getData?.().nodes?.length && native.view.canvas.getData(), "原生画布未加载节点");
       equal(data.nodes.find(n => n.id === node.id)?.text, "测试：文本【验收】", "原生画布未读到编辑");
@@ -286,7 +308,13 @@ async function exercise(expectedPath, canonicalMixed, only) {
       query(".folio-file-open").click();
       await until(() => app.workspace.getActiveFile()?.path === target, "未定位库内 .base 文件");
       const opened = app.workspace.activeLeaf;
-      if (opened !== previous && !first.has(opened)) leaves.add(opened);
+      if (opened !== previous && !first.has(opened)) opened.detach();
+      if (leaves.has(view.leaf) && view.leaf.view === view) await close();
+      if (leaves.delete(native)) native.detach();
+      if (previous) await app.workspace.revealLeaf(previous);
+      // Let the host finish tearing down the modal, native canvas and base
+      // before sending Enter to a new editor in another tab.
+      await wait(500);
     });
 
     await scenario("A4", "通过桌面指针拖动未知卡，只改该卡的横坐标字面值，大整数及陌生字段原样保留", async () => {
@@ -464,7 +492,7 @@ async function exercise(expectedPath, canonicalMixed, only) {
     });
 
     await scenario("D4", "混合画布中线段可命中，桌面拖动仅改接表格端到文件卡，重开保持", async () => {
-      const raw = await source("mixed");
+      const raw = canonicalMixed;
       const file = await add("edge", raw);
       await open(file);
       const line = query(".fc-hit");
@@ -735,8 +763,7 @@ async function prepareMap(expectedPath, token) {
   if (!plugin) throw Error("Enable Folio Canvas in the dedicated vault.");
   const previous = app.workspace.activeLeaf;
   const reference = app.vault.getAbstractFileByPath("基准/混合画布.canvas");
-  // The vault samples were written under the old "vc" key; the working copy reads them as Folio data.
-  const raw = (await app.vault.read(reference)).replace(/"vc":/g, "\"folio\":");
+  const raw = await app.vault.read(reference);
   const file = await app.vault.create("Folio-Accept-" + token + "-minimap.canvas", raw);
   let leaf;
   try {

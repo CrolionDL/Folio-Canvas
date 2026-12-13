@@ -49,7 +49,7 @@ function shimObsidian() {
 
 async function exerciseBoard() {
   const { Board } = window.folioRequire("./board");
-  const { FileSession } = window.folioRequire("./document");
+  const { FileSession } = window.folioRequire("./session");
   const { parseMarkdownTable } = window.folioRequire("./table");
   const { notices } = window.obsidianShim;
   const result = document.getElementById("result");
@@ -226,7 +226,7 @@ async function exerciseBoard() {
   }
 
   await scenario("node edits on a canvas without nodes preserve the raw document until insertion", () => {
-    const raw = '{ "vc": { "n": 9007199254740993123 }, "folio": {"lines":[]} }';
+    const raw = '{ "thirdParty": { "n": 9007199254740993123 }, "folio": {"lines":[]} }';
     const { board, session, scheduled } = mount(raw);
     board.patch("missing", { text: "stale" });
     board.reorderCard("missing", true);
@@ -244,7 +244,7 @@ async function exerciseBoard() {
     const { board, session } = mount(raw);
     board.select([], "line");
     board.remove();
-    equal(session.doc.data, { folio: { lines: [] }, other: "keep" }, "deletion changed unrelated fields");
+    equal(session.doc.data, { folio: { lines: [], schemaVersion: 1 }, other: "keep" }, "deletion changed unrelated fields");
     board.history(false);
     equal(session.doc.source, raw, "undo lost a free endpoint");
   });
@@ -421,6 +421,11 @@ async function exerciseBoard() {
     dragTo(multi.querySelector('[data-side="se"]'), width / 2, 0, { shiftKey: true });
     equal([findNode("a").x, findNode("a").width, findNode("a").height, findNode("b").x],
       [-30, 225, 135, 465], "multi-resize did not scale from the fixed opposite corner");
+    board.history(false);
+    equal([frame("a").offsetWidth, frame("b").offsetWidth], [150, 120], "undo left multi-resize previews");
+    board.history(true);
+    equal([frame("a").offsetWidth, frame("b").offsetWidth], [225, 180], "redo lost multi-resize dimensions");
+    board.select(["a", "b"]);
     hostBar("multiple").querySelector('[aria-label="批量改色"]').click();
     const batch = host.querySelector(".fc-tool-popover");
     const cloud = batch.querySelector('.folio-ribbon-strip [aria-label="浅色 云灰"]');
@@ -463,6 +468,23 @@ async function exerciseBoard() {
     equal(notices.splice(0), ["粘贴的画布包含失联端点"], "missing endpoint was silently converted to a free end");
     equal([session.doc.source, session.doc.undoStack.length, scheduled.length, selectedIds()],
       [raw, 0, 0, ["kept"]], "clipboard failure changed data, history, save queue or selection");
+  });
+
+  await scenario("future format clipboard data cannot overwrite the selection or create undo entries", () => {
+    const { board, session, scheduled, stage } = mount({ nodes: [note("kept", 50, 40, "Keep me")] });
+    board.select(["kept"]);
+    const source = session.doc.source;
+    const future = JSON.stringify({ nodes: [note("incoming", 0, 0, "Future")], folio: { schemaVersion: 2 } });
+    for (const type of [clipboardType, "text/plain"]) {
+      check(clipboard("paste", { [type]: future }, stage).handled, "future paste fell through");
+      check(notices.splice(0).some(message => message.includes("升级")), "missing upgrade notice");
+      equal([session.doc.source, session.doc.undoStack.length, scheduled.length, selectedIds()],
+        [source, 0, 0, ["kept"]], "future paste changed data, history, save queue or selection");
+    }
+    board.add("table", { x: 300, y: 230 });
+    equal(session.doc.data.folio.schemaVersion, 1, "first private edit did not mark the document");
+    board.history(false);
+    equal(session.doc.source, source, "undo left version metadata on the plain canvas");
   });
 
   await scenario("nested group clipboard remaps nodes, internal edges and free endpoint coordinates", async () => {
@@ -1172,7 +1194,7 @@ async function exerciseBoard() {
     try {
       const { board, host, stage, session } = mount({ nodes: [
         { id: "p", type: "file", file: "Attachments/photo.png", x: 0, y: 0, width: 200, height: 130,
-          folio: { showName: false, desc: "黄昏的剪影", descH: 30, crop: { x: 0, y: 0, w: 0.5, h: 1 } } },
+          folio: { showName: false, caption: "黄昏的剪影", captionHeight: 30, crop: { x: 0, y: 0, w: 0.5, h: 1 } } },
       ], edges: [] });
       const picture = () => frame("p").querySelector("img.folio-file-preview");
       for (let i = 0; i < 100 && !picture()?.naturalWidth; i++) await wait(10);
@@ -1206,7 +1228,7 @@ async function exerciseBoard() {
       hostBar("single").querySelector('[aria-label="更改文件"]').click();
       for (let i = 0; i < 100 && findNode("p").file === "Attachments/photo.png"; i++) await wait(10);
       const n = findNode("p");
-      equal([n.file, n.width, n.height, n.folio.crop, n.folio.desc], ["Attachments/tall.png", 200, 430, undefined, "黄昏的剪影"], "the picture was not replaced in place");
+      equal([n.file, n.width, n.height, n.folio.crop, n.folio.caption], ["Attachments/tall.png", 200, 430, undefined, "黄昏的剪影"], "the picture was not replaced in place");
       board.history(false);
       equal(findNode("p").file, "Attachments/photo.png", "replacing the file was not one undo step");
       check(session.doc.data.nodes.length === 1, "replacing the file added a card");
@@ -1296,10 +1318,10 @@ async function exerciseBoard() {
       check(strip && strip.textContent === "example.com/a", "link strip missing");
       const stripStyle = getComputedStyle(strip);
       const stripOuter = Math.ceil(strip.offsetHeight + parseFloat(stripStyle.marginTop) + parseFloat(stripStyle.marginBottom));
-      equal([findNode("p").folio.link, findNode("p").folio.descH, findNode("p").height], ["https://example.com/a", stripOuter, 100 + stripOuter], "the card did not grow by the link strip");
+      equal([findNode("p").folio.link, findNode("p").folio.captionHeight, findNode("p").height], ["https://example.com/a", stripOuter, 100 + stripOuter], "the card did not grow by the link strip");
       equal(picture().getBoundingClientRect().height / z, 100, "the picture changed size when the link came");
       board.history(false);
-      equal([findNode("p").folio.link, findNode("p").folio.descH, findNode("p").height], [undefined, undefined, 100], "undo needed two steps for the link");
+      equal([findNode("p").folio.link, findNode("p").folio.captionHeight, findNode("p").height], [undefined, undefined, 100], "undo needed two steps for the link");
       key("Escape");
       board.select(["p"]);
       hostBar("single").querySelector('[aria-label="添加说明"]').click();
@@ -1312,7 +1334,7 @@ async function exerciseBoard() {
       check(!desc.hidden && desc.textContent.includes("海边的傍晚"), "caption not shown");
       const descStyle = getComputedStyle(desc);
       const descOuter = Math.ceil(desc.offsetHeight + parseFloat(descStyle.marginTop) + parseFloat(descStyle.marginBottom));
-      equal([findNode("p").folio.desc, findNode("p").folio.descH, findNode("p").height], ["海边的傍晚", descOuter, 100 + descOuter], "the card did not grow by the caption");
+      equal([findNode("p").folio.caption, findNode("p").folio.captionHeight, findNode("p").height], ["海边的傍晚", descOuter, 100 + descOuter], "the card did not grow by the caption");
       // Details.
       board.select(["p"]);
       hostBar("single").querySelector('[aria-label="信息"]').click();
@@ -1907,6 +1929,52 @@ async function exerciseBoard() {
     check(a.left === b.left && b.top >= a.bottom, "table menu is not a vertical action list");
   });
 
+  await scenario("resized table frames follow font changes, history and cancelled previews", () => {
+    const { board, session } = mount({ nodes: [], edges: [] });
+    toolbar("表格");
+    const [id] = selectedIds();
+    const size = () => [frame(id).offsetWidth, frame(id).offsetHeight];
+    function checkFit(label) {
+      const n = findNode(id);
+      equal(size(), [n.width, n.height], label + " frame differs from the saved dimensions");
+      const viewport = frame(id).querySelector(".fc-table-viewport");
+      check(viewport.scrollHeight <= viewport.clientHeight + 1, label + " clipped rows");
+    }
+    function widen(end) {
+      const start = point(frame(id).querySelector('.fc-resize[data-side="e"]'));
+      const to = { x: start.x + 56 * board.camera.z, y: start.y };
+      const width = frame(id).offsetWidth;
+      pointer("pointerdown", start);
+      pointer("pointermove", to);
+      check(frame(id).offsetWidth > width, "missing resize preview");
+      pointer(end, to);
+    }
+    const before = session.doc.source;
+    const initial = size();
+    widen("pointerup");
+    const manual = size();
+    check(manual[0] > initial[0], "table did not widen");
+    for (const font of [24, 10, 64, 10]) {
+      frame(id).querySelector(".fc-table-more").click();
+      const field = document.querySelector('.fc-table-menu input[type="number"]');
+      field.value = String(font);
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      key("Escape", {}, field);
+      equal(findNode(id).folio.fontSize, font, "font change failed");
+      checkFit("font " + font);
+    }
+    for (let i = 0; i < 5; i++) board.history(false);
+    equal(session.doc.source, before, "undo did not restore the original table");
+    equal(size(), initial, "undo left the preview size");
+    board.history(true);
+    equal(size(), manual, "redo did not restore the resized frame");
+    board.select([id]);
+    const saved = session.doc.source;
+    widen("pointercancel");
+    equal(session.doc.source, saved, "cancel committed the preview");
+    equal(size(), manual, "cancel left the preview size");
+  });
+
   await scenario("new and pasted tables immediately persist heights measured from rendered content", () => {
     const { board, session } = mount({ nodes: [], edges: [] });
     function fittedTable() {
@@ -2146,6 +2214,52 @@ async function exerciseBoard() {
     equal(board.activeEdge, "ac", "pressing an edge did not select it");
     check(session.doc.data.edges.length === 2, "edges were lost");
   });
+
+  for (const [kind, selector, ghost, text] of [
+    ["kanban", ".folio-kb-item", ".folio-kb-ghost, .folio-kb-drop-line", "## 待办\n- [ ] 一"],
+    ["calendar", ".folio-cal-chip", ".folio-cal-ghost", ""],
+    ["note", ".folio-para-grip", ".folio-para-ghost, .folio-para-drop-line", "一\n\n二"],
+  ]) {
+    await scenario("closing during a " + kind + " drag removes overlays without a drop", async () => {
+      const folio = kind === "calendar"
+        ? { kind, anchor: "2026-12-01", notes: [{ id: "n", date: "2026-12-04", text: "会议" }] }
+        : { kind };
+      const { board, session, scheduled } = mount({
+        nodes: [note("src", 0, 0, text, { width: 680, height: 520, folio })], edges: []
+      }, { markdown: blockMarkdown });
+      await tick();
+      board.select(["src"]);
+      if (kind === "note") {
+        const block = frame("src").querySelector(".folio-card-rendered > *");
+        const p = point(block);
+        block.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: p.x, clientY: p.y }));
+      }
+      const handle = frame("src").querySelector(selector);
+      check(handle && !handle.hidden, "missing drag handle");
+      const p = point(handle);
+      const source = session.doc.source;
+      const saves = scheduled.length;
+      handle.dispatchEvent(new PointerEvent("pointerdown", {
+        bubbles: true, pointerId: 1, button: 0, buttons: 1, clientX: p.x, clientY: p.y,
+      }));
+      const move = () => document.dispatchEvent(new PointerEvent("pointermove", {
+        bubbles: true, pointerId: 1, buttons: 1, clientX: p.x + 16, clientY: p.y + 16,
+      }));
+      try {
+        move();
+        check(document.querySelector(ghost), "drag did not start");
+        board.destroy();
+        active = null;
+        check(!document.querySelector(ghost), "drag overlay survived teardown");
+        move();
+        check(!document.querySelector(ghost), "stale listener recreated the overlay");
+      } finally {
+        document.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1 }));
+      }
+      equal(session.doc.source, source, "closing committed a drop");
+      equal(scheduled.length, saves, "closing scheduled a write");
+    });
+  }
 
   await scenario("paragraphs move within a card, out onto the canvas and into notes", async () => {
     const { board, host } = mount({ nodes: [
@@ -2808,7 +2922,7 @@ async function exerciseBoard() {
   result.textContent = JSON.stringify({ passed, errors });
 }
 
-const modules = bundleSources(["board", "document", "table"]);
+const modules = bundleSources({ board: "./board/board.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
 const css = ["board", "cards", "table"].map(name => fs.readFileSync(path.join(root, "src", name + ".css"), "utf8")).join("\n");
 const html = '<!doctype html><meta charset="utf-8"><style>' + css + `
 :root { --background-primary: #fff; --background-secondary: #f4f4f4; --background-modifier-border: #bec1cb;

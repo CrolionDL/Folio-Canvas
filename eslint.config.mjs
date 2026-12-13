@@ -8,23 +8,12 @@ export default defineConfig([
   globalIgnores([".codex/types-handoff", "node_modules", "dist", "reference", "fixtures", "tools", "tests"]),
   ...obsidianmd.configs.recommended,
   {
-    files: ["src/*.js"],
+    files: ["src/**/*.{js,ts}"],
     extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: {
       sourceType: "module",
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
-    rules: {
-      ...obsidianmd.ruleConfigs.recommendedTypeChecked,
-      "@typescript-eslint/no-misused-promises": "off",
-      // Keep the recommended no-unsafe-* rules enabled for all typed JS sources.
-    },
-  },
-  {
-    // Shared JSDoc types for the sources: type-checked like them, never shipped.
-    files: ["src/*.d.ts"],
-    extends: [tseslint.configs.recommendedTypeChecked],
-    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
     rules: { ...obsidianmd.ruleConfigs.recommendedTypeChecked },
   },
 ]);

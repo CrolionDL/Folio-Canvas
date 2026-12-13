@@ -4,7 +4,7 @@ const { execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { layoutMindmap } = require("../src/cards");
+const { layoutMindmap } = require("../src/cards/mindmap/model.ts");
 
 const vaultPath = process.argv[2];
 if (!vaultPath || !path.isAbsolute(vaultPath) || path.basename(vaultPath) !== "FolioCanvas-TestVault")
@@ -438,8 +438,7 @@ async function exercise(expectedPath, fixtures, requested) {
     originalSource = app.vault.getAbstractFileByPath("基准/混合基准.canvas");
     check(originalSource, "测试库缺少基准/混合基准.canvas");
     originalText = await app.vault.read(originalSource);
-    // The sample was saved in an older format whose extension key was "vc"; Folio reads "folio".
-    sourceText = originalText.replace(/"vc":/g, "\"folio\":");
+    sourceText = fixtures.mixed;
     sourceCopy = await sample("legacy", sourceText);
   }
 
@@ -459,14 +458,13 @@ async function exercise(expectedPath, fixtures, requested) {
   return { version: plugin.manifest.version, results };
 }
 
-async function prepareTrustedRename(expectedPath, token) {
+async function prepareTrustedRename(expectedPath, token, mixed) {
   if (app.vault.adapter.getBasePath() !== expectedPath) throw Error("Unexpected vault.");
   const plugin = app.plugins.plugins["folio-canvas"];
   const source = app.vault.getAbstractFileByPath("基准/混合基准.canvas");
   const raw = await app.vault.read(source);
   const previous = app.workspace.activeLeaf;
-  // The sample was written under the old "vc" key; the working copy reads it as Folio data.
-  const file = await app.vault.create("Folio-Table-Map-" + token + ".canvas", raw.replace(/"vc":/g, "\"folio\":"));
+  const file = await app.vault.create("Folio-Table-Map-" + token + ".canvas", mixed);
   window[token] = { previous, file, source, raw };
   await plugin.openBoard(file);
   const view = plugin.views().find(item => item.session?.file === file);
@@ -526,7 +524,7 @@ function verifyTrustedRename(realVault) {
   }
   const state = (operation = "") => evaluate(trustedRenameState, token, operation);
   try {
-    const { note, topic } = evaluate(prepareTrustedRename, realVault, token);
+    const { note, topic } = evaluate(prepareTrustedRename, realVault, token, fixtures.mixed);
     click(note);
     if (!state().selected.includes("note")) throw Error("可信指针未选中普通笔记");
     key("F2", 113);
@@ -552,7 +550,7 @@ const realVault = fs.realpathSync(vaultPath);
 if (fs.realpathSync(run("vault", "info=path")) !== realVault)
   throw Error("Obsidian CLI resolved the wrong vault.");
 const ids = process.argv.find(arg => arg.startsWith("--scenarios="))?.slice(12).split(",") ?? ["E2", "C4", "F1", "C4-overlap"];
-const fixtures = { large: groupFixture(4, 3), overlap: groupFixture(2, 2, true) };
+const fixtures = { mixed: fs.readFileSync(path.join(__dirname, "../fixtures/legacy-mixed.canvas"), "utf8"), large: groupFixture(4, 3), overlap: groupFixture(2, 2, true) };
 const summary = evaluate(exercise, realVault, fixtures, ids);
 console.log("Folio Canvas " + summary.version + " · Obsidian desktop DOM with synthetic browser events");
 for (const row of summary.results) console.log(row.error ? "FAIL " + row.id + " " + row.error : "PASS " + row.id + " " + JSON.stringify(row.detail));

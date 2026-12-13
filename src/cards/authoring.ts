@@ -1,0 +1,172 @@
+import type { ViewWindow } from "../types/host.ts";
+import { element } from "../ui/buttons.ts";
+import { createLiveEditor } from "./live-editor.ts";
+
+type EditorInput = (HTMLInputElement | HTMLTextAreaElement | LiveEditor) & {
+  selectionStart: number;
+  selectionEnd: number;
+  addEventListener: HTMLElement["addEventListener"];
+  caretRect?: LiveEditor["caretRect"];
+};
+type LiveEditor = NonNullable<ReturnType<typeof createLiveEditor>>;
+export type EditOptions = {
+  reference?: string;
+  toolbar?: boolean;
+  singleLine?: boolean;
+  onInput?: () => void;
+  topicId?: string;
+  selectAll?: boolean;
+  onFinish?: () => void;
+};
+export type SaveEdit = (text: string, formatted: boolean) => void;
+export type ActiveEditor = {
+  input: EditorInput;
+  source: string;
+  save: SaveEdit;
+  options: EditOptions;
+  live: LiveEditor | null;
+  target: HTMLElement;
+  formatted?: boolean;
+  removeUI?: () => void;
+  reposition?: () => void;
+};
+
+const AUTHORING = [
+  ['h1', 'H₁', '一级标题', 'Alt+1', 'heading-1'],
+  ['h2', 'H₂', '二级标题', 'Alt+2', 'heading-2'],
+  ['bold', 'B', '粗体', 'B', 'bold'],
+  ['italic', '𝑰', '斜体', 'I', 'italic'],
+  ['inline', '</>', '行内代码', 'E', 'code'],
+  ['code', '{ }', '代码块', 'Shift+E', 'square-code'],
+  ['bullet', '≡', '无序列表', 'Shift+L', 'list'],
+  ['numbered', '₁≡', '有序列表', 'Shift+O', 'list-ordered'],
+  ['task', '☑', '待办列表', 'Shift+T', 'list-checks'],
+  ['quote', '❞', '引用', 'Shift+U', 'quote'],
+];
+const AUTHORING_SHORTCUTS = Object.fromEntries(AUTHORING.map(([action, , , key]) => [key, action]));
+const SLASH_COMMANDS = [
+  ['h1', '一级标题', 'heading-1', 'heading title bt'],
+  ['h2', '二级标题', 'heading-2', 'heading title bt'],
+  ['h3', '三级标题', 'heading-3', 'heading title bt'],
+  ['bullet', '无序列表', 'list', 'bullet ul list'],
+  ['numbered', '有序列表', 'list-ordered', 'number ol list'],
+  ['task', '待办列表', 'list-checks', 'todo task check db'],
+  ['quote', '引用', 'quote', 'quote blockquote yy'],
+  ['code', '代码块', 'square-code', 'code dm'],
+  ['divider', '分隔线', 'minus', 'divider hr fgx'],
+];
+const editorSubmissions: WeakMap<EventTarget | LiveEditor, ()=>void> = new WeakMap();
+
+function submitCardEditor(input: EventTarget) {
+  const submit = editorSubmissions.get(input);
+  if (!submit) return false;
+  submit();
+  return true;
+}
+
+function markdownEdit(source: string, from: number, to: number, action: string) {
+  const selected = source.slice(from, to);
+  const allBackticks = selected.match(/`+/g) || [];
+  const maximumTickRun = allBackticks.reduce((max, run) => Math.max(max, run.length), 0);
+  const delimiter = { bold: '**', italic: '*', inline: '`'.repeat(maximumTickRun + 1) }[action];
+  if (delimiter) {
+    const wrapped = selected && source.slice(Math.max(0, from - delimiter.length), from) === delimiter
+      && source.slice(to, to + delimiter.length) === delimiter
+      && !(action === 'italic' && (source[from - 2] === '*' || source[to + 1] === '*'));
+    if (wrapped) {
+      return { value: source.slice(0, from - delimiter.length) + selected + source.slice(to + delimiter.length),
+        start: from - delimiter.length, end: to - delimiter.length };
+    }
+    const padding = action === 'inline' && /^`|`$/.test(selected) ? ' ' : '';
+    const marker = delimiter + padding;
+    return { value: source.slice(0, from) + marker + selected + padding + delimiter + source.slice(to),
+      start: from + marker.length, end: to + marker.length };
+  }
+  if (action === 'divider') {
+    const before = source.slice(0, from);
+    const after = source.slice(to);
+    const line = (before && !before.endsWith('\n') ? '\n' : '') + '---\n';
+    const caret = from + line.length;
+    return { value: before + line + after, start: caret, end: caret };
+  }
+  if (action === 'code') {
+    const fence = '`'.repeat(Math.max(maximumTickRun + 1, 3));
+    const prefix = (from > 0 && source[from - 1] !== '\n' ? '\n' : '') + fence + '\n';
+    const suffix = (selected.endsWith('\n') ? '' : '\n') + fence + (source[to] === '\n' ? '' : '\n');
+    return { value: source.slice(0, from) + prefix + selected + suffix + source.slice(to),
+      start: from + prefix.length, end: to + prefix.length };
+  }
+  const start = from === 0 ? 0 : source.lastIndexOf('\n', from - 1) + 1;
+  const endAt = to > from && source[to - 1] === '\n' ? to - 1 : to;
+  const newline = source.indexOf('\n', endAt);
+  const end = newline === -1 ? source.length : newline;
+  const lines = source.slice(start, end).split('\n');
+  const prefixes: Record<string,string> = {
+    h1: '# ', h2: '## ', h3: '### ', bullet: '- ', numbered: '1. ', task: '- [ ] ', quote: '> ',
+  };
+  const patterns: Record<string,RegExp> = {
+    h1: /^(#{1,6})[ \t]+/, h2: /^(#{1,6})[ \t]+/, h3: /^(#{1,6})[ \t]+/,
+    bullet: /^[-+*][ \t]+(?!\[[ xX]\])/, numbered: /^\d+[.)][ \t]+/,
+    task: /^[-+*][ \t]+\[[ xX]\][ \t]+/, quote: /^>[ \t]?/,
+  };
+  const pattern = patterns[action];
+  if (!pattern) return { value: source, start: from, end: to };
+  let index = 0;
+  const changed = lines.map((line) => {
+    if (lines.length > 1 && !line.trim()) return line;
+    const [, indent, contents] = (line.match(/^([ \t]*)(.*)$/) as RegExpMatchArray);
+    const present = contents.match(pattern)?.[0];
+    const prefix = action === 'numbered' ? `${++index}. ` : prefixes[action];
+    if (present && (!action.startsWith('h') || present.trim() === prefix.trim())) {
+      return indent + contents.slice(present.length);
+    }
+    const plain = present ? contents.slice(present.length)
+      : ['task', 'bullet', 'numbered'].includes(action) ? contents.replace(/^(?:[-+*]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/, '') : contents;
+    return indent + prefix + plain;
+  }).join('\n');
+  const position = from === to ? Math.max(start, Math.min(from + changed.length - (end - start), start + changed.length)) : start;
+  return { value: source.slice(0, start) + changed + source.slice(end),
+    start: position, end: from === to ? position : start + changed.length };
+}
+
+function authoringShortcut(event: KeyboardEvent) {
+  if (!(event.metaKey || event.ctrlKey)) return '';
+  const key = /^(?:Key[A-Z]|Digit[0-9])$/.test(event.code) ? event.code.slice(-1) : event.key.toUpperCase();
+  const shortcut = `${event.altKey ? 'Alt+' : ''}${event.shiftKey ? 'Shift+' : ''}${key}`;
+  return AUTHORING_SHORTCUTS[shortcut] || '';
+}
+
+function textCaret(input: EditorInput, position: number, zoom: number) {
+  if (!('clientWidth' in input)) return input.caretRect(position);
+  const win = (input.ownerDocument.defaultView as ViewWindow);
+  const css = win.getComputedStyle(input);
+  const mirror = element(input.ownerDocument.body, 'div');
+  Object.assign(mirror.style, {
+    position: 'fixed', left: '-10000px', top: '0', visibility: 'hidden',
+    width: input.clientWidth + 'px', boxSizing: 'border-box', whiteSpace: 'pre-wrap',
+    overflowWrap: 'break-word', fontFamily: css.fontFamily, fontSize: css.fontSize,
+    fontWeight: css.fontWeight, fontStyle: css.fontStyle, lineHeight: css.lineHeight,
+    letterSpacing: css.letterSpacing, tabSize: css.tabSize, padding: css.padding, textAlign: css.textAlign,
+  });
+  mirror.textContent = input.value.slice(0, position);
+  const marker = input.ownerDocument.createTextNode(input.value.slice(position) || '\u200b');
+  element(mirror, 'span').append(marker);
+  const first = input.ownerDocument.createRange();
+  first.setStart(marker, 0);
+  first.setEnd(marker, 1);
+  const caret = first.getBoundingClientRect();
+  const origin = mirror.getBoundingClientRect();
+  const rect = input.getBoundingClientRect();
+  const left = Math.max(rect.left, Math.min(rect.right,
+    rect.left + (input.clientLeft + caret.left - origin.left - input.scrollLeft) * zoom));
+  const lineHeight = caret.height * zoom;
+  const top = Math.max(rect.top, Math.min(rect.bottom - lineHeight,
+    rect.top + (input.clientTop + caret.top - origin.top - input.scrollTop) * zoom));
+  mirror.remove();
+  return { left, top, bottom: top + lineHeight };
+}
+
+export {
+  AUTHORING, authoringShortcut, editorSubmissions, markdownEdit, SLASH_COMMANDS, submitCardEditor,
+  textCaret, type EditorInput, type LiveEditor,
+};

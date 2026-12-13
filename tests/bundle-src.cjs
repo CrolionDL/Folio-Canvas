@@ -3,20 +3,18 @@
 // tests/browser-obsidian.cjs, the shim the test page defines before running the bundle.
 const path = require("node:path");
 const esbuild = require("esbuild");
+const { shared } = require("../tools/bundle-options.cjs");
 
 const root = path.resolve(__dirname, "..");
 
-function bundleSources(names) {
-  const entry = names.map((name) => `export * as ${name} from "./${name}";`).join("\n");
+function bundleSources(modules) {
+  const entry = Object.entries(modules).map(([name, file]) => `export * as ${name} from ${JSON.stringify(file)};`).join("\n");
   const result = esbuild.buildSync({
     stdin: { contents: entry, resolveDir: path.join(root, "src"), sourcefile: "folio-test-entry.js" },
-    bundle: true,
+    ...shared,
     format: "iife",
     globalName: "folioModules",
-    platform: "browser",
-    target: "es2022",
     write: false,
-    logLevel: "warning",
     alias: { obsidian: path.join(__dirname, "browser-obsidian.cjs") },
   });
   // A closing script tag inside the sources would end the page's script early.

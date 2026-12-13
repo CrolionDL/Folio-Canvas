@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const kb = require('../src/kanban');
+const kb = require('../src/cards/kanban/model.ts');
 
 const SAMPLE = [
   '## 待办', '- [ ] 写提纲', '  第二行', '* [x] 收集素材', '', '说明文字留在列里',

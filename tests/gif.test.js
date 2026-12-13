@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { GifPlayer } = require("../src/gif");
+const { GifPlayer } = require("../src/media/gif.ts");
 
 function playerFor(t, context, decode) {
   const timers = [];
