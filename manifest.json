@@ -1,0 +1,10 @@
+{
+  "id": "folio-canvas",
+  "name": "Folio Canvas",
+  "version": "0.3.0",
+  "minAppVersion": "1.15.0",
+  "description": "Organize ideas, notes, and tasks in your existing Canvas files with mind maps, Markdown tables, Kanban boards, calendars, and freehand drawing. Connect and arrange cards to build visual workflows.",
+  "author": "CrolionDL",
+  "authorUrl": "https://github.com/CrolionDL",
+  "isDesktopOnly": true
+}

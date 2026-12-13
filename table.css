@@ -1,0 +1,323 @@
+/* Table cards are stored as ordinary Markdown text nodes. */
+.fc-table-card {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 6px 6px 12px;
+  outline: none;
+}
+
+.fc-table-viewport {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.fc-table {
+  border: 1px solid var(--background-modifier-border, #d9dbe1);
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--text-normal, #22232a);
+  cursor: default;
+  line-height: 1.45;
+  min-width: 100%;
+  width: max-content;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fc-table.is-fixed {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.fc-table .fc-table-cell {
+  background-color: var(--background-primary, #fff);
+  border: solid var(--background-modifier-border, #d9dbe1);
+  border-width: 0 1px 1px 0;
+  box-sizing: border-box;
+  min-width: 2.4em;
+  padding: 4px 8px;
+  position: relative;
+  vertical-align: top;
+}
+
+.fc-table th.fc-table-cell {
+  background-color: var(--background-secondary, #f5f5f8);
+  font-weight: 600;
+}
+.folio-card-table .fc-table { color: inherit; }
+.folio-card-table[data-fill] .fc-table td.fc-table-cell { background-color: transparent; }
+.folio-card-table[data-fill] .fc-table th.fc-table-cell {
+  background-color: color-mix(in srgb, var(--folio-card-accent) 22%, transparent);
+}
+
+.fc-table .fc-table-cell:last-child { border-right-width: 0; }
+.fc-table tbody tr:last-child > .fc-table-cell { border-bottom-width: 0; }
+
+.fc-table-value {
+  display: block;
+  min-height: 1.45em;
+  white-space: pre-wrap;
+}
+
+.fc-table.is-fixed .fc-table-value { overflow-wrap: anywhere; }
+
+.fc-table .fc-table-cell.is-selected::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  content: "";
+  background: var(--text-selection, rgb(108 91 205 / 18%));
+  pointer-events: none;
+}
+
+.fc-table .fc-table-cell.is-active::after {
+  z-index: 2;
+  box-shadow: inset 0 0 0 1.5px var(--interactive-accent, #6c5bcd);
+}
+
+.fc-table .fc-table-cell:has(.fc-table-editor)::after {
+  background: transparent;
+}
+
+.fc-table textarea.fc-table-editor {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  box-sizing: border-box;
+  color: inherit;
+  display: block;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  margin: 0;
+  min-height: 1.45em;
+  min-width: 0;
+  outline: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 0;
+  resize: none;
+  text-align: inherit;
+  white-space: pre-wrap;
+  width: 100%;
+  user-select: text;
+  -webkit-user-select: text;
+  /* Obsidian rounds every textarea's corners and the editor clips its overflow, so in an empty
+     cell the caret (at the left edge) was cut by both rounded corners into a bracket. Square
+     corners, and a pixel either side, keep it a plain bar. */
+  border-radius: 0;
+  padding-inline: 1px;
+  margin-inline: -1px;
+  width: calc(100% + 2px);
+  caret-color: var(--text-normal, currentColor);
+  caret-shape: bar;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.fc-table-drag {
+  bottom: 0;
+  cursor: grab;
+  height: 12px;
+  left: 10%;
+  position: absolute;
+  right: 10%;
+}
+
+
+.fc-table-card button.fc-table-add {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--interactive-accent, #6454a6) 17%, var(--background-primary, #fff));
+  color: var(--interactive-accent, #6454a6);
+  font: 600 12px/1 var(--font-interface, system-ui);
+  box-shadow: none;
+  opacity: 0;
+}
+.fc-table-card button.fc-table-add:hover,
+.fc-table-card button.fc-table-add:focus-visible { opacity: 1; }
+.fc-table-card button.fc-table-add[hidden] { display: none; }
+/* Adding rows and columns is for the table being worked on: hidden until the table itself is picked. */
+.fc-table-card:not(.is-card-selected) button.fc-table-add { display: none; }
+.fc-table-add-row { height: 10px; transform: translateY(-35%); }
+.fc-table-add-column { width: 10px; transform: translateX(-30%); }
+
+.fc-table-more {
+  align-items: center;
+  align-self: center;
+  background: var(--background-primary, #fff);
+  border: 1px solid var(--background-modifier-border, #d9dbe1);
+  border-radius: 6px;
+  bottom: 4px;
+  box-shadow: var(--shadow-s, 0 2px 7px #0002);
+  color: var(--text-normal, #22232a);
+  cursor: pointer;
+  display: flex;
+  font: 600 16px/1 var(--font-interface, system-ui);
+  height: 22px;
+  justify-content: center;
+  opacity: 0;
+  padding: 0;
+  pointer-events: none;
+  position: absolute;
+  right: 4px;
+  width: 25px;
+  z-index: 3;
+}
+
+.fc-table-card.is-card-selected .fc-table-more,
+.fc-table-card:hover .fc-table-more,
+.fc-table-card:focus-within .fc-table-more {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.fc-table-menu {
+  background: var(--background-primary, #fff);
+  border: 1px solid var(--background-modifier-border, #d9dbe1);
+  border-radius: 10px;
+  box-shadow: var(--shadow-s, 0 6px 24px #0002);
+  box-sizing: border-box;
+  color: var(--text-normal, #22232a);
+  display: grid;
+  font: 13px/1.4 var(--font-interface, system-ui);
+  gap: 3px;
+  align-content: start;
+  overflow: auto;
+  padding: 5px;
+  position: fixed;
+  width: 194px;
+  z-index: 10000;
+}
+
+.fc-table-menu > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  box-shadow: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  height: 29px;
+  padding: 4px 8px;
+  text-align: start;
+}
+
+.fc-table-menu > button:hover,
+.fc-table-menu > button:focus-visible,
+.fc-table-more:hover {
+  background: var(--background-modifier-hover, #ededf4);
+}
+
+.fc-table-menu > label {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 4px 8px;
+}
+.fc-table-menu > button.is-danger:hover { color: var(--text-error, #b33838); }
+.fc-table-menu-divider { height: 1px; background: var(--background-modifier-border, #d9dbe1); margin: 2px 4px; }
+
+.fc-table-menu input[type="number"] { width: 68px; }
+
+.fc-table-menu input[type="color"] {
+  cursor: pointer;
+  height: 24px;
+  width: 42px;
+}
+
+/* Inline Markdown in cells. */
+.fc-table-value code {
+  padding: 0 .3em;
+  border-radius: 4px;
+  background: var(--code-background, rgb(0 0 0 / 6%));
+  font: .92em var(--font-monospace, monospace);
+}
+.fc-table-value del { color: var(--text-muted); }
+
+/* The floating cell bar: the table's own format bar, above the selected cells. */
+.fc-cellbar {
+  position: fixed;
+  z-index: 52;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 3px;
+  border: 1px solid var(--background-modifier-border, #d9dbe1);
+  border-radius: 9px;
+  background: var(--background-primary, #fff);
+  box-shadow: 0 6px 22px rgb(15 23 42 / 14%), 0 1px 3px rgb(15 23 42 / 8%);
+  color: var(--text-normal);
+  font: 12px/1 var(--font-interface, system-ui);
+  white-space: nowrap;
+  animation: fc-cellbar-in .12s ease-out;
+}
+.fc-cellbar[hidden] { display: none; }
+@keyframes fc-cellbar-in { from { opacity: 0; transform: translateY(3px); } }
+.fc-cellbar-group { display: flex; align-items: center; gap: 1px; }
+.fc-cellbar-group + .fc-cellbar-group {
+  margin-left: 3px;
+  padding-left: 4px;
+  border-left: 1px solid var(--background-modifier-border, #e3e5ea);
+}
+/* Scoped under .fc-cellbar to outrank the host's `button:not(.clickable-icon)` fill and shadow. */
+.fc-cellbar .fc-cellbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 27px;
+  height: 27px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.fc-cellbar .fc-cellbar-button svg { width: 15px; height: 15px; }
+.fc-cellbar .fc-cellbar-button:hover { background: var(--background-modifier-hover, #ededf4); color: var(--text-normal); }
+.fc-cellbar .fc-cellbar-button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+  color: var(--interactive-accent);
+}
+.fc-cellbar-chip {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 14%);
+}
+.fc-cellbar-chip.is-empty {
+  background: linear-gradient(135deg, transparent 45%, #e5484d 45%, #e5484d 55%, transparent 55%) !important;
+}
+.fc-cellbar .fc-cellbar-size .fc-cellbar-button { min-width: 22px; padding: 0 3px; }
+.fc-cellbar-value {
+  min-width: 20px;
+  color: var(--text-normal);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* The table's own name is for screen readers: no host tooltip over the whole table. Its buttons keep theirs. */
+.fc-table-card { --no-tooltip: true; }
+.fc-table-card :is(.fc-table-more, .fc-table-add) { --no-tooltip: false; }

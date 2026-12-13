@@ -1,0 +1,78 @@
+{
+	"nodes": [
+		{
+			"id": "kb",
+			"type": "text",
+			"x": 0,
+			"y": 0,
+			"width": 880,
+			"height": 380,
+			"text": "## 待办\n- [ ] 写提纲\n- [ ] 收集参考\n  附两张图\n\n## 进行中\n* [ ] 第一稿\n\n## 已完成\n- [x] 立项",
+			"folio": {
+				"kind": "kanban",
+				"futureLayout": {
+					"lanes": 2
+				}
+			}
+		},
+		{
+			"id": "cal",
+			"type": "text",
+			"x": 0,
+			"y": 420,
+			"width": 640,
+			"height": 520,
+			"text": "### 📅 发布排期\n- 2026-12-03 选题会\n- 2026-12-14 ~~周报~~",
+			"color": "5",
+			"folio": {
+				"kind": "calendar",
+				"title": "发布排期",
+				"anchor": "2026-12-01",
+				"notes": [
+					{
+						"id": "n1",
+						"date": "2026-12-03",
+						"text": "选题会",
+						"color": "5",
+						"importance": "high",
+						"futureTag": "x"
+					},
+					{
+						"id": "n2",
+						"date": "2026-12-14",
+						"text": "周报",
+						"done": true
+					}
+				],
+				"days": {
+					"2026-12-25": {
+						"color": "1",
+						"importance": "medium"
+					}
+				},
+				"futureView": "agenda"
+			}
+		},
+		{
+			"id": "todo",
+			"type": "text",
+			"x": 700,
+			"y": 420,
+			"width": 280,
+			"height": 200,
+			"text": "- [ ] 联系嘉宾\n- [x] 订场地\n- [ ] 交稿 📅 2026-12-18",
+			"folio": {
+				"kind": "checklist"
+			}
+		}
+	],
+	"edges": [
+		{
+			"id": "e1",
+			"fromNode": "todo",
+			"fromSide": "left",
+			"toNode": "cal",
+			"toSide": "right"
+		}
+	]
+}

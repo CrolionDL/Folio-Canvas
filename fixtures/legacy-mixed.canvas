@@ -1,0 +1,13 @@
+{
+  "nodes": [
+    {"id":"group","type":"group","x":-24,"y":-24,"width":640,"height":390,"label":"项目资料","folio":{"border":"dashed","borderWidth":2}},
+    {"id":"note","type":"text","x":0,"y":0,"width":225,"height":120,"text":"## 调研记录\n\n独立实现的兼容样例。","folio":{"kind":"note","borderColor":"#595959","futureStyle":{"weight":0.75}}},
+    {"id":"table","type":"text","x":266,"y":0,"width":320,"height":110,"text":"| 项目 | 状态 |\n| --- | --- |\n| 访谈 | 完成 |","folio":{"kind":"table","fontSize":13,"cellBg":[[null,null],[null,"#ECF3EE"]]}},
+    {"id":"map","type":"text","x":0,"y":174,"width":340,"height":150,"text":"研究主题","folio":{"kind":"mindmap","ox":60,"oy":60,"mm":{"layout":"right","size":"normal","theme":0,"root":{"id":"topic-a","text":"研究主题","children":[{"id":"topic-b","text":"下一步","children":[]}]}}}},
+    {"id":"future","type":"text","x":740,"y":30,"width":200,"height":86,"text":"其他编辑器的对象","folio":{"kind":"future-widget","extensions":{"token":900719925474099312345,"flags":[true,false]}}},
+    {"id":"file","type":"file","x":370,"y":180,"width":210,"height":140,"file":"资料/说明.md"}
+  ],
+  "edges":[{"id":"edge-a","fromNode":"note","fromSide":"right","toNode":"table","toSide":"left","folio":{"palette":"light"},"color":"3"}],
+  "folio":{"lines":[{"id":"free-line","fromNode":"note","toNode":"","folio":{"to":{"mode":"free","x":210,"y":158}}}],"futureCanvas":{"revision":"v4"}},
+  "foreign-plugin":{"items":[{"id":"repeat","v":1},{"id":"repeat","v":2}]}
+}

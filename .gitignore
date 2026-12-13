@@ -1,0 +1,18 @@
+dist/
+.DS_Store
+node_modules/
+
+# Local notes and AI agent files (kept out of the public repository)
+AGENTS.md
+CLAUDE.md
+HANDOFF.md
+.claude/
+.codex/
+reference/
+
+# Editors, logs and local environment
+.vscode/
+.idea/
+*.log
+.env*
+__pycache__/

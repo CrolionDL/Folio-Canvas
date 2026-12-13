@@ -1,0 +1,251 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { runBrowser } = require("./browser-runner.cjs");
+
+const root = path.resolve(__dirname, "..");
+
+function exerciseTable() {
+  const { renderTable, tableFromGrid, parseMarkdownTable } = window.tableModule;
+  const { CanvasDocument } = window.documentModule;
+  const host = document.getElementById("card");
+  const result = document.getElementById("result");
+  const passed = [];
+
+  function check(condition, message) {
+    if (!condition) throw new Error(message);
+  }
+
+  function equal(actual, expected, message) {
+    const received = JSON.stringify(actual);
+    const wanted = JSON.stringify(expected);
+    check(received === wanted, message + " (received " + received + ", wanted " + wanted + ")");
+  }
+
+  function equalLayout(actual, expected, message) {
+    check(actual.length === expected.length && actual.every((value, index) => Math.abs(value - expected[index]) < 1),
+      message + " (received " + actual.join(",") + ", wanted " + expected.join(",") + ")");
+  }
+
+  const original = JSON.stringify({ nodes: [{
+    id: "table", x: 0, y: 0, width: 360, height: 140,
+    ...tableFromGrid([["Name", "A longer column heading", "Units"], ["A", "alpha", "1"], ["B", "beta", "2"]]),
+    foreign: "preserve"
+  }], edges: [] }, null, 2) + "\n";
+  const canvas = new CanvasDocument(original);
+  let node = { ...canvas.data.nodes[0] };
+  let selected = true;
+  let moves = 0;
+  let control;
+
+  function refreshSize() {
+    host.style.width = node.width + "px";
+    host.style.height = node.height + "px";
+  }
+
+  function mount() {
+    refreshSize();
+    control = renderTable(host, node, {
+      zoom: () => 1.25,
+      isSelected: () => selected,
+      select: () => { selected = true; },
+      // The board picks the card a press lands on (a container holding it would be picked instead).
+      move: () => { moves++; selected = true; },
+      patch(fields, options) {
+        canvas.edit(draft => Object.assign(draft.nodes[0], fields), options);
+        Object.assign(node, canvas.data.nodes[0]);
+        refreshSize();
+      }
+    });
+  }
+
+  function cell(row, col) {
+    return host.querySelector('[data-row="' + row + '"][data-col="' + col + '"]');
+  }
+
+  function key(target, name, options = {}) {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: name, ...options });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  function click(target, type = "dblclick") {
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
+  }
+
+  function clipboard(target, type, plain, html) {
+    const data = new DataTransfer();
+    if (plain !== undefined) data.setData("text/plain", plain);
+    if (html !== undefined) data.setData("text/html", html);
+    const event = new ClipboardEvent(type, { bubbles: true, cancelable: true, clipboardData: data });
+    target.dispatchEvent(event);
+    return { data, handled: event.defaultPrevented };
+  }
+
+  function pointer(target, type, { at = target, dx = 0, dy = 0, ...modifiers } = {}) {
+    const bounds = at.getBoundingClientRect();
+    target.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, cancelable: true, pointerId: 1, button: 0,
+      clientX: bounds.left + bounds.width / 2 + dx,
+      clientY: bounds.top + bounds.height / 2 + dy, ...modifiers
+    }));
+  }
+
+  function choose(row, col, modifiers = {}) {
+    const target = cell(row, col);
+    pointer(target, "pointerdown", modifiers);
+    pointer(target, "pointerup", modifiers);
+  }
+
+  function range() {
+    return Array.from(host.querySelectorAll(".fc-table-cell.is-selected"),
+      element => element.dataset.row + "," + element.dataset.col);
+  }
+
+  function menu(label) {
+    host.querySelector(".fc-table-more").click();
+    const button = Array.from(document.querySelectorAll(".fc-table-menu button"))
+      .find(element => element.textContent === label);
+    check(!!button, "menu button unavailable " + label);
+    button.click();
+  }
+
+  function grid() {
+    return parseMarkdownTable(node.text).grid;
+  }
+
+  function layout() {
+    return [
+      host.getBoundingClientRect().height,
+      host.querySelector("table").getBoundingClientRect().width,
+      ...Array.from(host.querySelectorAll("thead th"), header => header.getBoundingClientRect().width)
+    ];
+  }
+
+  try {
+    mount();
+    const baseline = layout();
+    const draft = () => host.querySelector("textarea");
+    const shell = () => host.querySelector(".fc-table-card");
+    equal(canvas.source, original, "mount changed the source");
+    check(baseline.every(value => value > 0), "browser did not calculate the table layout");
+    click(cell(0, 0));
+    check(!!draft() && document.activeElement === draft(), "double click did not focus the editor");
+    equalLayout(layout(), baseline, "editing moved the frame or table columns");
+    key(draft(), "Escape");
+    check(!draft(), "Escape did not close the editor");
+    equalLayout(layout(), baseline, "unchanged edit moved the frame or table columns");
+    equal(canvas.source, original, "unchanged edit wrote source");
+    equal(canvas.undoStack.length, 0, "unchanged edit added a history entry");
+    passed.push("open and close preserve source, frame height and column widths at 125% zoom");
+
+    choose(0, 0);
+    click(cell(0, 0));
+    check(!clipboard(draft(), "paste", "plain text").handled, "plain text paste was intercepted");
+    check(!clipboard(draft(), "paste", "line A\nline B", "<table><tr><td>line A<br>line B</td></tr></table>").handled,
+      "single HTML cell paste was intercepted");
+    check(!key(draft(), "Enter", { shiftKey: true }), "Shift+Enter did not allow a textarea newline");
+    draft().value = "Line A\nLine B";
+    draft().dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertLineBreak" }));
+    equal(canvas.undoStack.length, 0, "draft input created an undo action");
+    key(draft(), "Tab");
+    equal(draft()?.value, "A longer column heading", "Tab did not move right");
+    key(draft(), "Tab", { shiftKey: true });
+    equal(draft()?.value, "Line A\nLine B", "Shift+Tab did not move left");
+    key(draft(), "Enter");
+    equal(draft()?.value, "A", "Enter did not move down");
+    equal(grid()[0][0], "Line A\nLine B", "multiline edit was not stored");
+    passed.push("keyboard navigation, multiline values and plain clipboard paste");
+
+    const beforePaste = canvas.source;
+    const undoBeforePaste = canvas.undoStack.length;
+    const paste = clipboard(draft(), "paste", '1\t"Line one\r\nLine two"\r\n2\t3\r\n4\t5');
+    check(paste.handled && !draft(), "multi-cell paste did not transition from textarea to range");
+    equal(grid(), [
+      ["Line A\nLine B", "A longer column heading", "Units"],
+      ["1", "Line one\nLine two", "1"], ["2", "3", "2"], ["4", "5", ""]
+    ], "TSV paste did not expand from the active cell");
+    equal(canvas.undoStack.length, undoBeforePaste + 1, "paste did not commit as one undo action");
+    const copy = clipboard(shell(), "copy");
+    check(copy.handled, "copy did not transfer range");
+    equal(copy.data.getData("text/plain"), '1\t"Line one\nLine two"\r\n2\t3\r\n4\t5', "copied TSV did not preserve range");
+    check(copy.data.getData("text/html").includes("Line one<br>Line two"), "copied HTML lost the cell line break");
+    check(canvas.history(), "paste could not be undone");
+    equal(canvas.source, beforePaste, "one undo did not restore the pre-paste source");
+    control.dispose();
+    node = { ...canvas.data.nodes[0] };
+    mount();
+    passed.push("TSV/HTML copy and one-step undo for expanded paste");
+
+    menu("全选");
+    const replace = clipboard(shell(), "paste", "wrong\tcontent",
+      "<table><tr><th>New</th><th>Value</th></tr><tr><td>Item</td><td>5</td></tr></table>");
+    check(replace.handled, "multi-cell HTML paste was not handled");
+    equal(grid(), [["New", "Value"], ["Item", "5"]], "HTML precedence or whole-table replacement failed");
+    equal(node.foreign, "preserve", "table changes removed unrelated node metadata");
+    passed.push("real HTML clipboard parsing and whole-table replacement");
+
+    selected = false;
+    control.syncSelection();
+    equal(range(), [], "deselecting the card left a stale cell range");
+    const firstMoves = moves;
+    choose(0, 0);
+    equal(range(), [], "first table click selected a cell");
+    equal(moves, firstMoves + 1, "first table click did not hand off to card movement");
+    choose(0, 0);
+    equal(range(), ["0,0"], "second click did not select a cell");
+    pointer(cell(0, 0), "pointerdown");
+    pointer(cell(1, 1), "pointermove");
+    pointer(cell(1, 1), "pointerup");
+    equal(moves, firstMoves + 2, "dragging inside selection moved the card");
+    equal(range(), ["0,0", "0,1", "1,0", "1,1"], "dragging inside selection did not extend the range");
+    choose(0, 1, { metaKey: true });
+    equal(range(), ["0,1", "1,1"], "Command click did not select a whole column");
+    equal(moves, firstMoves + 2, "Command click handed the press to the board, which unpicks the card");
+    choose(1, 0, { shiftKey: true });
+    equal(range(), ["0,0", "0,1", "1,0", "1,1"], "Shift click did not extend from the anchor");
+    key(shell(), "Escape");
+    pointer(cell(0, 1), "pointerdown", { shiftKey: true });
+    pointer(cell(1, 0), "pointermove", { shiftKey: true });
+    pointer(cell(1, 0), "pointerup", { shiftKey: true });
+    check(range().length > 0, "Shift drag did not select a cell range");
+    choose(1, 1);
+    menu("插入行");
+    menu("插入列");
+    equal(grid(), [["New", "Value", ""], ["Item", "5", ""], ["", "", ""]], "insert row or column action failed");
+    choose(1, 1);
+    choose(2, 2, { shiftKey: true });
+    menu("删除选中行");
+    equal(grid(), [["New", "Value", ""], ["", "", ""]], "batch row removal did not preserve a body row");
+    choose(0, 1);
+    choose(1, 2, { shiftKey: true });
+    menu("删除选中列");
+    equal(grid(), [["New"], [""]], "batch column removal did not use the selected extent");
+    passed.push("selection teardown, pointer selection versus card drag, and menu insert/delete");
+
+    control.dispose();
+    equal(host.childElementCount, 0, "controller did not dispose its DOM");
+    result.textContent = JSON.stringify({ passed });
+  } catch (error) {
+    result.textContent = JSON.stringify({ passed, error: error.stack });
+  }
+}
+
+function moduleScript(name, file) {
+  return "window." + name + " = (() => { const module = { exports: {} }; const require = path => " +
+    "({ './popup': window.popupModule, './drawing': window.drawingModule, './cards': window.cardsModule, './geometry': window.geometryModule, './options': window.optionsModule, './attachments': window.attachmentsModule, './crop': window.cropModule, './gif': window.gifModule, './colors': window.colorsModule, './palette': window.paletteModule, './liveeditor': window.liveeditorModule, './paragraphs': window.paragraphsModule, './kanban': window.kanbanModule, './calendar': window.calendarModule })[path];\n" +
+    fs.readFileSync(path.join(root, file), "utf8") + "\nreturn module.exports; })();";
+}
+
+const html = '<!doctype html><meta charset="utf-8"><style>' +
+  fs.readFileSync(path.join(root, "table.css"), "utf8") +
+  '#card { transform: scale(1.25); transform-origin: left top; }</style>' +
+  '<div id="card"></div><pre id="result"></pre><script>' +
+  moduleScript("popupModule", "popup.js") + moduleScript("drawingModule", "drawing.js") +
+  moduleScript("optionsModule", "options.js") +
+  moduleScript("attachmentsModule", "attachments.js") + moduleScript("cropModule", "crop.js") + moduleScript("gifModule", "gif.js") + moduleScript("colorsModule", "colors.js") + moduleScript("paletteModule", "palette.js") + moduleScript("liveeditorModule", "liveeditor.js") + moduleScript("paragraphsModule", "paragraphs.js") + moduleScript("kanbanModule", "kanban.js") + moduleScript("calendarModule", "calendar.js") +
+  moduleScript("geometryModule", "geometry.js") + moduleScript("cardsModule", "cards.js") +
+  moduleScript("tableModule", "table.js") + moduleScript("documentModule", "document.js") +
+  "\n(" + exerciseTable.toString() + ")();</script>";
+runBrowser(html, "table");

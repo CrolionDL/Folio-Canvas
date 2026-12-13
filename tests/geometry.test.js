@@ -1,0 +1,426 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { columnBodyHeight, columnDropTarget, columnHeader, columnSlotAt, fitGroups, groupMembers, layoutColumns, nodeAt, remapGroupExclusions, routeEdges } = require("../geometry");
+const { clampCenter, minimapMapping, mountMinimap } = require("../minimap");
+
+function rect(id, x, y, width, height, extra = {}) {
+  return { id, type: "text", x, y, width, height, ...extra };
+}
+
+function group(id, x, y, width, height, kind) {
+  return rect(id, x, y, width, height, { type: "group", ...(kind && { folio: { kind } }) });
+}
+
+function edge(id, fromNode, toNode, extra = {}) {
+  return { id, fromNode, toNode, ...extra };
+}
+
+function dimensions(node) {
+  return [node.x, node.y, node.width, node.height];
+}
+
+test("group membership follows a mind-map root and includes nested groups and columns", () => {
+  const outer = group("outer", 0, 0, 300, 300);
+  const inner = group("inner", 15, 15, 100, 100);
+  const column = group("column", 22, 22, 40, 40, "column");
+  const text = rect("text", 24, 24, 10, 10);
+  const map = rect("map", 225, 240, 900, 800, { folio: { kind: "mindmap", ox: 15, oy: 8 } });
+  const unrelated = rect("unrelated", 310, 300, 20, 20);
+  const nodes = [inner, column, text, map, outer, unrelated];
+  assert.deepEqual(groupMembers(nodes, "outer"), ["inner", "column", "text", "map"]);
+  assert.deepEqual(groupMembers(nodes, "column"), ["text"]);
+  assert.deepEqual(groupMembers(nodes, "text"), []);
+  assert.equal(nodeAt(nodes, 25, 25).id, "text");
+  assert.equal(nodeAt(nodes, 50, 50).id, "column");
+  assert.equal(nodeAt(nodes, 210, 210).id, "outer");
+});
+
+test("fitting a changed mind-map keeps nearby unchanged cards outside the group calculation", () => {
+  const originalGroup = group("g", 0, 0, 100, 100);
+  const map = rect("m", 40, 40, 30, 20, { folio: { kind: "mindmap", ox: 5, oy: 5 } });
+  const nearby = rect("nearby", 115, 0, 100, 100);
+  const before = [originalGroup, map, nearby];
+  const expanded = [originalGroup, { ...map, width: 240 }, nearby];
+  fitGroups(before, expanded, new Set(["m"]));
+  assert.deepEqual(dimensions(expanded[0]), [16, 16, 288, 68]);
+  assert.deepEqual(dimensions(originalGroup), [0, 0, 100, 100]);
+  assert.equal(expanded[2], nearby);
+});
+
+test("a frame that grows over a stationary neighbour keeps it separate on reopen, copy and drag-in", () => {
+  const frame = { ...group("g", 0, 0, 180, 160), folio: { futureStyle: true } };
+  const map = rect("map", 30, 40, 42, 60, { folio: { kind: "mindmap", ox: 35, oy: 35 } });
+  const neighbour = rect("near", 185, 45, 70, 50);
+  const before = [frame, map, neighbour];
+  const expanded = fitGroups(before, [frame, { ...map, width: 420 }, neighbour], [map.id]);
+  const reopened = JSON.parse(JSON.stringify(expanded));
+  const [fittedFrame, fittedMap, outside] = reopened;
+  assert.deepEqual(groupMembers(reopened, frame.id), [map.id]);
+  assert.deepEqual(fittedFrame.folioGroupExclusions, [outside.id]);
+  assert.deepEqual(fittedFrame.folio, frame.folio);
+  assert.deepEqual(outside, neighbour);
+  assert.ok(!Object.hasOwn(frame, "folioGroupExclusions"));
+
+  const copied = { ...fittedFrame, id: "copy", x: fittedFrame.x + 32, y: fittedFrame.y + 32 };
+  const pastedIds = new Map([[outside.id, "near-copy"]]);
+  assert.deepEqual(remapGroupExclusions(copied, pastedIds, new Map()).folioGroupExclusions, ["near-copy"]);
+  assert.deepEqual(remapGroupExclusions(copied, new Map(), new Map([[outside.id, outside]])).folioGroupExclusions, [outside.id]);
+  assert.ok(!Object.hasOwn(remapGroupExclusions(copied, new Map(), new Map()), "folioGroupExclusions"));
+
+  const edited = fitGroups(reopened, [fittedFrame, fittedMap, { ...outside, text: "edited in place" }], [outside.id]);
+  assert.deepEqual(groupMembers(edited, frame.id), [map.id]);
+  const dropped = fitGroups(reopened, [fittedFrame, fittedMap, { ...outside, x: 195 }], [outside.id], { movedIds: [outside.id] });
+  assert.deepEqual(groupMembers(dropped, frame.id), [map.id, outside.id]);
+  assert.ok(!Object.hasOwn(dropped[0], "folioGroupExclusions"));
+});
+
+test("removing or dragging out a member refits the old group and caps empty size", () => {
+  const frame = group("g", 0, 0, 500, 400);
+  const stay = rect("stay", 30, 50, 80, 90);
+  const leave = rect("leave", 320, 200, 120, 120);
+  const before = [frame, stay, leave];
+  const moved = [frame, stay, { ...leave, x: 800 }];
+  fitGroups(before, moved, ["leave"]);
+  assert.deepEqual(dimensions(moved[0]), [6, 26, 128, 138]);
+  const deleted = [frame];
+  fitGroups(before, deleted, ["stay", "leave"]);
+  assert.deepEqual(dimensions(deleted[0]), [0, 0, 200, 100]);
+});
+
+test("nested groups fit inside out and direct or quiet changes preserve group size", () => {
+  const outer = group("o", 0, 0, 400, 400);
+  const inner = group("i", 100, 100, 100, 100);
+  const card = rect("c", 120, 120, 50, 50);
+  const before = [outer, inner, card];
+  const changed = [outer, inner, { ...card, width: 30 }];
+  fitGroups(before, changed, ["c"]);
+  assert.deepEqual(dimensions(changed[1]), [96, 96, 78, 98]);
+  assert.deepEqual(dimensions(changed[0]), [72, 72, 126, 146]);
+
+  const manual = { ...outer, width: 900 };
+  const quiet = [manual, inner, { ...card, width: 30 }];
+  fitGroups(before, quiet, ["o", "c"], { quiet: true });
+  assert.equal(quiet[0], manual);
+  assert.equal(quiet[1], inner);
+  fitGroups(before, quiet, ["o", "c"]);
+  assert.equal(quiet[0], manual);
+  const column = group("i", 100, 100, 100, 100, "column");
+  const columns = [column, { ...card, width: 25 }];
+  fitGroups([column, card], columns, ["c"]);
+  assert.equal(columns[0], column);
+});
+
+test("auto-routing distributes floating ports and parallel lanes", () => {
+  const nodes = [
+    rect("a", 0, 40, 100, 100),
+    rect("b", 330, 0, 100, 100),
+    rect("c", 330, 120, 100, 100)
+  ];
+  const distributed = routeEdges(nodes, [edge("e1", "a", "b"), edge("e2", "a", "c")]);
+  assert.deepEqual([distributed.get("e1").fromT, distributed.get("e2").fromT], [0.36, 0.64]);
+  assert.deepEqual([distributed.get("e1").fromSide, distributed.get("e2").fromSide], ["right", "right"]);
+  const parallel = routeEdges(nodes, [edge("e1", "a", "b"), edge("e2", "a", "b")]);
+  assert.deepEqual([parallel.get("e1").lane, parallel.get("e2").lane], [-8, 8]);
+  assert.notEqual(parallel.get("e1").d, parallel.get("e2").d);
+});
+
+test("manual and cached facing sides stick, and reversed native pins reroute", () => {
+  const a = rect("a", 0, 0, 100, 100);
+  const b = rect("b", 300, 105, 100, 100);
+  const native = edge("e1", "a", "b", { fromSide: "bottom", toSide: "right" });
+  const before = routeEdges([a, b], [native]).get("e1");
+  assert.equal(before.fromSide, "bottom");
+  assert.equal(before.toSide, "left");
+
+  const free = edge("e1", "a", "b");
+  const cached = routeEdges([a, b], [free], new Map([["e1", before]])).get("e1");
+  assert.equal(cached.fromSide, "bottom");
+  const manual = { ...native, folio: { autoRoute: false } };
+  assert.equal(routeEdges([a, b], [manual]).get("e1").toSide, "right");
+  assert.equal(native.toSide, "right");
+});
+
+test("ports align within 48 screen pixels and retain explicitly bent geometry", () => {
+  const nodes = [rect("a", 0, 0, 100, 100), rect("b", 300, 40, 100, 100)];
+  const pin = edge("e1", "a", "b", { fromSide: "right", toSide: "left" });
+  const aligned = routeEdges(nodes, [pin]).get("e1");
+  assert.equal(aligned.y1, aligned.y2);
+  const closer = routeEdges(nodes, [pin], undefined, { zoom: 2 }).get("e1");
+  assert.deepEqual([closer.y1, closer.y2], [50, 90]);
+  const bent = { ...pin, folio: { manualBend: true, bend: -70, route: "straight" } };
+  const fixed = routeEdges(nodes, [bent], undefined, { optimize: true }).get("e1");
+  assert.deepEqual([fixed.y1, fixed.y2], [50, 90]);
+  const corner = fixed.d.match(/^M 100 50 L (\S+) (\S+) L 300 90$/);
+  assert.ok(corner, fixed.d);
+  assert.ok(Math.abs(Math.hypot(Number(corner[1]) - 200, Number(corner[2]) - 70) - 70) < 0.01);
+});
+
+test("free endpoints and dangling native references are handled without rewriting edges", () => {
+  const nodes = [rect("a", 0, 0, 100, 100)];
+  const edges = [
+    edge("one-free", "a", undefined, { folio: { to: { x: 240, y: -30 } } }),
+    edge("two-free", undefined, undefined, { folio: { from: { x: -4, y: 2 }, to: { x: 10, y: 20 } } }),
+    edge("broken", "a", "missing")
+  ];
+  const data = JSON.stringify(edges);
+  const routes = routeEdges(nodes, edges);
+  assert.deepEqual([routes.get("one-free").x2, routes.get("one-free").y2], [240, -30]);
+  assert.equal(routes.get("two-free").d, "M -4 2 L 10 20");
+  assert.equal(routes.has("broken"), false);
+  assert.equal(JSON.stringify(edges), data);
+});
+
+test("settled crossing cleanup preserves facing sides and avoids routing through an unrelated card", () => {
+  const nodes = [
+    rect("a", 0, 0, 100, 100), rect("b", 330, 330, 100, 100),
+    rect("c", 0, 330, 100, 100), rect("d", 330, 0, 100, 100)
+  ];
+  const edges = [edge("e1", "a", "b"), edge("e2", "c", "d")];
+  const initial = routeEdges(nodes, edges);
+  const settled = routeEdges(nodes, edges, initial, { optimize: true });
+  const detour = settled.get("e1");
+  assert.notEqual(detour.lane, 0);
+  assert.equal(detour.fromSide, initial.get("e1").fromSide);
+  assert.equal(detour.toSide, initial.get("e1").toSide);
+  assert.ok(detour.samples.every(point => !(point.x > 330 && point.x < 430 && point.y > 0 && point.y < 100)));
+});
+
+test("the minimap fits the content, and navigation clamps smaller and larger viewports", () => {
+  const content = rect("a", 0, 0, 800, 500);
+  const view = { x: 0, y: 0, width: 720, height: 387 };
+  const mapping = minimapMapping([content], view);
+  // The content fills the map along its longer side, with only a small margin.
+  const card = mapping.toMini(content);
+  assert.ok(card.height > (112 - 16) * 0.8 && card.x >= 0 && card.x + card.width <= 174);
+  assert.deepEqual(clampCenter(800, 500, mapping.content, view), { x: 440, y: 306.5 });
+  // Zoomed out, the content still fills the map rather than shrinking inside the view.
+  const wide = { x: -800, y: -500, width: 2400, height: 1500 };
+  assert.deepEqual(minimapMapping([content], wide).toMini(content), card);
+  // Zoomed in: a small frame over the content.
+  const near = minimapMapping([content], { x: 100, y: 100, width: 80, height: 50 });
+  assert.ok(near.toMini({ x: 100, y: 100, width: 80, height: 50 }).width < 20);
+  // Panning over the content keeps the scale and the marks where they are.
+  const panned = minimapMapping([content], { ...view, x: 60, y: 40 });
+  assert.deepEqual(panned.toMini(content), mapping.toMini(content));
+  // A view clear of the content widens the map to show both.
+  const away = { x: 3000, y: 0, width: 400, height: 300 };
+  const far = minimapMapping([content], away).toMini(away);
+  assert.ok(far.x + far.width <= 174 + 1e-6 && far.width > 0);
+
+  const broad = { x: -1600, y: -435, width: 7200, height: 3870 };
+  const world = { x: 0, y: 0, width: 4000, height: 3000 };
+  assert.deepEqual(clampCenter(433, 100, world, broad), { x: 433, y: 1065 });
+  assert.deepEqual(clampCenter(5000, 2000, world, broad), { x: 3600, y: 1935 });
+});
+
+class SvgStub extends EventTarget {
+  constructor() {
+    super();
+    this.style = {};
+    this.attributes = new Map();
+    this.children = [];
+  }
+
+  setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 174, height: 112 }; }
+  append(...nodes) { this.children.push(...nodes.filter(node => !this.children.includes(node))); }
+  focus() {}
+  setPointerCapture(id) { this.capture = id; }
+  hasPointerCapture(id) { return this.capture === id; }
+  releasePointerCapture() { this.capture = undefined; }
+  remove() { this.removed = true; }
+}
+
+function dispatchPointer(svg, type, x, y) {
+  const event = new Event(type, { cancelable: true });
+  Object.assign(event, { pointerId: 1, button: 0, clientX: x, clientY: y });
+  svg.dispatchEvent(event);
+}
+
+test("minimap pointer dragging preserves the grabbed offset and ends on cancellation", () => {
+  const host = { ownerDocument: { createElementNS: () => new SvgStub() }, append(svg) { this.svg = svg; } };
+  const node = rect("a", 0, 0, 4000, 3000);
+  const view = { x: -1600, y: -435, width: 7200, height: 3870 };
+  const calls = [];
+  const map = mountMinimap(host, {
+    getNodes: () => [node],
+    getView: () => view,
+    setCenter(x, y) {
+      calls.push({ x, y });
+      view.x = x - view.width / 2;
+      view.y = y - view.height / 2;
+    }
+  });
+  const { scale } = minimapMapping([node], view);
+  dispatchPointer(host.svg, "pointerdown", 87, 56);
+  assert.deepEqual(calls, []);
+  dispatchPointer(host.svg, "pointermove", 87 - 1567 * scale, -50);
+  assert.ok(Math.abs(calls[0].x - 433) < 1e-8);
+  assert.equal(calls[0].y, 1065);
+  dispatchPointer(host.svg, "pointercancel", 50, 40);
+  dispatchPointer(host.svg, "pointermove", 50, 40);
+  assert.equal(calls.length, 1);
+  assert.equal(host.svg.capture, undefined);
+  map.destroy();
+  assert.equal(host.svg.removed, true);
+});
+
+test("a drop inserts a card at the highlighted slot and its column takes it at its own width", () => {
+  const col = group("column", 0, 0, 220, 260, "column");
+  const first = rect("first", 12, 56, 100, 40);
+  const last = rect("last", 12, 135, 100, 70);
+  const incoming = rect("incoming", 250, 40, 280, 110);
+  const free = rect("overlap", 210, 120, 90, 45);
+  const before = [col, first, last, incoming, free];
+  const target = columnDropTarget(before, ["incoming"], 110, 118);
+  assert.deepEqual(target, { id: "column", index: 1, y: 115.5 });
+
+  const after = [col, first, last, { ...incoming, x: 12, y: 100 }, free];
+  const changed = layoutColumns(before, after, ["incoming"], { drop: target });
+  assert.deepEqual(dimensions(after[0]), [0, 0, 220, 312]);
+  assert.deepEqual(dimensions(after[1]), [12, 56, 196, 40]);
+  assert.deepEqual(dimensions(after[2]), [12, 230, 196, 70]);
+  assert.deepEqual(dimensions(after[3]), [12, 108, 196, 110]);
+  assert.equal(after[4], free);
+  assert.deepEqual([...changed].sort(), ["column", "first", "incoming", "last"]);
+  assert.deepEqual(dimensions(col), [0, 0, 220, 260]);
+});
+
+test("column reordering, transfer, explicit unsnapping and deletion close the previous gap", () => {
+  const col = group("column", 0, 0, 220, 260, "column");
+  const next = group("second", 400, 0, 220, 160, "column");
+  const a = rect("a", 12, 56, 120, 40);
+  const b = rect("b", 12, 108, 120, 60);
+  const before = [col, next, a, b];
+  const reorderTarget = columnDropTarget(before, ["b"], 80, 60);
+  const reordered = [...before];
+  layoutColumns(before, reordered, ["b"], { drop: reorderTarget });
+  assert.deepEqual([reordered[2].y, reordered[3].y], [128, 56]);
+
+  const transferTarget = columnDropTarget(before, ["a"], 480, 70);
+  const transferred = [...before];
+  layoutColumns(before, transferred, ["a"], { drop: transferTarget });
+  assert.deepEqual([transferred[0].height, transferred[1].height], [128, 108]);
+  assert.deepEqual([transferred[2].x, transferred[2].y, transferred[3].y], [412, 56, 56]);
+
+  const free = { ...a, x: 670, y: 80 };
+  const released = [col, next, free, b];
+  assert.equal(columnDropTarget(before, ["a"], 670, 80), null);
+  layoutColumns(before, released, ["a"], { drop: null });
+  assert.equal(released[2], free);
+  assert.equal(released[3].y, 56);
+
+  const deleted = [col, next, a];
+  layoutColumns(before, deleted, ["b"]);
+  assert.equal(deleted[0].height, 108);
+});
+
+test("an edit reflows the affected column while a dragged whole column keeps its relative layout", () => {
+  const col = group("column", 0, 0, 220, 260, "column");
+  const a = rect("a", 12, 56, 120, 40);
+  const b = rect("b", 12, 108, 120, 60);
+  const before = [col, a, b];
+  const edited = [col, { ...a, height: 200 }, b];
+  layoutColumns(before, edited, ["a"]);
+  assert.equal(edited[2].y, 268);
+  assert.equal(edited[0].height, 340);
+  assert.equal(columnDropTarget(before, ["column"], 120, 120), null);
+  const moved = before.map(node => ({ ...node, x: node.x + 90 }));
+  layoutColumns(before, moved, ["column", "a", "b"]);
+  assert.deepEqual(moved.map(node => node.x), [90, 102, 102]);
+  assert.equal(moved[0].height, col.height);
+});
+
+test("collective resize keeps container members below the fixed title area", () => {
+  const column = group("column", 0, 0, 200, 190, "column");
+  const first = rect("a", 12, 56, 100, 40);
+  const second = rect("b", 12, 108, 100, 60);
+  const before = [column, first, second];
+  const after = before.map(node => ({
+    ...node, x: Math.round(node.x * .6), y: Math.round(node.y * .6),
+    width: Math.round(node.width * .6), height: Math.round(node.height * .6),
+  }));
+  layoutColumns(before, after, ["column", "a", "b"], { resizeColumns: true });
+  assert.deepEqual(after.map(dimensions), [
+    [0, 0, 120, 140], [12, 56, 96, 24], [12, 92, 96, 36],
+  ]);
+});
+
+test("a container body is as tall as measured, and its free space gives slots between its cards", () => {
+  const plain = group("column", 0, 0, 220, 200, "column");
+  assert.equal(columnBodyHeight(plain), 0);
+  const legacy = { ...plain, folio: { kind: "column", description: "说明" } };
+  assert.equal(columnHeader(legacy), 44 + 64);
+  const measured = { ...plain, folio: { kind: "column", description: "说明", descriptionHeight: 131.4 } };
+  assert.equal(columnHeader(measured), 44 + 131);
+  assert.equal(columnBodyHeight({ ...plain, folio: { kind: "column", description: "  ", descriptionHeight: 90 } }), 0);
+
+  // Writing a taller body pushes the cards down; a narrower container narrows them.
+  const a = rect("a", 12, 56, 196, 40);
+  const b = rect("b", 12, 108, 196, 60);
+  const before = [plain, a, b];
+  const after = [{ ...measured, width: 180 }, a, b];
+  layoutColumns(before, after, ["column"]);
+  assert.deepEqual(after.slice(1).map(dimensions), [[12, 187, 156, 40], [12, 239, 156, 60]]);
+  assert.equal(after[0].height, 311);
+
+  // Without a body, the space above the first card starts the body; elsewhere text goes between cards.
+  { const { preceding, ...slot } = columnSlotAt(before, plain, 50); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 0, y: 50, body: true }); }
+  { const { preceding, ...slot } = columnSlotAt(before, plain, 100); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 1, y: 102, body: false }); }
+  { const { preceding, ...slot } = columnSlotAt(before, plain, 190); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 2, y: 180, body: false }); }
+  { const { preceding, ...slot } = columnSlotAt(after, after[0], 200); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 0, y: 181, body: false }); }
+});
+
+test("route, floating and topic keys affect drawing while serialized values remain intact", () => {
+  const map = rect("map", 100, 200, 300, 190, { folio: { kind: "mindmap" } });
+  const card = rect("card", 700, 290, 100, 100);
+  const legacy = edge("e", "map", "card", {
+    fromSide: "bottom", toSide: "left", folio: {
+      route: "straight", fromFloat: true, fromTopic: "topic-a", toT: 0.25, dash: true
+    }
+  });
+  const baseline = JSON.stringify(legacy);
+  const topicRect = (node, id) => id === "topic-a"
+    ? { x: node.x + 75, y: node.y + 45, width: 80, height: 35 }
+    : null;
+  const visible = routeEdges([map, card], [legacy], undefined, { zoom: 3, topicRect }).get("e");
+  assert.deepEqual([visible.x1, visible.y1, visible.x2, visible.y2], [255, 262.5, 700, 315]);
+  assert.deepEqual([visible.fromNodeId, visible.fromTopicId, visible.fromSide], ["map", "topic-a", "right"]);
+  assert.match(visible.d, /^M 255 262\.5 L 700 315$/);
+
+  const collapsed = routeEdges([map, card], [legacy], new Map([["e", visible]]), {
+    topicRect: () => null
+  }).get("e");
+  assert.equal(collapsed.fromNodeId, "map");
+  assert.equal(collapsed.fromTopicId, undefined);
+  assert.equal(collapsed.x1, 400);
+  assert.equal(JSON.stringify(legacy), baseline);
+});
+
+test("an elbow between two free ends is orthogonal", () => {
+  const links = [edge("e", "", "", { folio: { from: { x: 0, y: 0 }, to: { x: 190, y: 140 }, route: "elbow" } })];
+  const routes = routeEdges([], links);
+  for (const route of routes.values()) {
+    assert.deepEqual([route.x1, route.y1, route.x2, route.y2], [0, 0, 190, 140]);
+    assert.ok(route.samples.every((point, i, points) =>
+      !i || point.x === points[i - 1].x || point.y === points[i - 1].y
+    ));
+  }
+});
+
+test("an elbow from a side exit never runs back over its own stub", () => {
+  // The reported case: a container's left side to the bottom of a card above and to its left.
+  const top = rect("top", 100, -100, 240, 168);
+  const box = rect("box", 288, 240, 352, 380);
+  const link = edge("e", "box", "top", { fromSide: "left", toSide: "bottom", folio: { route: "elbow" } });
+  const route = routeEdges([top, box], [link]).get("e");
+  const points = route.samples;
+  assert.ok(points.every((point, i) => !i || point.x === points[i - 1].x || point.y === points[i - 1].y), "path is not orthogonal");
+  for (let i = 2; i < points.length; i++) {
+    const a = { x: Math.sign(points[i - 1].x - points[i - 2].x), y: Math.sign(points[i - 1].y - points[i - 2].y) };
+    const b = { x: Math.sign(points[i].x - points[i - 1].x), y: Math.sign(points[i].y - points[i - 1].y) };
+    assert.ok(!(a.x === -b.x && a.y === -b.y && (a.x || a.y)), "path doubles back at point " + (i - 1) + ": " + JSON.stringify(points));
+  }
+});
