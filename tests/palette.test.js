@@ -1,9 +1,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { VERSION, families, tones, cardTone, swatch, contrast, inlineEdit, inlineRange } = require('../palette');
-const { cardColorPatch } = require('../cards');
-const { CanvasDocument } = require('../document');
+const { VERSION, families, tones, cardTone, swatch, contrast, inlineEdit, inlineRange } = require('../src/palette');
+const { cardColorPatch } = require('../src/cards');
+const { CanvasDocument } = require('../src/document');
 
 test('bookmarks have distinct stable hex keys, readable day and night inks and fixed white', () => {
   assert.deepEqual(families.map(g => g.tones.length), [9, 8, 8, 8, 8, 8, 8]);

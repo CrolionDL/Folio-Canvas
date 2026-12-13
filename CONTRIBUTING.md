@@ -1,6 +1,6 @@
 # 参与开发
 
-Folio Canvas 用原生 CommonJS 编写，源码就在项目根目录，`tools/build.js` 会把它们打包到 `dist/`。插件只能在桌面端运行，基线版本是 Obsidian 1.15.0。
+Folio Canvas 用原生 CommonJS 编写，源码在 `src/`，`tools/build.js` 会把它们打包到 `dist/`。插件只能在桌面端运行，基线版本是 Obsidian 1.15.0。
 
 ## 环境
 

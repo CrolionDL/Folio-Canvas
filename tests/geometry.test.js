@@ -2,8 +2,8 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { columnBodyHeight, columnDropTarget, columnHeader, columnSlotAt, fitGroups, groupMembers, layoutColumns, nodeAt, remapGroupExclusions, routeEdges } = require("../geometry");
-const { clampCenter, minimapMapping, mountMinimap } = require("../minimap");
+const { columnBodyHeight, columnDropTarget, columnHeader, columnSlotAt, fitGroups, groupMembers, layoutColumns, nodeAt, remapGroupExclusions, routeEdges } = require("../src/geometry");
+const { clampCenter, minimapMapping, mountMinimap } = require("../src/minimap");
 
 function rect(id, x, y, width, height, extra = {}) {
   return { id, type: "text", x, y, width, height, ...extra };

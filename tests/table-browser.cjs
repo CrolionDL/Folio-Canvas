@@ -235,11 +235,11 @@ function exerciseTable() {
 function moduleScript(name, file) {
   return "window." + name + " = (() => { const module = { exports: {} }; const require = path => " +
     "({ './popup': window.popupModule, './drawing': window.drawingModule, './cards': window.cardsModule, './geometry': window.geometryModule, './options': window.optionsModule, './attachments': window.attachmentsModule, './crop': window.cropModule, './gif': window.gifModule, './colors': window.colorsModule, './palette': window.paletteModule, './liveeditor': window.liveeditorModule, './paragraphs': window.paragraphsModule, './kanban': window.kanbanModule, './calendar': window.calendarModule })[path];\n" +
-    fs.readFileSync(path.join(root, file), "utf8") + "\nreturn module.exports; })();";
+    fs.readFileSync(path.join(root, "src", file), "utf8") + "\nreturn module.exports; })();";
 }
 
 const html = '<!doctype html><meta charset="utf-8"><style>' +
-  fs.readFileSync(path.join(root, "table.css"), "utf8") +
+  fs.readFileSync(path.join(root, "src", "table.css"), "utf8") +
   '#card { transform: scale(1.25); transform-origin: left top; }</style>' +
   '<div id="card"></div><pre id="result"></pre><script>' +
   moduleScript("popupModule", "popup.js") + moduleScript("drawingModule", "drawing.js") +

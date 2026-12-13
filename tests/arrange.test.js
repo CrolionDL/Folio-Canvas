@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { compareNames, comparePaths, nameOf, packToAspect, pushTogether, shuffle, stack } = require("../arrange");
+const { compareNames, comparePaths, nameOf, packToAspect, pushTogether, shuffle, stack } = require("../src/arrange");
 
 const box = (id, x, y, w, h) => ({ id, x, y, w, h });
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;

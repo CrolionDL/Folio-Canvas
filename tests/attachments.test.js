@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { attachmentName, fitSize, layoutRow, mediaKind, safeFileName } = require("../attachments");
+const { attachmentName, fitSize, layoutRow, mediaKind, safeFileName } = require("../src/attachments");
 
 test("attachment names are vault-safe and keep their extension", () => {
   assert.equal(safeFileName("Plan: v1/[draft]#2.md"), "Plan v1 draft 2.md");
@@ -40,7 +40,7 @@ test("several files are laid out in one row centred on the drop point", () => {
 });
 
 test("pictures keep their proportions unless unlocked", () => {
-  const { locksRatio } = require("../attachments");
+  const { locksRatio } = require("../src/attachments");
   assert.equal(locksRatio({ type: "file", file: "a/b.PNG" }), true);
   assert.equal(locksRatio({ type: "file", file: "a/b.png", folio: { lockRatio: false } }), false);
   assert.equal(locksRatio({ type: "file", file: "a/b.md" }), false);

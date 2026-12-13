@@ -2,8 +2,8 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { CanvasDocument } = require("../document");
-const { relink } = require("../references");
+const { CanvasDocument } = require("../src/document");
+const { relink } = require("../src/references");
 
 const wiki = (contents, id = "wiki", folio) => ({ id, type: "text", text: contents, ...(folio && { folio }) });
 

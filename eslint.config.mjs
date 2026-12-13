@@ -1,5 +1,5 @@
 // Mirrors the Obsidian community directory's automated review.
-// Plugin sources are the CommonJS files in the project root; tools/ and tests/ only run in Node.
+// Plugin sources are the CommonJS files in src/; tools/ and tests/ only run in Node.
 import { defineConfig, globalIgnores } from "eslint/config";
 import globals from "globals";
 import tseslint from "typescript-eslint";
@@ -9,7 +9,7 @@ export default defineConfig([
   globalIgnores(["node_modules", "dist", "reference", "fixtures", "tools", "tests"]),
   ...obsidianmd.configs.recommended,
   {
-    files: ["*.js"],
+    files: ["src/*.js"],
     extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: {
       sourceType: "commonjs",

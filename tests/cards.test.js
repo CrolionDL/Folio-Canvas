@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { newMindmapFields, readMindmap, layoutMindmap, mindmapPatch, topicChange, safeUrl } = require('../cards');
+const { newMindmapFields, readMindmap, layoutMindmap, mindmapPatch, topicChange, safeUrl } = require('../src/cards');
 
 const fixture = JSON.parse(readFileSync(join(__dirname, '../fixtures/legacy-mixed.canvas'), 'utf8'));
 
@@ -120,7 +120,7 @@ test('only enables browser navigation for HTTP or HTTPS preview links', () => {
 });
 
 test('applies Markdown emphasis and code to the selection without changing surrounding source', () => {
-  const { markdownEdit } = require('../cards');
+  const { markdownEdit } = require('../src/cards');
   const decorated = markdownEdit('读甲后续', 1, 2, 'bold');
   assert.deepEqual(decorated, { value: '读**甲**后续', start: 3, end: 4 });
   assert.deepEqual(markdownEdit(decorated.value, decorated.start, decorated.end, 'bold'), { value: '读甲后续', start: 1, end: 2 });
@@ -130,7 +130,7 @@ test('applies Markdown emphasis and code to the selection without changing surro
 });
 
 test('applies Markdown blocks across selected lines and keeps source outside the selection', () => {
-  const { markdownEdit } = require('../cards');
+  const { markdownEdit } = require('../src/cards');
   assert.equal(markdownEdit('A\nB\nC', 0, 4, 'numbered').value, '1. A\n2. B\nC');
   assert.equal(markdownEdit('计划\n执行', 0, 5, 'task').value, '- [ ] 计划\n- [ ] 执行');
   assert.equal(markdownEdit('## 标题\n正文', 4, 4, 'h1').value, '# 标题\n正文');
@@ -139,7 +139,7 @@ test('applies Markdown blocks across selected lines and keeps source outside the
 });
 
 test('exposes separate cross-platform shortcuts for formatting and structured lists', () => {
-  const { authoringShortcut } = require('../cards');
+  const { authoringShortcut } = require('../src/cards');
   assert.equal(authoringShortcut({ metaKey: true, key: 'b', code: 'KeyB' }), 'bold');
   assert.equal(authoringShortcut({ ctrlKey: true, shiftKey: true, key: 'T', code: 'KeyT' }), 'task');
   assert.equal(authoringShortcut({ metaKey: true, altKey: true, key: '¡', code: 'Digit1' }), 'h1');
@@ -147,7 +147,7 @@ test('exposes separate cross-platform shortcuts for formatting and structured li
 });
 
 test('edits native reference fields and leaves extension data alone', () => {
-  const { referenceFields, referencePatch } = require('../cards');
+  const { referenceFields, referencePatch } = require('../src/cards');
   assert.deepEqual(referenceFields('file', ' 资料/提纲.md#^决定 '), { file: '资料/提纲.md', subpath: '#^决定' });
   assert.deepEqual(referenceFields('file', '概要.md'), { file: '概要.md', subpath: undefined });
   for (const invalid of ['/etc/hosts', '../报告.md', 'file:///资料/报告.md', 'a\\b']) {
@@ -199,7 +199,7 @@ test('moves a branch by its existing topic ID and rejects cycles, missing target
 });
 
 test('maps topic keyboard gestures while leaving modifier combinations and IME input alone', () => {
-  const { mapKeyboardAction } = require('../cards');
+  const { mapKeyboardAction } = require('../src/cards');
   for (const [key, expected] of Object.entries({ Tab: 'add', Enter: 'sibling', Delete: 'delete', Backspace: 'delete',
     Escape: 'board', F2: 'edit', F10: 'actions', ArrowUp: 'ArrowUp' })) {
     assert.equal(mapKeyboardAction({ key }), expected);
@@ -210,7 +210,7 @@ test('maps topic keyboard gestures while leaving modifier combinations and IME i
 });
 
 test('directional topic focus uses only visible geometry and chooses a near aligned topic', () => {
-  const { nextVisibleTopic } = require('../cards');
+  const { nextVisibleTopic } = require('../src/cards');
   const rects = new Map([
     ['origin', { x: 10, y: 10, width: 10, height: 10 }],
     ['slightly-above-right', { x: 23, y: 1, width: 10, height: 10 }],
@@ -225,7 +225,7 @@ test('directional topic focus uses only visible geometry and chooses a near alig
 });
 
 test('creates a native text projection for new color cards and keeps the selected metadata through edits', () => {
-  const { newSwatchFields, swatchData, swatchPatch } = require('../cards');
+  const { newSwatchFields, swatchData, swatchPatch } = require('../src/cards');
   const fresh = newSwatchFields();
   // A swatch with only its colour header, as older files have.
   const node = { ...fresh, text: '### 🎨 ' + fresh.folio.color };
@@ -244,8 +244,8 @@ test('creates a native text projection for new color cards and keeps the selecte
 });
 
 test('changes only the requested swatch fields and the matching legacy Markdown lines', () => {
-  const { swatchData, swatchPatch } = require('../cards');
-  const { nearestColorName } = require('../colors');
+  const { swatchData, swatchPatch } = require('../src/cards');
+  const { nearestColorName } = require('../src/colors');
   const legacy = {
     type: 'text',
     text: '### 🎨 #815476  \r\n  醬紫 \r\n\r\n**原始注释**  \r\n',
@@ -273,7 +273,7 @@ test('changes only the requested swatch fields and the matching legacy Markdown 
 });
 
 test('does not overwrite independent or adjacent custom Markdown when changing a swatch', () => {
-  const { swatchData, swatchPatch } = require('../cards');
+  const { swatchData, swatchPatch } = require('../src/cards');
   const folio = { kind: 'swatch', color: '#815476', custom: [1] };
   const custom = { type: 'text', text: '### 色样使用说明\n\n[[详细资料]]\n', folio };
   assert.equal(swatchData(custom).description, custom.text);
@@ -287,7 +287,7 @@ test('does not overwrite independent or adjacent custom Markdown when changing a
 });
 
 test('converts supported text cards without changing Markdown or dropping unknown metadata', () => {
-  const { textKindPatch } = require('../cards');
+  const { textKindPatch } = require('../src/cards');
   const node = { type: 'text', text: '# Markdown\n[[链接]]', folio: { tag: { keep: 'extension' }, fontSize: 24 } };
   assert.deepEqual(textKindPatch(node, 'sticky'), { folio: { ...node.folio, kind: 'sticky' } });
   assert.equal(textKindPatch(node, 'note'), null);
@@ -295,7 +295,7 @@ test('converts supported text cards without changing Markdown or dropping unknow
   assert.equal(textKindPatch({ ...node, folio: { kind: 'table' } }, 'text'), null);
 });
 
-const { addExtra, extraChange, extraRun, extractTopic, graftTopic, mindmapFromTopic, pruneExtras } = require('../cards');
+const { addExtra, extraChange, extraRun, extractTopic, graftTopic, mindmapFromTopic, pruneExtras } = require('../src/cards');
 
 function threeBranches() {
   const tree = { root: { id: 'r', text: '中心', children: [
@@ -372,7 +372,7 @@ test('a branch moves between maps with its own annotations and fresh ids on clas
 });
 
 test('mind maps lay out to the left and upward, and themes size and shape each level', () => {
-  const { layoutMindmap } = require('../cards');
+  const { layoutMindmap } = require('../src/cards');
   const root = { id: 'r', text: '中心', children: [{ id: 'a', text: '分支', children: [{ id: 'a1', text: '子', children: [] }] }] };
   const at = (layout, theme = 'classic') => {
     const { rects } = layoutMindmap({ root, layout, theme, size: 'normal' });
@@ -388,7 +388,7 @@ test('mind maps lay out to the left and upward, and themes size and shape each l
   assert.deepEqual([vivid.r.fontSize, vivid.a.fontSize, vivid.a1.fontSize], [18, 15, 13], 'theme level sizes not applied');
 });
 
-const { locateTopic, topicLines, topicOutline } = require('../cards');
+const { locateTopic, topicLines, topicOutline } = require('../src/cards');
 
 test('a boundary over several picked topics spans the siblings that hold them', () => {
   const tree = threeBranches();

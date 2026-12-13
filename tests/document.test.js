@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { CanvasDocument, FileSession } = require("../document");
+const { CanvasDocument, FileSession } = require("../src/document");
 const raw = fs.readFileSync(
   require.resolve("../fixtures/legacy-mixed.canvas"),
   "utf8",
@@ -132,7 +132,7 @@ test("external writer keeps its original while our entire change and future writ
   assert.equal(JSON.parse(t.disk.get("copy")).nodes[1].text, "mine again");
 });
 test("a foreign vc namespace is not read as Folio data and is kept byte for byte", () => {
-  const { cardKind } = require("../cards");
+  const { cardKind } = require("../src/cards");
   const source =
     '{"nodes":[{"id":"a","type":"text","text":"| x |\\n| - |","x":0,"y":0,"width":200,"height":80,' +
     '"vc":{"kind":"table","crop":{"x":0.5}}}],"edges":[],"vc":{"lines":[{"id":"l"}]}}';

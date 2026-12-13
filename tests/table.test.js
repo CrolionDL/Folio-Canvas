@@ -5,7 +5,7 @@ const test = require("node:test");
 const {
   deleteColumns, deleteRows, gridFromClipboard, gridToHtml, gridToMarkdown, gridToTsv,
   parseHtmlTable, parseMarkdownTable, parseTsv, pasteGrid, readTable, tableFromGrid
-} = require("../table");
+} = require("../src/table");
 
 function clipboard(plain, html = "") {
   return { getData: type => type === "text/plain" ? plain : html };
@@ -122,7 +122,7 @@ test("batch row and column deletion remap metadata and leave a body row and colu
 });
 
 test('cell bold and italic toggles wrap and unwrap the whole cell text', () => {
-  const { cellHasMark, toggleCellMark } = require('../table');
+  const { cellHasMark, toggleCellMark } = require('../src/table');
   assert.equal(toggleCellMark('甲', '**', true), '**甲**');
   assert.equal(toggleCellMark(' **甲** ', '**', false), ' 甲 ');
   assert.equal(toggleCellMark('', '**', true), '');

@@ -2697,8 +2697,8 @@ async function exerciseBoard() {
 
 const modules = ["board", "document", "geometry", "arrange", "shortcuts", "minimap", "popup", "drawing", "options", "attachments", "crop", "gif", "colors", "palette", "liveeditor", "paragraphs", "kanban", "calendar", "cards", "table"].map(name =>
   JSON.stringify("./" + name) + ": function (module, exports, require) {\n" +
-  fs.readFileSync(path.join(root, name + ".js"), "utf8") + "\n}").join(",\n");
-const css = ["board", "cards", "table"].map(name => fs.readFileSync(path.join(root, name + ".css"), "utf8")).join("\n");
+  fs.readFileSync(path.join(root, "src", name + ".js"), "utf8") + "\n}").join(",\n");
+const css = ["board", "cards", "table"].map(name => fs.readFileSync(path.join(root, "src", name + ".css"), "utf8")).join("\n");
 const html = '<!doctype html><meta charset="utf-8"><style>' + css + `
 :root { --background-primary: #fff; --background-secondary: #f4f4f4; --background-modifier-border: #bec1cb;
   --text-normal: #202020; --text-muted: #444; --text-faint: #666; --interactive-accent: #5c51ac; }

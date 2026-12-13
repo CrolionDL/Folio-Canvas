@@ -4,7 +4,7 @@ const { execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { layoutMindmap } = require("../cards");
+const { layoutMindmap } = require("../src/cards");
 
 const vaultPath = process.argv[2];
 if (!vaultPath || !path.isAbsolute(vaultPath) || path.basename(vaultPath) !== "FolioCanvas-TestVault")

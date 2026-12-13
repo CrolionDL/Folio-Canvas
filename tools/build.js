@@ -30,7 +30,7 @@ const factories = modules
     (name) =>
       JSON.stringify("./" + name) +
       ":function(module,exports,require){\n" +
-      fs.readFileSync(path.join(root, name + ".js"), "utf8") +
+      fs.readFileSync(path.join(root, "src", name + ".js"), "utf8") +
       "\n}",
   )
   .join(",\n");
@@ -57,7 +57,7 @@ fs.writeFileSync(path.join(out, "main.js"), bundle);
 fs.writeFileSync(
   path.join(out, "styles.css"),
   ["board", "cards", "table"]
-    .map((n) => fs.readFileSync(path.join(root, n + ".css"), "utf8"))
+    .map((n) => fs.readFileSync(path.join(root, "src", n + ".css"), "utf8"))
     .join("\n"),
 );
 fs.copyFileSync(
