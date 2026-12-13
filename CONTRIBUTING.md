@@ -45,12 +45,12 @@ node tools/perf-obsidian.cjs /path/to/FolioCanvas-TestVault 200,1000,3000
 
 ## 发布新版本
 
-1. 修改 `manifest.json` 和 `package.json` 里的 `version`。如果 `minAppVersion` 也变了，在 `versions.json` 里加一条 `"新版本": "最低 Obsidian 版本"`。
+1. 修改 `manifest.json`、`package.json` 和 `package-lock.json` 里的 `version`，并在 `versions.json` 里加一条 `"新版本": "最低 Obsidian 版本"`（发布流程会检查这一条）。
 2. 跑一遍上面的检查，提交改动并推送到 `main`。
-3. 打一个与版本号完全相同的 tag（不带 `v`），然后推送：
+3. 打一个与版本号完全相同的附注 tag（不带 `v`），然后推送。tag 的说明文字会成为 Release 的发布说明，写清这个版本改了什么：
 
    ```sh
-   git tag -a 0.3.1 -m "0.3.1"
+   git tag -a 0.3.1 -m "0.3.1" -m "- 修复……"
    git push origin 0.3.1
    ```
 

@@ -47,8 +47,11 @@ jobs:
       - name: Create draft release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # actions/checkout stores the tag without its message; fetch it again so the notes come from it.
         run: |
+          git fetch --force --depth=1 origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           gh release create "$GITHUB_REF_NAME" \
             --title="$GITHUB_REF_NAME" \
+            --notes-from-tag \
             --draft \
             dist/main.js dist/manifest.json dist/styles.css

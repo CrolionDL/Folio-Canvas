@@ -20,7 +20,8 @@ export default defineConfig([
       ...obsidianmd.ruleConfigs.recommendedTypeChecked,
       "@typescript-eslint/no-misused-promises": "off",
       "@typescript-eslint/no-require-imports": "off",
-      // Off in the directory scanner too: the sources are untyped JavaScript.
+      // The sources are untyped JavaScript, so these fire on almost every property read. The directory
+      // scanner reports no-unsafe-member-access as a warning (non-blocking); typing the sources is future work.
       "@typescript-eslint/no-unsafe-argument": "off",
       "@typescript-eslint/no-unsafe-assignment": "off",
       "@typescript-eslint/no-unsafe-call": "off",

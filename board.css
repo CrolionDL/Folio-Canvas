@@ -717,6 +717,7 @@
   width: auto;
 }
 .fc-option-strip[data-stretch="true"] button.fc-option { min-width: 0; }
+.fc-option-strip[data-columns="2"] { --fc-option-columns: 2; }
 .fc-option-strip[data-tiles="true"] button.fc-option {
   flex-direction: column;
   gap: 3px;

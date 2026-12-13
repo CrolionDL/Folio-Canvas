@@ -1413,7 +1413,7 @@ class Board {
       item.el.classList.toggle("is-picked", this.selected.has(n.id));
       item.el.classList.toggle("fc-group", n.type === "group");
       item.el.classList.toggle("fc-mindmap-frame", n.folio?.kind === "mindmap");
-      item.el.style.translate = "";
+      item.el.style.removeProperty("translate");
       for (const k of Object.keys(item.node))
         if (!(k in n)) delete item.node[k];
       Object.assign(item.node, n);
@@ -1925,7 +1925,7 @@ class Board {
       (p) => {
         for (const k of ids) {
           const item = this.items.get(k);
-          if (item) item.el.style.translate = "";
+          if (item) item.el.style.removeProperty("translate");
         }
         this.paintMergeTarget(null);
         const v = delta(p);
@@ -2890,7 +2890,7 @@ class Board {
     const rail = this.toolbar.getBoundingClientRect();
     const pen = this.penButton.getBoundingClientRect();
     const gap = 8, pad = 8;
-    for (const key of ["left", "right", "top", "bottom"]) dock.style[key] = "";
+    for (const key of ["left", "right", "top", "bottom"]) dock.style.removeProperty(key);
     if (across) {
       const center = pen.left + pen.width / 2 - stage.left;
       dock.style.left = clamp(center - dock.offsetWidth / 2, pad, stage.width - dock.offsetWidth - pad) + "px";

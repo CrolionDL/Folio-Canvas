@@ -28,6 +28,16 @@ Folio Canvas is a structured board editor for Obsidian. It opens the `.canvas` f
 - If the file changes on disk while you edit, the version on disk is kept and your edits are saved to a conflict copy next to it.
 - Folio Canvas has no telemetry and sends none of your data anywhere.
 
+## Permissions and privacy
+
+The community directory lists what a plugin can access. Folio Canvas uses each of these only on your device:
+
+- **Reading and writing vault files**: to open and save canvases, store pasted images and dropped files as attachments, and update links in canvases when a file is renamed or moved.
+- **Listing the files in your vault**: to let you pick a file for a file card or attachment, and to find the canvases whose links need updating after a rename.
+- **The system clipboard**: to copy and paste cards, and to exchange table cells with spreadsheets such as Excel as TSV or HTML. It is read only when you paste.
+
+Folio Canvas makes no network requests of its own and collects no data.
+
 ## Acknowledgements
 
 Folio Canvas was developed with reference to the design and implementation of [Director Canvas](https://github.com/yidachen-14/director-canvas) by Yida Chen.
@@ -93,6 +103,16 @@ Folio Canvas 是一个独立的 Obsidian 桌面画布编辑器，直接编辑库
 基础数据沿用 JSON Canvas 标准。读取时保留节点顺序、附件路径、旧字段、未知对象、文件级元数据和自由端连线。无改动的打开和关闭不会触发插件保存。已知字段的局部编辑复用原 JSON 文本片段。重复 ID、重复 JSON 字段、失联端点或语法损坏会进入只读视图。保存发现磁盘内容与编辑基线冲突时，原文件留给外部修改，本地编辑自动保存为同目录的冲突副本。
 
 本版本实现结构化编辑的主要工作流。表格公式及 Excel 样式不在剪贴板交换范围。导出功能暂缓。其他插件写入的字段（包括 Director Canvas 的 `vc` 字段）会原样保留，但不会被识别：用 Director Canvas 制作的画布在 Folio 中按普通 JSON Canvas 卡片显示。原生 Canvas 或其他插件再次保存时，JSON 的排版由它们各自决定。
+
+## 权限与隐私
+
+社区目录会列出插件能访问的内容。Folio Canvas 只在本机使用这些权限：
+
+- **读写库内文件**：打开和保存画布，把粘贴的图片和拖入的文件存为附件，文件重命名或移动后更新画布里的链接。
+- **列出库内文件**：为文件卡片或附件选择文件，以及在重命名后找出需要更新链接的画布。
+- **系统剪贴板**：复制粘贴卡片，与 Excel 等表格软件以 TSV 或 HTML 交换单元格。只在你粘贴时读取。
+
+Folio Canvas 自身不发起网络请求，也不收集任何数据。
 
 ## 参与开发
 

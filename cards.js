@@ -2436,7 +2436,7 @@ function renderCard(host, initialNode, inputContext) {
     strip.dataset.appearanceField = 'flip';
     strip.dataset.stretch = 'true';
     strip.dataset.tiles = 'true';
-    strip.style.setProperty('--fc-option-columns', '2');
+    strip.dataset.columns = '2';
     for (const [axis, field, label] of [['h', 'flipH', '水平翻转'], ['v', 'flipV', '垂直翻转']]) {
       const toggle = element(strip, 'button', 'fc-option');
       toggle.type = 'button';
