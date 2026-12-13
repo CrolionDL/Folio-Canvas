@@ -435,8 +435,8 @@ async function exercise(expectedPath, fixtures, requested) {
 
   let originalSource, originalText, sourceText, sourceCopy;
   async function openSource() {
-    originalSource = app.vault.getAbstractFileByPath("兼容样本/混合基准.canvas");
-    check(originalSource, "测试库缺少兼容样本/混合基准.canvas");
+    originalSource = app.vault.getAbstractFileByPath("基准/混合基准.canvas");
+    check(originalSource, "测试库缺少基准/混合基准.canvas");
     originalText = await app.vault.read(originalSource);
     // The sample was saved in an older format whose extension key was "vc"; Folio reads "folio".
     sourceText = originalText.replace(/"vc":/g, "\"folio\":");
@@ -462,7 +462,7 @@ async function exercise(expectedPath, fixtures, requested) {
 async function prepareTrustedRename(expectedPath, token) {
   if (app.vault.adapter.getBasePath() !== expectedPath) throw Error("Unexpected vault.");
   const plugin = app.plugins.plugins["folio-canvas"];
-  const source = app.vault.getAbstractFileByPath("兼容样本/混合基准.canvas");
+  const source = app.vault.getAbstractFileByPath("基准/混合基准.canvas");
   const raw = await app.vault.read(source);
   const previous = app.workspace.activeLeaf;
   // The sample was written under the old "vc" key; the working copy reads it as Folio data.

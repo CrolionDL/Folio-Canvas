@@ -38,9 +38,9 @@ async function exercise(expectedPath, canonicalMixed, only) {
   const leaves = new Set();
   const blank = '{"nodes":[],"edges":[]}';
   const fixtures = {
-    text: "兼容样本/旧文本与色票.canvas",
-    directory: "兼容样本/目录.canvas",
-    mixed: "混合画布.canvas",
+    text: "基准/旧文本与色票.canvas",
+    directory: "基准/目录.canvas",
+    mixed: "基准/混合画布.canvas",
   };
   let view;
   const expect = (value, message) => { if (!value) throw Error(message); };
@@ -734,7 +734,7 @@ async function prepareMap(expectedPath, token) {
   const plugin = app.plugins.plugins["folio-canvas"];
   if (!plugin) throw Error("Enable Folio Canvas in the dedicated vault.");
   const previous = app.workspace.activeLeaf;
-  const reference = app.vault.getAbstractFileByPath("混合画布.canvas");
+  const reference = app.vault.getAbstractFileByPath("基准/混合画布.canvas");
   // The vault samples were written under the old "vc" key; the working copy reads them as Folio data.
   const raw = (await app.vault.read(reference)).replace(/"vc":/g, "\"folio\":");
   const file = await app.vault.create("Folio-Accept-" + token + "-minimap.canvas", raw);

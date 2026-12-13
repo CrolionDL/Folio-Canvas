@@ -151,8 +151,9 @@ async function verify(expectedPath, sample) {
       ["目录", "metadata"],
     ]) {
       const reference = app.vault.getAbstractFileByPath(
-        "兼容样本/" + name + ".canvas",
+        "基准/" + name + ".canvas",
       );
+      check(!!reference, "Baseline sample present: " + name);
       if (!reference) continue;
       const raw = await app.vault.read(reference);
       const copy = await add("local-" + name, raw);

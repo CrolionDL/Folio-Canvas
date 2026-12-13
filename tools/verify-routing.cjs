@@ -427,7 +427,7 @@ function routing() {
 
 const sides = route => [route.fromSide, route.toSide];
 function sticky() {
-  board("mixed", "混合画布.canvas");
+  board("mixed", "基准/混合画布.canvas");
   frameAt(316, 123, .93);
   const original = state().routes["edge-a"];
   equal(sides(original), ["right", "left"], "混合样例的旧连接未使用原来一对侧边");
