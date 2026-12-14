@@ -276,3 +276,16 @@ test("rename commits the affected draft before relinking and leaves unrelated ed
   assert.equal(node.text,"[[b.png]] draft");
   assert.equal(other.text,"unchanged");
 });
+
+test("opening a canvas already shown natively takes over that tab instead of adding one (F-11)", async t => {
+  const {plugin,file,state,app} = await reopenFixture(t);
+  state.ready = true;
+  const native = { changes: [], getViewState: () => ({ type: "canvas", state: { file: file.path } }),
+    setViewState(...args) { this.changes.push(args); } };
+  app.workspace.getLeavesOfType = type => type === "canvas" ? [native] : [];
+  app.workspace.revealLeaf = target => { assert.equal(target, native); state.reveals++; };
+  await plugin.openBoard(file);
+  assert.equal(state.attempts, 0, "a new tab was allocated");
+  assert.equal(state.reveals, 1);
+  assert.deepEqual(native.changes, [[{type:TYPE,state:{file:file.path},active:true}]]);
+});

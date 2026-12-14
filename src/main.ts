@@ -9,6 +9,11 @@ import { CanvasView, TYPE, isClosing } from "./plugin/canvas-view.ts";
 import { FolioSettingTab } from "./plugin/settings.ts";
 import type { Preferences } from "./types/preferences.ts";
 
+/** A native canvas tab already showing `path`, if any. */
+function nativeLeaf(workspace: import("obsidian").Workspace, path: string) {
+  return workspace.getLeavesOfType("canvas").find(leaf => leaf.getViewState().state?.file === path);
+}
+
 export default class FolioCanvas extends Plugin {
   declare settings: Preferences;
   private settingsWritable = false;
@@ -179,6 +184,12 @@ export default class FolioCanvas extends Plugin {
         const found = workspace.getLeavesOfType(TYPE)
           .find(l => l.getViewState().state?.file === file.path);
         if (found) return workspace.revealLeaf(found);
+        // The same canvas open in the native view: take over that tab instead of adding one.
+        const native = nativeLeaf(workspace, file.path);
+        if (native) {
+          await workspace.revealLeaf(native);
+          return native.setViewState({ type: TYPE, state: { file: file.path }, active: true });
+        }
 
         let ready = false;
         workspace.iterateRootLeaves(() => { ready = true; return true; });

@@ -513,7 +513,13 @@
   font: 12px/1 var(--font-interface, system-ui);
   z-index: 2;
 }
-.folio-map-toggle[hidden] { display: none; }
+/* On a selected map, fold controls stay out of sight until wanted: under the pointer, or on the
+   topic reached with the keyboard. Picking the map no longer brings up a control by a topic. */
+.folio-map-toggle { display: none; }
+.folio-map-toggle::before { content: ''; position: absolute; inset: -7px; }
+.fc-frame.is-picked .folio-map-topic:hover > .folio-map-toggle,
+.fc-frame.is-picked .folio-map-topic:focus-visible > .folio-map-toggle,
+.fc-frame.is-picked .folio-map-toggle:focus-visible { display: grid; }
 .folio-map-toggle[aria-expanded='false'] { background: var(--interactive-accent); color: var(--text-on-accent); border-color: transparent; }
 .folio-map-toggle[data-side='left'] { left: auto; right: 100%; transform: translate(-5px, -50%) scale(var(--fc-fold-scale)); transform-origin: right center; }
 .folio-map-toggle[data-side='down'] { top: 100%; left: 50%; transform: translate(-50%, 5px) scale(var(--fc-fold-scale)); transform-origin: top center; }
@@ -805,6 +811,11 @@
 /* Each lane has a tone of its own, in turn: slate, blue, green, amber, violet, rose (a new board's
    待办, 进行中, 已完成 read slate, blue, green). The tone marks the lane's title and tints the lane
    very lightly; the items stay plain white cards on it. */
+.folio-kb-board[data-more='right'] { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+.folio-kb-board[data-more='left'] { mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); }
+.folio-kb-board[data-more='left right'] {
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
 .folio-kb-col { --kb-tone: #7c8798; }
 .folio-kb-col:nth-of-type(6n + 2) { --kb-tone: #3b82f6; }
 .folio-kb-col:nth-of-type(6n + 3) { --kb-tone: #22a06b; }

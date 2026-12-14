@@ -1,4 +1,5 @@
 import type { App as ObsidianApp, TFile } from "obsidian";
+import { showInk } from "./live-ink.ts";
 
 /**
  * The private `app.embedRegistry`: maps a file extension to the constructor of
@@ -42,6 +43,8 @@ type EmbedConstructor = (context: EmbedContext, file: TFile | null, path: string
 interface LiveOwnerConfig {
   app: ObsidianApp;
   onMarkdownScroll: () => void;
+  /** Called by the editor whenever it scrolls. */
+  syncScroll: () => void;
   getMode: () => string;
 }
 
@@ -187,7 +190,7 @@ function createLiveEditor(app: ObsidianApp & { embedRegistry?: EmbedRegistry }, 
   try {
     class LiveEditor extends Base {
       constructor() {
-        super(app, dom, { app, onMarkdownScroll() {}, getMode: () => "source" });
+        super(app, dom, { app, onMarkdownScroll() {}, syncScroll() {}, getMode: () => "source" });
         this.owner.editMode = this;
         this.owner.editor = this.editor;
         if (file) this.owner.file = file;
@@ -209,6 +212,11 @@ function createLiveEditor(app: ObsidianApp & { embedRegistry?: EmbedRegistry }, 
     try { editor.unload?.(); } catch { /* already unloaded */ }
     dom.remove();
     return null;
+  }
+  try {
+    showInk(cm);
+  } catch {
+    // Without it the colour tags show as text, as before.
   }
   // Link suggestions and editor commands follow the workspace's active editor.
   const activate = () => {

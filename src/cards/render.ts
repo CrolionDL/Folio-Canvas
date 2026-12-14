@@ -164,13 +164,12 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   function paintTopics() {
     let picking = false;
     let layer: HTMLElement | null = null;
-    for (const { topic, el, toggle } of topicRects.values()) {
+    for (const { topic, el } of topicRects.values()) {
       const active = ctx.selected && selectedTopic === topic.id;
       const picked = Boolean(ctx.selected && !active && selectedTopic && pickedTopics.has(topic.id));
       el.dataset.picked = String(picked);
       el.dataset.active = String(Boolean(active));
       el.tabIndex = active ? 0 : -1;
-      if (toggle) toggle.hidden = !active;
       picking ||= picked;
       layer ||= el.parentElement;
     }
@@ -1222,7 +1221,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const blockElements = () => {
       const rendered = body.querySelector(':scope > .folio-card-rendered');
       if (!rendered) return null;
-      const elements = [...rendered.children];
+      // The empty lines drawn for extra blank lines are not blocks of the source.
+      const elements = [...rendered.children].filter((el) => !el.classList.contains('folio-blank-line'));
       const blocks = markdownBlocks(node.text);
       return blocks.length && elements.length === blocks.length ? elements : null;
     };
@@ -1488,6 +1488,9 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   function startEditor(target: HTMLElement, source: string, label: string, save: SaveEdit, options: EditOptions = {}) {
     if (editor || !target || disposed) return false;
     closeTools();
+    // Measured while the text is still rendered: a card with blank kept under its text keeps it.
+    const growing = node.type === 'text' && CONVERTIBLE_TEXT.has(cardKind(node)) && !options.singleLine;
+    const fitted = growing && Boolean(ctx.textFits?.());
     target.replaceChildren();
     const pane = options.reference ? element(target, 'div', 'folio-author-pane') : target;
     // Markdown bodies edit in Obsidian's live preview; single-line fields and plain hosts use inputs.
@@ -1499,20 +1502,22 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (options.reference) (input as HTMLInputElement | HTMLTextAreaElement).placeholder = options.reference === 'file' ? '资料/笔记.md#标题' : 'https://example.com';
     if (!live) input.value = source;
     input.setAttribute('aria-label', label);
-    const active: ActiveEditor = { input, source, save, options, live, target };
+    const active: ActiveEditor = { input, source, save, options, live, target, fitted };
     editor = active;
     card.dataset.editing = 'true';
     // Styles that depend on an open editor follow these classes.
     target.classList.add('folio-editing-host');
     host.closest('.fc-frame')?.classList.add('is-card-editing');
     // A text card grows while its text outgrows it (the board keeps it out of the undo history).
-    const growing = node.type === 'text' && CONVERTIBLE_TEXT.has(cardKind(node)) && !options.singleLine;
     if (growing) {
       const grow = () => {
         const body = card?.querySelector('.folio-card-body');
         if (!body || editor !== active || !body.isConnected) return;
         const extra = Math.ceil(body.scrollHeight - body.clientHeight);
-        if (extra > 1) ctx.grow?.(node.height + extra);
+        if (extra > 1) {
+          active.grew = true;
+          ctx.grow?.(node.height + extra);
+        }
       };
       input.addEventListener('input', () => window.setTimeout(grow, 0));
     }
@@ -1968,7 +1973,9 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (!editor) return false;
     const active = editor;
     editor = null;
-    const value = active.input.value;
+    // Blank lines left at the end of a text card show nothing: they are dropped with the edit.
+    const multiline = node.type === 'text' && CONVERTIBLE_TEXT.has(cardKind(node)) && !active.options.singleLine;
+    const value = multiline ? active.input.value.replace(/(?:\r?\n[ \t]*)+$/, '') : active.input.value;
     const connected = active.input.isConnected;
     active.target.classList.remove('folio-editing-host');
     host.closest('.fc-frame')?.classList.remove('is-card-editing');
@@ -1978,13 +1985,18 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     ctx.onEdit?.(false);
     // Text typed into live preview was seen rendered; keep rendering it after editing.
     const formatted = active.formatted || Boolean(active.live && hasMarkdownSyntax(value));
-    if (save && active.source !== value) active.save(value, formatted);
+    const changed = save && active.source !== value;
+    if (changed) active.save(value, formatted);
     active.options.onFinish?.();
     if (connected) redraw();
     ctx.onToolsChange?.();
+    const text = !disposed && node.type === 'text' && CONVERTIBLE_TEXT.has(cardKind(node)) && !active.options.singleLine;
     // A text card left empty is removed; undo brings it back.
-    if (!disposed && node.type === 'text' && CONVERTIBLE_TEXT.has(cardKind(node)) && isBlankText(node.text))
+    if (text && isBlankText(node.text))
       window.setTimeout(() => { if (!disposed) ctx.removeIfBlank?.(); }, 0);
+    // Otherwise its height settles on the rendered text: a card that was as tall as its text (or
+    // grew with it) follows it both ways, one with blank kept under its text only grows.
+    else if (text && (changed || active.grew)) ctx.settleText?.(Boolean(active.fitted || active.grew));
     return true;
   }
 

@@ -195,6 +195,8 @@ async function exercise(expectedPath, canonicalMixed, only) {
   function select(id) {
     const hit = clickAt(point(frame(id)));
     equal(hit.closest(".fc-frame")?.dataset.id, id, "落点没有命中当前卡片");
+    // A card inside groups is reached one press per level, from the outermost group.
+    for (let level = 0; level < 4 && !frame(id).classList.contains("is-picked"); level++) clickAt(point(frame(id)));
     expect(frame(id).classList.contains("is-picked"), "卡片未选中");
   }
   function blankPoint() {

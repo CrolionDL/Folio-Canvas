@@ -126,7 +126,10 @@ function mountMinimap(host: HTMLElement, { getNodes, getView, setCenter }: MiniM
   svg.setAttribute("height", String(HEIGHT));
   svg.setAttribute("tabindex", "0");
   svg.setAttribute("role", "group");
-  svg.setAttribute("aria-label", "画布小地图");
+  // Named by its title: an `aria-label` here would reach Obsidian's tooltips, which fail on SVG.
+  const name = doc.createElementNS(NS, "title");
+  name.textContent = "画布小地图";
+  svg.append(name);
   const content = doc.createElementNS(NS, "g");
   const frame = doc.createElementNS(NS, "rect");
   frame.setAttribute("class", "fc-minimap-viewport");

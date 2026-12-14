@@ -427,3 +427,58 @@ test("an elbow from a side exit never runs back over its own stub", () => {
     assert.ok(!(a.x === -b.x && a.y === -b.y && (a.x || a.y)), "path doubles back at point " + (i - 1) + ": " + JSON.stringify(points));
   }
 });
+
+function bends(points) {
+  let count = 0;
+  for (let i = 2; i < points.length; i++) {
+    const a = { x: Math.sign(points[i - 1].x - points[i - 2].x), y: Math.sign(points[i - 1].y - points[i - 2].y) };
+    const b = { x: Math.sign(points[i].x - points[i - 1].x), y: Math.sign(points[i].y - points[i - 1].y) };
+    assert.ok(!(a.x === -b.x && a.y === -b.y && (a.x || a.y)), "path doubles back: " + JSON.stringify(points));
+    if (a.x !== b.x || a.y !== b.y) count++;
+  }
+  return count;
+}
+
+test("elbows across a narrow gap between facing cards do not cross their stubs (F-09)", () => {
+  const left = rect("left", 0, 0, 200, 120);
+  const right = rect("right", 248, 207, 200, 120);
+  const link = edge("e", "left", "right", { fromSide: "right", toSide: "left", folio: { route: "elbow", autoRoute: false } });
+  const points = routeEdges([left, right], [link]).get("e").samples;
+  assert.ok(bends(points) <= 2, JSON.stringify(points));
+});
+
+test("curves between facing cards close together never double back", () => {
+  for (const gap of [41, 20, 8]) {
+    const left = rect("left", 0, 0, 225, 115);
+    const right = rect("right", 225 + gap, 0, 320, 110);
+    const link = edge("e", "left", "right", { fromSide: "right", toSide: "left" });
+    const xs = routeEdges([left, right], [link]).get("e").samples.map(p => p.x);
+    for (let i = 1; i < xs.length; i++) assert.ok(xs[i] >= xs[i - 1] - 1e-6, "gap " + gap + " turns back: " + xs.join(","));
+  }
+});
+
+test("a curve pinned to the top of a card above does not run through that card", () => {
+  const deep = rect("deep", 1260, 450, 300, 69);
+  const side = rect("side", 1644, 290, 168, 54);
+  const link = edge("e", "deep", "side", { toSide: "top", folio: { fromFloat: true, toT: 0.829, autoRoute: false } });
+  const route = routeEdges([deep, side], [link]).get("e");
+  const inside = route.samples.filter(p => p.x > side.x + 4 && p.x < side.x + side.width - 4 && p.y > side.y + 4 && p.y < side.y + side.height - 4);
+  assert.deepEqual(inside, [], "the curve crosses the card it enters, leaving " + route.fromSide);
+});
+
+test("one card above several below: elbows leave its bottom, symmetric and without stairs (F-14)", () => {
+  const source = rect("s", 300, 0, 240, 100);
+  // A table's columns under its heading card: each lies more below the source than beside it.
+  const targets = [rect("a", 80, 320, 200, 120), rect("b", 320, 320, 200, 120), rect("c", 560, 320, 200, 120)];
+  const links = targets.map(t => edge("e" + t.id, "s", t.id, { folio: { route: "elbow" } }));
+  const routes = routeEdges([source, ...targets], links);
+  const shapes = targets.map(t => routes.get("e" + t.id));
+  for (const shape of shapes) assert.deepEqual([shape.fromSide, shape.toSide], ["bottom", "top"]);
+  const counts = shapes.map(shape => bends(shape.samples));
+  assert.equal(counts[0], counts[2], "left and right differ: " + counts);
+  assert.ok(counts.every(n => n <= 2), "too many bends: " + counts);
+  // Spread wider, the outer lines may leave a side, but none doubles back.
+  const wide = [rect("a", -200, 260, 200, 120), rect("c", 840, 260, 200, 120)];
+  const wideRoutes = routeEdges([source, ...wide], wide.map(t => edge("e" + t.id, "s", t.id, { folio: { route: "elbow" } })));
+  for (const t of wide) assert.ok(bends(wideRoutes.get("e" + t.id).samples) <= 2);
+});

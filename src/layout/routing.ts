@@ -192,6 +192,88 @@ function directionCost(end: Endpoint, other: Endpoint, side: Side | undefined, p
   return backwards * 3 + behindCenter + pin;
 }
 
+const ELBOW_BEND = 24;
+const OFF_AXIS = 160;
+const AXIS_RATIO = 1.2;
+
+/** "x" or "y" when the other card lies clearly more along that axis than the other one. */
+function dominantAxis(from: Endpoint, to: Endpoint): "x" | "y" | null {
+  if (!from.node || !to.node) return null;
+  const d = delta(endpointCenter(from), endpointCenter(to));
+  if (Math.abs(d.y) > AXIS_RATIO * Math.abs(d.x)) return "y";
+  if (Math.abs(d.x) > AXIS_RATIO * Math.abs(d.y)) return "x";
+  return null;
+}
+
+function offAxis(axis: "x" | "y" | null, side: Side | undefined): number {
+  if (!axis || !side) return 0;
+  const horizontal = side === "left" || side === "right";
+  return horizontal === (axis === "y") ? OFF_AXIS : 0;
+}
+
+/** The cost of the elbow drawn between two ports, with a bend weighing more than in drawing it. */
+/** The normals a line leaves and enters by: its sides', or along the line where an end has none. */
+function endNormals(start: Point, end: Point, fromSide: Side | undefined, toSide: Side | undefined): [Point, Point] {
+  const chord = delta(start, end);
+  const distance = length(chord) || 1;
+  return [NORMAL[(fromSide as string)] ?? { x: chord.x / distance, y: chord.y / distance },
+    NORMAL[(toSide as string)] ?? { x: -chord.x / distance, y: -chord.y / distance }];
+}
+
+/** How far a curve's handles reach from its ends. */
+function curveHandle(a: Point, b: Point, startNormal: Point, endNormal: Point): number {
+  const handle = clamp(length(delta(a, b)) * 0.45, 22, 160);
+  // Ends that face each other across a gap: handles longer than half the gap cross and the
+  // curve doubles back on itself, so they stop at half of it.
+  if (startNormal.x * endNormal.x + startNormal.y * endNormal.y < -0.99) {
+    const gap = (b.x - a.x) * startNormal.x + (b.y - a.y) * startNormal.y;
+    if (gap > 0) return Math.min(handle, gap / 2);
+  }
+  return handle;
+}
+
+const CROSSES_OWN_CARD = 400;
+
+/**
+ * Whether a line between these ports would run through the inside of either of its own cards: a
+ * side pair like that (a curve leaving a card's right to enter the top of a card above it) passes
+ * over the card it connects, while another pair can go round.
+ */
+function crossesOwnCards(route: Route, start: Point, end: Point, fromSide: Side | undefined, toSide: Side | undefined): boolean {
+  const { from, to, edge } = route;
+  if (sameAnchor(from, to) || edge.folio?.route === "straight") return false;
+  const [startNormal, endNormal] = endNormals(start, end, fromSide, toSide);
+  let points: Point[];
+  if (edge.folio?.route === "elbow") points = elbowPath(start, end, midpoint(start, end), startNormal, endNormal, false).samples;
+  else {
+    const handle = curveHandle(start, end, startNormal, endNormal);
+    points = cubicSamples(start, shift(start, startNormal, handle), shift(end, endNormal, handle), end);
+  }
+  for (const own of [from.node, to.node]) {
+    if (!own) continue;
+    const inset = Math.min(4, own.width / 4, own.height / 4);
+    const inside = (p: Point) => p.x > own.x + inset && p.x < own.x + own.width - inset
+      && p.y > own.y + inset && p.y < own.y + own.height - inset;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      for (let k = 0; k <= 8; k++) if (inside({ x: a.x + (b.x - a.x) * k / 8, y: a.y + (b.y - a.y) * k / 8 })) return true;
+    }
+  }
+  return false;
+}
+
+function elbowScore(start: Point, end: Point, fromSide: Side | undefined, toSide: Side | undefined): number {
+  const [startNormal, endNormal] = endNormals(start, end, fromSide, toSide);
+  const points = elbowPath(start, end, midpoint(start, end), startNormal, endNormal, false).samples;
+  let bends = 0;
+  for (let i = 2; i < points.length; i++) {
+    const a = delta(points[i - 2], points[i - 1]);
+    const b = delta(points[i - 1], points[i]);
+    if (Math.sign(a.x) !== Math.sign(b.x) || Math.sign(a.y) !== Math.sign(b.y)) bends++;
+  }
+  return elbowCost(points) + ELBOW_BEND * bends;
+}
+
 function sidePairs(route: Route, previous: PreviousRoute | undefined): SidePair[] {
   const { from, to, edge } = route;
   const manual = edge.folio?.autoRoute === false;
@@ -200,14 +282,20 @@ function sidePairs(route: Route, previous: PreviousRoute | undefined): SidePair[
   const priorTo = previous?.toNodeId === to.nodeId && previous?.toTopicId === to.topicId
     ? previous?.toSide : undefined;
   const pairs: SidePair[] = [];
+  const elbow = edge.folio?.route === "elbow";
+  const axis = elbow ? dominantAxis(from, to) : null;
   for (const fromSide of sideChoices(from, to, priorFrom, manual)) {
     for (const toSide of sideChoices(to, from, priorTo, manual)) {
       const start = port(from, fromSide, portFraction(from));
       const end = port(to, toSide, portFraction(to));
-      let score = length(delta(start, end))
+      // An elbow is judged by the path it would draw (its bends and any doubling back), and leaves
+      // along the axis the other card mostly lies on: a card well below is reached from the bottom.
+      let score = (elbow ? elbowScore(start, end, fromSide, toSide) + offAxis(axis, fromSide) + offAxis(axis, toSide)
+        : length(delta(start, end)))
         + directionCost(from, to, fromSide, start, end)
         + directionCost(to, from, toSide, end, start);
       if (sameAnchor(from, to) && fromSide === toSide) score += 160;
+      if (crossesOwnCards(route, start, end, fromSide, toSide)) score += CROSSES_OWN_CARD;
       if (priorFrom && fromSide !== priorFrom) score += 4;
       if (priorTo && toSide !== priorTo) score += 4;
       pairs.push({ fromSide, toSide, score });
@@ -311,10 +399,18 @@ function polyline(points: Point[]): Path {
 }
 
 function elbowPath(a: Point, b: Point, mid: Point, startNormal: Point, endNormal: Point, bent: boolean): Path {
-  const distance = clamp(length(delta(a, b)) * 0.2, 16, 48);
   const orthogonal = (normal: Point): Point => Math.abs(normal.x) >= Math.abs(normal.y)
     ? { x: Math.sign(normal.x), y: 0 }
     : { x: 0, y: Math.sign(normal.y) };
+  let distance = clamp(length(delta(a, b)) * 0.2, 16, 48);
+  // Ends that face each other across a narrow gap share it: stubs longer than half the gap would
+  // cross and make the line double back.
+  const out = orthogonal(startNormal);
+  const back = orthogonal(endNormal);
+  if (out.x === -back.x && out.y === -back.y) {
+    const gap = dot(out, delta(a, b));
+    if (gap > 0) distance = Math.min(distance, gap / 2);
+  }
   const start = shift(a, orthogonal(startNormal), distance);
   const end = shift(b, orthogonal(endNormal), distance);
   const points: Point[] = [a, start];
@@ -424,7 +520,7 @@ function shape(route: Route, { lane = route.lane, clearBend = false }: ShapeOpti
   } else if (style === "elbow") {
     path = elbowPath(a, b, mid, startNormal, endNormal, bent);
   } else {
-    const handle = clamp(distance * 0.45, 22, 160);
+    const handle = curveHandle(a, b, startNormal, endNormal);
     let control1 = shift(a, startNormal, handle);
     let control2 = shift(b, endNormal, handle);
     if (sameAnchor(from, to) && fromSide === toSide) {

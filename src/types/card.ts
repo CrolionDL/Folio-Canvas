@@ -43,6 +43,10 @@ export interface PatchOptions {
   layout?: boolean;
   /** A folio field to copy onto every text card of the patched container. */
   columnFont?: string;
+  /** Fit groups around the change even when it adds no undo step. */
+  groups?: boolean;
+  /** The change comes from outside the card (another card, a command): redraw the card. */
+  redraw?: boolean;
 }
 
 /** A pointer position in client and canvas coordinates, as Board.point gives it. */
@@ -73,6 +77,10 @@ export interface CardContext {
   nodes?: () => CanvasNode[];
   zoom?: () => number;
   grow?: (height: number) => void;
+  /** Whether a text card is as tall as its rendered text (no blank kept under it). */
+  textFits?: () => boolean;
+  /** After an edit: fit a text card's height to its rendered text; `shrink` false only lets it grow. */
+  settleText?: (shrink: boolean) => void;
   reveal?: (id: string) => void;
   onEdit?: (editing?: boolean) => void;
   onToolsChange?: () => void;

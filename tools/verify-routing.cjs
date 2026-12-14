@@ -104,6 +104,11 @@ function renderer(token, operation, options) {
   const pathsById = new Map(routes.map(([id, route]) =>
     [id, paths.find(path => path.getAttribute("d") === route.d)]));
   if (operation === "point") return checkedPoint(point(options.x, options.y));
+  // A card inside a group answers its first press through the group: pick it first to drag it alone.
+  if (operation === "select") {
+    board.select(options.ids);
+    return [...board.selected];
+  }
   if (operation === "hit") {
     const element = document.elementFromPoint(options.x, options.y);
     return { inStage: stage.contains(element), cls: String(element?.className?.baseVal ?? element?.className ?? element?.tagName) };
@@ -327,6 +332,8 @@ function columns() {
     equal(position(outer, id), position(beforeGroup, id), "拖动外组影响了组外成员 " + id);
   saved(data => position(data, "Outer")[0] === position(outer, "Outer")[0]);
 
+  // The outer group is picked: a drag there moves it whole, so the container is picked first.
+  state("select", { ids: ["Left"] });
   const separated = move("Left", 0, 205, "title").settled;
   const dy = find(separated, "Left").y - find(outer, "Left").y;
   check(near(dy, 205) && find(separated, "a").y - find(outer, "a").y === dy, "拖列没有带走列内卡");
@@ -424,6 +431,7 @@ function sticky() {
   frameAt(316, 123, .93);
   const original = state().routes["edge-a"];
   equal(sides(original), ["right", "left"], "混合样例的旧连接未使用原来一对侧边");
+  state("select", { ids: ["table"] });
   const moved = move("table", 0, 45, "tableHandle").settled.routes["edge-a"];
   equal(sides(moved), sides(original), "小幅上下移动后仍面向对方的边被替换");
   check(near(moved.y1, moved.y2, .05), "48 屏幕像素内未对齐");

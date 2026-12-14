@@ -281,11 +281,10 @@ export function bindEdgeEvents(board: Board) {
   });
 }
 
-/** Four dots just outside a lone selected card: drag one out to draw a connection from that side. */
 /**
- * The connection point of the 边框连线点 setting: with it on, a point shows on a card's edge while
- * the pointer is in the band just outside that edge, and pressing there starts a line. The border
- * itself and the corners stay for resizing.
+ * The connection point of the 边框连线点 setting: with it on, a point shows on a selected card's
+ * edge while the pointer is in the band just outside that edge, and pressing there starts a line.
+ * The border itself and the corners stay for resizing.
  */
 export function mountConnectDots(board: Board) {
   const layer = board.world.createDiv({ cls: "fc-connect-dots" });
@@ -309,19 +308,26 @@ export function mountConnectDots(board: Board) {
   return { layer, dot };
 }
 
-/** The card edge whose outer band the pointer is in, as a connection start; or null. */
+/**
+ * The edge of a selected card whose outer band the pointer is in, as a connection start; or null.
+ * Only selected cards offer points, so a press by an unpicked card (in a group, say) still picks.
+ */
 export function hoverPortAt(board: Board, e: PointerEvent, pressing: boolean): PinnedConnection | null {
-  if (!board.prefs.connectHover || (!pressing && e.buttons) || board.gesture || board.penMode || board.connecting || board.placement ||
-    board.space || board.viewer || board.stage.classList.contains("is-cropping")) return null;
-  const target = e.target;
-  if (target !== board.connectDot && (board.isCanvasTool(target) ||
-    (target as Element)?.closest?.(".fc-frame,.fc-resize,.fc-tool-popover,.fc-viewer,.fc-crop,.fc-handles"))) return null;
+  if (!board.prefs.connectHover || !board.selected.size || (!pressing && e.buttons) || board.gesture || board.penMode ||
+    board.connecting || board.placement || board.space || board.viewer || board.stage.classList.contains("is-cropping")) return null;
+  const target = e.target as Element | null;
+  if (target !== board.connectDot) {
+    if (board.isCanvasTool(target) || target?.closest?.(".fc-resize,.fc-tool-popover,.fc-viewer,.fc-crop,.fc-handles")) return null;
+    // Over another card the press is for that card; the body of a group around the card is not one.
+    const host = target?.closest?.<HTMLElement>(".fc-frame");
+    if (host && board.items.get(host.dataset.id ?? "")?.node.type !== "group") return null;
+  }
   const p = board.point(e), z = board.camera.z;
   const inner = 6 / z, outer = 24 / z, corner = 14 / z;
   let best = null;
   for (let i = board.nodes.length - 1; i >= 0; i--) {
     const n = board.nodes[i];
-    if (n.folio?.kind === "mindmap" || !(n.width > 0 && n.height > 0) || board.items.get(n.id)?.ctrl?.isEditing?.()) continue;
+    if (!board.selected.has(n.id) || n.folio?.kind === "mindmap" || !(n.width > 0 && n.height > 0) || board.items.get(n.id)?.ctrl?.isEditing?.()) continue;
     if (p.x < n.x - outer || p.x > n.x + n.width + outer || p.y < n.y - outer || p.y > n.y + n.height + outer) continue;
     const dx = Math.max(n.x - p.x, 0, p.x - n.x - n.width);
     const dy = Math.max(n.y - p.y, 0, p.y - n.y - n.height);

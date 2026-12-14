@@ -6,9 +6,38 @@ import type { CardContext } from "../types/card.ts";
 import { button, control, element } from "../ui/buttons.ts";
 import { IMAGE_EXTENSIONS, LABELS, VIDEO_EXTENSIONS, isImagePath, safeUrl, type CardMedia } from "./appearance.ts";
 
+/**
+ * Markdown folds any run of blank lines into one break between blocks. In a card, a run of several
+ * blank lines between two blocks keeps its height: past the first, each blank line is drawn as an
+ * empty line (marked, so blocks still line up with the source). Blank lines in fenced code, and those before the first or after the last block,
+ * are left as they are.
+ */
+function keepBlankLines(source: string) {
+  const out: string[] = [];
+  let fence = '', blanks = 0, started = false;
+  for (const line of source.split('\n')) {
+    if (fence) {
+      out.push(line);
+      if (line.trim().startsWith(fence) && !line.trim().slice(fence.length).replace(/[`~]/g, '').trim()) fence = '';
+      continue;
+    }
+    if (!line.trim()) { blanks++; continue; }
+    if (blanks) {
+      const empty = Array.from({ length: blanks }, () => '');
+      out.push(...(started && blanks > 1 ? ['', ...empty.slice(1).map(() => '<br class="folio-blank-line">'), ''] : empty));
+    }
+    blanks = 0;
+    started = true;
+    fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? '';
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
 function markdown(host: HTMLElement, source: string, ctx: CardContext, path: string = ctx.file?.path || '', inline: boolean = false) {
   host.textContent = source;
   if (!ctx.markdown || !source) return;
+  if (!inline) source = keepBlankLines(source);
   // Render into a detached child so a rejected render can never leave a half-rendered card.
   const child = host.ownerDocument.createElement('div');
   child.className = 'folio-card-rendered markdown-rendered';
@@ -183,4 +212,4 @@ function renderText(body: HTMLElement, node: CanvasNode, ctx: CardContext, kind:
   return body;
 }
 
-export { markdown, navigateFile, renderFile, renderGroup, renderLink, renderText };
+export { keepBlankLines, markdown, navigateFile, renderFile, renderGroup, renderLink, renderText };

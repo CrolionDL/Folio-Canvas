@@ -376,6 +376,14 @@
 .fc-stage:not(.has-multi-selection) .fc-mindmap-frame.is-picked {
   outline: none;
 }
+/* A picked map has no border of its own to light up and no handles (its size follows its topics):
+   an accent line round its box shows it is picked. While one of its topics is chosen, that topic's
+   own highlight shows instead. */
+.fc-mindmap-frame.is-picked:not(:has(.folio-map-topic[data-active='true'])) > .fc-card {
+  outline: calc(1.5px / var(--fc-zoom, 1)) solid var(--interactive-accent);
+  outline-offset: 0;
+  border-radius: 8px;
+}
 /* Edges float over every card and container (they pass over a container's cards rather than
    under them); a card being edited comes up over them. */
 .fc-edges {
@@ -756,6 +764,11 @@
 .fc-settings .setting-item-control { flex-wrap: wrap; justify-content: flex-end; }
 .fc-settings .fc-option-block { min-width: 0; }
 .fc-settings .fc-option-strip[data-tiles='true'] button.fc-option { min-width: 64px; }
+/* A row of samples keeps its full width: the description wraps beside it, and where both do not
+   fit, the samples move under the description instead of squeezing their tiles together. */
+.fc-settings .setting-item:has(> .setting-item-control .fc-option-strip[data-tiles='true']) { flex-wrap: wrap; row-gap: 10px; }
+.fc-settings .setting-item:has(> .setting-item-control .fc-option-strip[data-tiles='true']) > .setting-item-info { flex: 1 1 220px; }
+.fc-settings .setting-item-control:has(.fc-option-strip[data-tiles='true']) { flex: 0 0 auto; margin-left: auto; }
 .fc-settings-lead { margin: 0 0 12px; color: var(--text-muted); font-size: var(--font-ui-small); }
 .fc-settings-tools {
   display: flex;

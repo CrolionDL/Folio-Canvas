@@ -272,7 +272,7 @@ async function exerciseBoard() {
     equal([session.doc.source, session.doc.undoStack.length], [raw, 0], "toolbar navigation wrote the canvas");
   });
 
-  await scenario("scroll hands off at the card boundary and canvas zoom still works over it", () => {
+  await scenario("only a picked card scrolls its content, stops at its end, and canvas zoom still works over it", () => {
     const { board, stage } = mount({ nodes: [note("long", 0, 0, Array.from({ length: 42 }, (_, i) => "Line " + i).join("\n"))], edges: [] });
     board.select(["long"]);
     const content = frame("long").querySelector(".folio-card-markdown");
@@ -286,9 +286,18 @@ async function exerciseBoard() {
     const camera = { ...board.camera };
     check(!wheel(content, { deltaY: 20 }), "board consumed scrolling inside a card");
     equal(board.camera, camera, "scrolling inside a card moved the canvas");
+    check(!wheel(content, { deltaY: 20, deltaX: 3 }), "a mostly vertical turn with a little sideways drift left the card");
     content.scrollTop = content.scrollHeight;
-    check(wheel(content, { deltaY: 20 }), "scrolling at the trailing edge did not pan the canvas");
-    equal(board.camera.y, camera.y - 20, "edge handoff did not pan");
+    check(wheel(content, { deltaY: 20 }), "scrolling past the end reached the card's content");
+    equal(board.camera, camera, "scrolling past the end of a picked card's content moved the canvas");
+    check(wheel(content, { deltaX: 20 }), "a sideways turn over a card that only scrolls up and down was not taken");
+    equal(board.camera.x, camera.x - 20, "a sideways turn over a picked card that cannot scroll sideways did not pan");
+    content.scrollTop = 0;
+    board.select([]);
+    const top = board.camera.y;
+    check(wheel(content, { deltaY: 20 }), "a card that is not picked took the turn");
+    equal([content.scrollTop, board.camera.y], [0, top - 20], "scrolling over a card that is not picked scrolled it instead of the canvas");
+    board.select(["long"]);
     const z = board.camera.z;
     check(wheel(content, { ctrlKey: true, deltaY: -20 }) && board.camera.z > z, "card stole the pinch gesture");
     const x = board.camera.x;
@@ -1512,6 +1521,9 @@ async function exerciseBoard() {
     check(dots.hidden, "a point showed on the border, where resizing is");
     pointer("pointermove", { x: r.right + 14, y: r.top + 4 }, { buttons: 0 });
     check(dots.hidden, "a point showed by the corner");
+    // Only a selected card offers points.
+    pointer("pointermove", edgeBand("b", "bottom"), { buttons: 0 });
+    check(dots.hidden, "an unselected card showed a connection point");
     pointer("pointermove", edgeBand("a", "right"), { buttons: 0 });
     check(!dots.hidden, "no connection point in the band outside the right edge");
     const dot = dots.querySelector(".fc-connect-dot").getBoundingClientRect();
@@ -1528,6 +1540,7 @@ async function exerciseBoard() {
     equal([edges[0].fromNode, edges[0].fromSide, edges[0].toNode], ["a", "right", "b"], "the edge did not start from that side");
     equal(board.activeEdge, edges[0].id, "the new edge was not selected");
     // The very same connection again is refused, and the existing one is selected.
+    board.select(["a"]);
     pointer("pointermove", edgeBand("a", "right"), { buttons: 0 });
     pointer("pointerdown", edgeBand("a", "right"));
     pointer("pointermove", point(frame("b")));
@@ -1536,6 +1549,7 @@ async function exerciseBoard() {
     equal(notices.splice(0), ["这两张卡片已经这样连接了"], "the refusal was not explained");
     equal(board.activeEdge, edges[0].id, "the existing connection was not selected");
     // Released on empty canvas, the line keeps a free end there.
+    board.select(["b"]);
     const start = edgeBand("b", "bottom");
     const empty = { x: start.x, y: start.y + 160 };
     pointer("pointermove", start, { buttons: 0 });
@@ -2004,6 +2018,10 @@ async function exerciseBoard() {
   function blockMarkdown(text, element) {
     for (const part of text.split(/\n[ \t]*\n+/)) {
       if (!part.trim()) continue;
+      if (/^(<br class="folio-blank-line">\n?)+$/.test(part)) {
+        for (const line of part.trim().split("\n")) element.createEl("br", { cls: "folio-blank-line" });
+        continue;
+      }
       if (/^- \[[ x]\] /.test(part)) {
         const list = element.createEl("ul");
         for (const line of part.split("\n")) {
@@ -2269,7 +2287,7 @@ async function exerciseBoard() {
     ], edges: [{ id: "e", fromNode: "solo", toNode: "src" }] }, { markdown: blockMarkdown });
     await tick();
     board.select(["src"]);
-    const blocks = () => Array.from(frame("src").querySelectorAll(".folio-card-rendered > *"));
+    const blocks = () => Array.from(frame("src").querySelectorAll(".folio-card-rendered > :not(.folio-blank-line)"));
     const grab = (index) => {
       const el = blocks()[index];
       el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: point(el).x, clientY: point(el).y }));
@@ -2806,6 +2824,165 @@ async function exerciseBoard() {
     equal([...board.selected].sort(), [plan.id, chart.id].sort(), "dropped cards were not selected");
     board.history(false);
     equal(session.doc.data.nodes.length, 1, "dropped files were not one undo step");
+  });
+
+  await scenario("a press inside groups picks the outermost group first, then one level per press (F-13)", () => {
+    const { board, host } = mount({ nodes: [
+      group("outer", 0, 0, 520, 420, "Outer"), group("inner", 40, 40, 320, 280, "Inner"), note("n", 100, 120, "卡片"),
+    ], edges: [] });
+    const press = () => selectAt(point(frame("n")));
+    press();
+    equal(selectedIds(), ["outer"], "the first press did not pick the outer group");
+    press();
+    equal(selectedIds(), ["inner"], "the second press did not go one level in");
+    press();
+    equal(selectedIds(), ["n"], "the third press did not reach the card");
+    press();
+    equal(selectedIds(), ["n"], "a press on the picked card left it");
+    board.select([]);
+    selectAt(point(frame("n")), { shiftKey: true });
+    equal(selectedIds(), ["n"], "Shift did not pick the card itself");
+    // Border connection points belong to the selected card only: by an unpicked card in a group
+    // the press picks the group; once the card is picked, its band over the group offers a point.
+    const dots = host.querySelector(".fc-connect-dots");
+    board.prefs.connectHover = true;
+    board.select([]);
+    const r = frame("n").getBoundingClientRect();
+    const band = { x: r.right + 14, y: r.top + r.height / 2 };
+    pointer("pointermove", band, { buttons: 0 });
+    check(dots.hidden, "an unpicked card in a group showed a connection point");
+    selectAt(band);
+    check(!board.connecting, "a press by an unpicked card started a connection");
+    equal(selectedIds(), ["outer"], "a press on the group body by the card did not pick the group");
+    board.select(["n"]);
+    pointer("pointermove", band, { buttons: 0 });
+    check(!dots.hidden, "the picked card showed no point where its band lies over the group");
+    pointer("pointermove", { x: r.left - 200, y: r.top - 200 }, { buttons: 0 });
+    board.prefs.connectHover = false;
+    // A picked group answers a drag that starts on its card by moving whole, and stays picked.
+    board.select(["outer"]);
+    const from = point(frame("n")), to = { x: from.x + 60, y: from.y };
+    pointer("pointerdown", from);
+    pointer("pointermove", { x: from.x + 30, y: from.y });
+    pointer("pointermove", to);
+    pointer("pointerup", to);
+    equal(selectedIds(), ["outer"], "dragging the card of a picked group changed the selection");
+    check(board.items.get("outer").node.x > 0 && board.items.get("n").node.x - board.items.get("outer").node.x === 100,
+      "dragging the card of a picked group did not move the group whole");
+  });
+
+  await scenario("text settles on its rendered height after editing, and its group follows (F-06, F-19)", async () => {
+    const tick = (ms = 4) => new Promise((resolve) => setTimeout(resolve, ms));
+    const { board } = mount({ nodes: [
+      group("g", -24, -24, 248, 238, "Group"), note("t", 0, 0, "一\n\n二\n\n三\n\n四", { width: 200, height: 190 }),
+      note("u", 400, 0, "留白", { width: 200, height: 400 }),
+    ], edges: [] }, { markdown: blockMarkdown });
+    await tick();
+    const edit = async (id, text) => {
+      board.select([id]);
+      board.items.get(id).ctrl.edit();
+      const editor = frame(id).querySelector("textarea");
+      check(editor, "no editor for " + id);
+      editor.value = text;
+      key("Enter", { metaKey: true }, editor);
+      await tick();
+    };
+    board.fitToContent("t", "s");
+    const four = findNode("t").height;
+    equal(findNode("g").height, four + 48, "the group did not follow the fitted card");
+    await edit("t", "一");
+    const one = findNode("t").height;
+    check(one < four, "the card kept the height of the deleted lines (" + one + " ≥ " + four + ")");
+    equal([findNode("g").y, findNode("g").height], [-24, one + 48], "the group did not follow the shorter card");
+    await edit("t", "一\n\n二\n\n三");
+    check(findNode("t").height > one, "the card did not grow with its text");
+    equal(findNode("g").height, findNode("t").height + 48, "the group did not follow the taller card");
+    board.history(false);
+    equal(findNode("t").text, "一", "undo did not restore the text");
+    await edit("u", "留白\n\n第二段");
+    equal(findNode("u").height, 400, "a card with blank kept under its text was shrunk");
+  });
+
+  await scenario("fitting a container fits its text cards and the container follows (F-07)", async () => {
+    const { board } = mount({ nodes: [
+      { ...group("column", 0, 0, 260, 160, "Container"), folio: { kind: "column" } },
+      note("c", 12, 56, "一\n\n二\n\n三\n\n四", { width: 236, height: 40 }),
+    ], edges: [] }, { markdown: blockMarkdown });
+    await new Promise((resolve) => setTimeout(resolve, 4));
+    const before = { card: findNode("c").height, column: findNode("column").height };
+    const depth = active.session.doc.undoStack.length;
+    check(board.fitSelectedToContent(["column"]), "fitting the container did nothing");
+    check(findNode("c").height > before.card, "the card in the container was not fitted");
+    check(findNode("column").height > before.column, "the container did not follow its card");
+    equal(active.session.doc.undoStack.length, depth + 1, "fitting the container took more than one undo step");
+  });
+
+  await scenario("scaling a selection keeps a mind map its own size, its topics inside it (F-03)", () => {
+    const { board, host } = mount({ nodes: [
+      note("a", -400, 0, "A"),
+      { id: "map", type: "text", x: 0, y: 0, width: 460, height: 230, text: "Root",
+        folio: { kind: "mindmap", ox: 70, oy: 105, mm: { layout: "right", theme: "classic", size: "normal",
+          root: { id: "root", text: "Root", children: [{ id: "child", text: "Child", children: [] }] } } } },
+    ], edges: [] });
+    const natural = board.items.get("map").ctrl.fitFields("se");
+    board.select(["a", "map"]);
+    board.zoomBy(.6);
+    board.center(30, 115);
+    const multi = host.querySelector(".fc-multi-resize");
+    const from = point(multi.querySelector('[data-side="se"]'));
+    const to = { x: from.x - multi.offsetWidth * .4, y: from.y - multi.offsetHeight * .4 };
+    const hit = document.elementFromPoint(from.x, from.y);
+    check(hit?.closest(".fc-multi-resize"), "the corner handle is not under the pointer: " + hit?.tagName + "/" + hit?.getAttribute("class") + "/" + hit?.parentElement?.getAttribute("class") + " " + JSON.stringify(from) + " " + JSON.stringify(active.stage.getBoundingClientRect()));
+    pointer("pointerdown", from);
+    pointer("pointermove", to);
+    pointer("pointerup", to);
+    check(findNode("a").width < 120, "the note was not scaled down");
+    equal([findNode("map").width, findNode("map").height, findNode("map").folio.ox, findNode("map").folio.oy],
+      [natural.width, natural.height, natural.folio.ox, natural.folio.oy], "the mind map did not keep its own size");
+    const box = frame("map").getBoundingClientRect();
+    for (const topic of frame("map").querySelectorAll(".folio-map-topic")) {
+      const r = topic.getBoundingClientRect();
+      check(r.left >= box.left - 1 && r.top >= box.top - 1 && r.right <= box.right + 1 && r.bottom <= box.bottom + 1,
+        "a topic spilled out of its map");
+    }
+  });
+
+  await scenario("fitting an undersized mind map redraws its topics inside it (F-02)", () => {
+    const { board } = mount({ nodes: [
+      { id: "map", type: "text", x: 0, y: 0, width: 200, height: 100, text: "Root",
+        folio: { kind: "mindmap", ox: 40, oy: 50, mm: { layout: "right", theme: "classic", size: "normal",
+          root: { id: "root", text: "Root", children: [{ id: "child", text: "Child", children: [] }] } } } },
+    ], edges: [] });
+    check(board.fitSelectedToContent(["map"]), "fitting the map did nothing");
+    const box = frame("map").getBoundingClientRect();
+    for (const topic of frame("map").querySelectorAll(".folio-map-topic")) {
+      const r = topic.getBoundingClientRect();
+      check(r.left >= box.left - 1 && r.top >= box.top - 1 && r.right <= box.right + 1 && r.bottom <= box.bottom + 1,
+        "a topic stayed where the old anchor put it");
+    }
+    // Picked, the map shows an accent line round its box; with a topic chosen, only the topic's.
+    const card = frame("map").querySelector(".fc-card");
+    board.select([]);
+    check(getComputedStyle(card).outlineStyle === "none", "an unpicked map has an outline");
+    board.select(["map"]);
+    check(getComputedStyle(card).outlineStyle === "solid", "a picked map shows no line round it");
+    frame("map").querySelector(".folio-map-topic").dataset.active = "true";
+    check(getComputedStyle(card).outlineStyle === "none", "the map's line stayed while a topic was chosen");
+    board.select([]);
+  });
+
+  await scenario("a card changed by another card (a calendar moving its to-do) redraws", () => {
+    const { board } = mount({ nodes: [note("todo", 0, 0, "- [ ] 走查 📅 2026-12-15")], edges: [] });
+    check(frame("todo").textContent.includes("2026-12-15"), "the to-do did not render");
+    board.patch("todo", { text: "- [ ] 走查 📅 2026-12-17" }, { redraw: true });
+    check(frame("todo").textContent.includes("2026-12-17"), "the card kept its old rendering after another card changed it");
+  });
+
+  await scenario("card borders run along the card's edge, not inside its fill (F-10)", () => {
+    mount({ nodes: [note("a", 0, 0, "A", { folio: { kind: "note", border: "solid" } })], edges: [] });
+    const rect = frame("a").querySelector(".folio-card-frame rect");
+    check(rect, "the card drew no border");
+    equal(["x", "y", "width", "height"].map(name => rect.getAttribute(name)), ["0", "0", "100%", "100%"], "the border is inset");
   });
 
   await scenario("minimap keyboard navigation moves a fitted viewport and clamps it to content", () => {

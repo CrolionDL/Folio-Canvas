@@ -38,13 +38,56 @@ export function fitColumnText(board: Board, id: string) {
     const item = board.items.get(id);
     const node = item?.node;
     if (!node || node.type !== "text" || !TEXT_FIT_KINDS.has(node.folio?.kind || "note")) return;
-    if (![...columnContents(board.nodes).values()].some((members) => members.some((m) => m.id === id))) return;
+    if (!inColumn(board, id)) return;
     const body = item.el.querySelector(".folio-card-body");
     if (!body || item.el.querySelector("[data-editing='true'], textarea, .folio-live-editor")) return;
     item.el.classList.add("fc-measure-flat");
     const height = Math.max(30, Math.ceil(body.scrollHeight) + 2);
     item.el.classList.remove("fc-measure-flat");
     if (height !== node.height) board.patch(id, { height }, { history: false, layout: true });
+  }, 0);
+}
+
+/** The height a text card's rendered text takes, or null while it cannot be measured. */
+function textHeight(board: Board, id: string) {
+  const item = board.items.get(id);
+  const node = item?.node;
+  if (!node || node.type !== "text" || !TEXT_FIT_KINDS.has(node.folio?.kind || "note")) return null;
+  const body = item.el.querySelector(".folio-card-body");
+  if (!body || !body.getClientRects().length) return null;
+  if (item.el.querySelector("[data-editing='true'], textarea, .folio-live-editor")) return null;
+  item.el.classList.add("fc-measure-flat");
+  const height = Math.max(30, Math.ceil(body.scrollHeight) + 2);
+  item.el.classList.remove("fc-measure-flat");
+  return height;
+}
+
+/** Slack under the text that still counts as a card fitted to its text. */
+const FIT_SLACK = 6;
+
+/** Whether a text card is no taller than its text (and so has no blank kept under it). */
+export function textFits(board: Board, id: string) {
+  const node = board.items.get(id)?.node;
+  const height = textHeight(board, id);
+  return !!node && height !== null && node.height <= height + FIT_SLACK;
+}
+
+function inColumn(board: Board, id: string) {
+  return [...columnContents(board.nodes).values()].some((members) => members.some((m) => m.id === id));
+}
+
+/**
+ * After an edit, once the text has rendered: the card takes its text's height, and the groups and
+ * container around it follow. Outside a container, a card that kept blank under its text before the
+ * edit (`shrink` false) only grows. Folded into the edit's undo step.
+ */
+export function settleText(board: Board, id: string, shrink: boolean) {
+  board.dom.defaultView.setTimeout(() => {
+    const node = board.items.get(id)?.node;
+    const height = textHeight(board, id);
+    if (!node || height === null || height === node.height) return;
+    if (height < node.height && !shrink && !inColumn(board, id)) return;
+    board.patch(id, { height }, { history: false, layout: true, groups: true });
   }, 0);
 }
 
@@ -153,7 +196,16 @@ export function fitToContent(board: Board, id: string, side: string) {
   if (!node) return false;
   if (node.type === "text" && TEXT_FIT_KINDS.has(node.folio?.kind || "note")) return board.fitToText(id, side);
   if (node.type === "group") {
-    if (node.folio?.kind === "column") return false; // its height already follows its content
+    if (node.folio?.kind === "column") {
+      // Its height follows its cards: fit the text cards in it, as one undo step.
+      const texts = board.columnTextMembers(id).filter(n => TEXT_FIT_KINDS.has(n.folio?.kind || "note"));
+      const stack = board.session.doc.undoStack;
+      const depth = stack.length;
+      let fitted = false;
+      for (const text of texts) fitted = board.fitToText(text.id, "s") || fitted;
+      if (stack.length > depth + 1) stack.splice(depth + 1);
+      return fitted;
+    }
     const members = new Set(groupMembers(board.nodes, id));
     const r = extent(board.nodes.filter((n) => members.has(n.id)));
     if (!r) return false;

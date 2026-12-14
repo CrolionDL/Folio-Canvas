@@ -13,7 +13,7 @@ import { type CardFields, type CardSeed, extent, isTextKind, svg, toolIcon, uid 
 
 export function cardFields(board: Board, kind: string | CardSeed): CardFields {
   if (typeof kind === "object") return { width: 250, height: 140, ...kind };
-  if (kind === "kanban") return { width: 880, height: 380, type: "text", text: newKanbanText(), folio: { kind } satisfies CardData<"kanban"> };
+  if (kind === "kanban") return { width: 910, height: 380, type: "text", text: newKanbanText(), folio: { kind } satisfies CardData<"kanban"> };
   if (kind === "calendar") return { width: 640, height: 520, ...newCalendarFields() };
   let fields: CardSeed;
   if (kind === "table") fields = tableFromGrid([["列一", "列二"], ["", ""]]);

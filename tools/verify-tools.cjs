@@ -513,6 +513,7 @@ async function exercise(expectedVault, widgets, scoped) {
       const center=el=>{const r=el.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};};
       const send=(type,el,p,buttons)=>el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:1,button:0,buttons,clientX:p.x,clientY:p.y}));
       const drag=()=>{
+        b.select(["a"]);
         const r=frame(v,"a").getBoundingClientRect(),from={x:r.right+12,y:r.top+r.height/2},to=center(frame(v,"b"));
         send("pointermove",b.stage,from,0);
         const dot=v.contentEl.querySelector(".fc-connect-dot");
@@ -521,7 +522,7 @@ async function exercise(expectedVault, widgets, scoped) {
       };
       try{
         drag();await pause(60);
-        b.select([]);await pause(60);drag();await v.flush();
+        b.select(["a"]);await pause(60);drag();await v.flush();
       }finally{b.prefs.connectHover=savedHover;}
       const edges=JSON.parse(await app.vault.read(v.file)).edges;
       check(edges.length===1&&edges[0].fromNode==="a"&&edges[0].fromSide==="right"&&edges[0].toNode==="b","dot drag did not make exactly one edge: "+JSON.stringify(edges));

@@ -36,6 +36,7 @@ node tools/verify-routing.cjs /path/to/FolioCanvas-TestVault
 node tools/verify-folder-routing.cjs /path/to/FolioCanvas-TestVault
 node --import ./tests/obsidian-hooks.mjs tools/verify-table-map.cjs /path/to/FolioCanvas-TestVault
 node tools/acceptance-desktop.cjs /path/to/FolioCanvas-TestVault --trusted-keys
+node tools/verify-fixlist.cjs /path/to/FolioCanvas-TestVault
 node tools/verify-paint.cjs /path/to/FolioCanvas-TestVault /path/to/themes
 node tools/perf-obsidian.cjs /path/to/FolioCanvas-TestVault 200,1000,3000
 ```

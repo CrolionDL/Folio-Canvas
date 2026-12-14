@@ -151,6 +151,13 @@ async function exercise(expectedPath, fixtures, requested) {
   function selectTopic(id) {
     const el = query(".folio-map-topic-text", topic(id));
     const at = point(el);
+    // A map inside a group answers its first press through the group; a click then goes one
+    // level in, until the map itself is picked.
+    const mapId = topic(id).closest(".fc-frame").dataset.id;
+    for (let i = 0; i < 4 && !view.board.selected.has(mapId); i++) {
+      const first = drag(at, [0, 0]);
+      first.dispatchEvent(new MouseEvent("click", { clientX: at[0], clientY: at[1], bubbles: true }));
+    }
     const hit = drag(at, [0, 0]);
     check(el.contains(hit), "指针未命中主题 " + id);
     hit.dispatchEvent(new MouseEvent("click", { clientX: at[0], clientY: at[1], bubbles: true }));
@@ -158,7 +165,7 @@ async function exercise(expectedPath, fixtures, requested) {
   }
   function toggle(id, expanded) {
     const label = expanded ? "展开分支" : "折叠分支";
-    if (query(".folio-map-toggle", topic(id)).hidden) selectTopic(id);
+    if (getComputedStyle(query(".folio-map-toggle", topic(id))).display === "none") selectTopic(id);
     button(label, ".folio-map-toggle", topic(id));
     equal(query(".folio-map-toggle", topic(id)).getAttribute("aria-expanded"), String(expanded), label + " 后状态错误");
   }
@@ -525,12 +532,17 @@ function verifyTrustedRename(realVault) {
   const state = (operation = "") => evaluate(trustedRenameState, token, operation);
   try {
     const { note, topic } = evaluate(prepareTrustedRename, realVault, token, fixtures.mixed);
+    // The note sits in a group: the first press picks the group, the second the note.
+    click(note);
     click(note);
     if (!state().selected.includes("note")) throw Error("可信指针未选中普通笔记");
     key("F2", 113);
     if (state().editing) throw Error("F2 作用到了普通笔记编辑器");
     key("Escape", 27);
     click(topic);
+    // Escape cleared the selection, so the map's group takes the first press again; each further
+    // click goes one level in, to the map and then its topic.
+    for (let i = 0; i < 3 && state().selectedTopic !== "topic-b"; i++) click(topic);
     if (state().selectedTopic !== "topic-b") throw Error("可信指针未将焦点交给旧主题");
     key("F2", 113);
     const input = state();

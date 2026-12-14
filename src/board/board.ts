@@ -17,7 +17,7 @@ import {
   type BuildMenu, type CanvasWithNodes, type CardConnection, type CardFields, type CardSeed,
   type Connection, type DragApp, type EditableEdge, type ExplorerApp, type FragmentParser, type Origin,
   type PinnedConnection, type Popover, type TrackPointer, type Viewport, DEFAULT_PREFERENCES,
-  LIVE_ZOOM, MORE_TOOLS, TEXT_CREATE_KINDS, TEXT_FIT_KINDS, allEdges, canScrollWithin, clamp,
+  LIVE_ZOOM, MORE_TOOLS, TEXT_CREATE_KINDS, TEXT_FIT_KINDS, allEdges, canScrollWithin, scrollsAlong, clamp,
   creationTools, extent, hasNodeList, isInput, matchesSearch, noteAt, placementType, svg, toolIcon,
   toolLabels, uid,
 } from "./common.ts";
@@ -63,6 +63,8 @@ class Board {
   declare edgeDom?: Map<string, { look: string, g: SVGGElement }>;
   declare arrangeSeed?: number;
   declare cropping?: CropState | null;
+  /** The last wheel turn landed on a picked card at the end of its content: the board stays put. */
+  wheelHeld = false;
   declare viewer?: { layer: HTMLDivElement; zoom: (factor: number) => void; fit: () => void; } | null;
   declare lastArrange?: { command: string; key: string; reversed: boolean; };
   declare host: HTMLElement;
@@ -399,8 +401,9 @@ class Board {
         const dx = e.shiftKey ? e.deltaX || e.deltaY : e.deltaX;
         const dy = e.shiftKey ? 0 : e.deltaY;
         const zooming = e.ctrlKey || e.metaKey;
-        if (!zooming && canScrollWithin((e.target as Element | null), this.stage, dx, dy)) return;
+        if (!zooming && this.wheelStaysInside(e.target as Element | null, dx, dy)) return;
         e.preventDefault();
+        if (!zooming && this.wheelHeld) return;
         const scale =
           e.deltaMode === 1
             ? 16
@@ -746,11 +749,11 @@ class Board {
             ? new Set([id])
             : layoutColumns(before, d.nodes, new Set([id]));
         fitGroups(before, d.nodes, changed, {
-          quiet: options.history === false,
+          quiet: options.history === false && !options.groups,
         });
       },
       options,
-      id,
+      options.redraw ? undefined : id,
     );
     if (applied && members?.size && field !== "fontColor") this.growColumnText(id, members);
   }
@@ -771,9 +774,27 @@ class Board {
     const outer = this.outerPick(id, e);
     const wasPicked = this.selected.size === 1 && this.selected.has(outer);
     if (!this.selectClick(outer, e)) return false;
-    this.move(outer, e, outer !== id && wasPicked ? { onClick: () => this.select([id]) } : {});
+    const next = outer !== id && wasPicked ? this.nextPick(id, outer) : null;
+    this.move(outer, e, next ? { onClick: () => this.select([next]) } : {});
     return true;
   }
+  /** The plain groups (not containers) a card belongs to, outermost first. */
+  groupChain(id: string) {
+    const card = this.items.get(id)?.node;
+    if (!card) return [];
+    return this.nodes.filter((group) => group.type === "group" && group.folio?.kind !== "column"
+      && group.id !== id && group.x < card.x + card.width && card.x < group.x + group.width
+      && group.y < card.y + card.height && card.y < group.y + group.height)
+      .filter((group) => groupMembers(this.nodes, group.id).includes(id))
+      .sort((a, b) => b.width * b.height - a.width * a.height)
+      .map((group) => group.id);
+  }
+  /**
+   * What a press on a card picks. In a container: the container, until one of its cards is picked.
+   * In groups: the outermost group until a group around the card is picked; a picked group keeps
+   * answering presses (dragging it whole) and a click that does not move goes one level in
+   * (see nextPick). A modifier key, or the card already picked, reaches the card itself.
+   */
   outerPick(id: string, e: Partial<Pick<MouseEvent,"ctrlKey"|"shiftKey"|"altKey"|"metaKey">>) {
     if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || this.selected.has(id)) return id;
     for (const [columnId, members] of columnContents(this.nodes)) {
@@ -781,7 +802,16 @@ class Board {
       // A card of this container already picked: the press is for its cards.
       return members.some((member) => this.selected.has(member.id)) ? id : columnId;
     }
-    return id;
+    const chain = this.groupChain(id);
+    if (!chain.length) return id;
+    for (let i = chain.length - 1; i >= 0; i--) if (this.selected.has(chain[i])) return chain[i];
+    return chain[0];
+  }
+  /** The level a click on card `id` goes to from `outer`, the picked container or group around it. */
+  nextPick(id: string, outer: string) {
+    const chain = this.groupChain(id);
+    const at = chain.indexOf(outer);
+    return at >= 0 && at + 1 < chain.length ? chain[at + 1] : id;
   }
   selectClick(id: string, e: PointerEvent) {
     if (e.shiftKey || e.metaKey || e.ctrlKey) {
@@ -885,11 +915,13 @@ class Board {
           },
           markdown: (text, el, path) => this.view.markdown(text, el, path),
           nodes: () => this.nodes,
-          patchNode: (id, fields) => this.patch(id, fields),
+          patchNode: (id, fields) => this.patch(id, fields, { redraw: true }),
           grow: (height) => {
             const current = this.nodes.find((node) => node.id === n.id);
             if (current && height > current.height) this.patch(n.id, { height: Math.ceil(height) }, { history: false });
           },
+          textFits: () => this.textFits(n.id),
+          settleText: (shrink) => this.settleText(n.id, shrink),
           paragraphHint: (event) => {
             const p = event && this.point(event);
             const target = p ? noteAt(this.nodes, p.x, p.y, n.id) : null;
@@ -992,6 +1024,12 @@ class Board {
   growToText(id: string) {
     return sizing.growToText(this, id);
   }
+  textFits(id: string) {
+    return sizing.textFits(this, id);
+  }
+  settleText(id: string, shrink: boolean) {
+    return sizing.settleText(this, id, shrink);
+  }
   mountResizeHandles(parent: HTMLElement, id?: string) {
     return sizing.mountResizeHandles(this, parent, id);
   }
@@ -1024,7 +1062,8 @@ class Board {
     next.width = Math.round(next.width);
     next.height = Math.round(next.height);
     if (Object.entries(next).every(([key, value]) => key === "folio" ? JSON.stringify(value) === JSON.stringify(node.folio) : node[key] === value)) return false;
-    this.patch(node.id, next);
+    // Content placed by the card's fields (a map's topics) must follow them: redraw it.
+    this.patch(node.id, next, next.folio ? { redraw: true } : {});
     return true;
   }
   fitToText(id: string, side: string) {
@@ -1228,6 +1267,26 @@ class Board {
     this.status.textContent = active ? (start ? "选择终点卡片" : "选择起点卡片") : "";
     this.connectButton.setAttribute("aria-pressed", String(active));
     this.positionContext();
+  }
+  /**
+   * A wheel turn over a card scrolls the card's own content only while the card is selected or being
+   * edited; over any other card it pans the board. A picked card that scrolls along the turn's main
+   * axis keeps the turn even at the end of its content, so the board does not start moving under it
+   * (`wheelHeld`). Outside cards (panels on the stage), content that can scroll keeps the turn.
+   */
+  wheelStaysInside(target: Element | null, dx: number, dy: number) {
+    this.wheelHeld = false;
+    const frame = target?.closest<HTMLElement>(".fc-frame");
+    const item = frame && this.stage.contains(frame) ? this.items.get(frame.dataset.id ?? "") : undefined;
+    if (!frame || !item) return canScrollWithin(target, this.stage, dx, dy);
+    const focused = this.dom.activeElement;
+    const owns = this.selected.has(item.node.id) || Boolean(item.ctrl?.isEditing?.()) ||
+      Boolean(focused && frame.contains(focused) && focused.matches("input,textarea,[contenteditable=true],[contenteditable=true] *"));
+    if (!owns) return false;
+    const [ax, ay] = Math.abs(dx) >= Math.abs(dy) ? [dx, 0] : [0, dy];
+    if (canScrollWithin(target, frame, ax, ay)) return true;
+    this.wheelHeld = scrollsAlong(target, frame, ax, ay);
+    return false;
   }
   isCanvasTool(target: EventTarget | null) {
     return Boolean((target as Element | null)?.closest(".fc-tools,.fc-view-controls,.fc-context-tools,.fc-pen-dock"));

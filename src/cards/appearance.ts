@@ -139,7 +139,7 @@ function cardBorder(host: HTMLElement, node: CanvasNode, kind: string) {
   const frame = svg(host, 'svg', { class: 'folio-card-frame', 'aria-hidden': 'true' });
   const width = typeof borderWidth === 'number' && WIDTHS.includes(borderWidth) ? borderWidth : kind === 'group' ? 2 : 1;
   const attrs: Record<string, string | number> = {
-    x: '0.5%', y: '0.5%', width: '99%', height: '99%', rx: typeof radius === 'number' && RADII.includes(radius) ? radius : 7, fill: 'none',
+    x: 0, y: 0, width: '100%', height: '100%', rx: typeof radius === 'number' && RADII.includes(radius) ? radius : 7, fill: 'none',
     stroke: style === 'none' ? 'var(--background-modifier-border-hover, #9CA3AF)'
       : borderPaint(node),
     'stroke-width': style === 'none' ? 1 : width,

@@ -3,7 +3,40 @@ import type { CanvasNode } from "../types/canvas.ts";
 export type PaletteRecipe = { fill: string, accent: string, ink: string, body: string };
 type PaletteTone = { label: string, family: string, hex: string, day: PaletteRecipe, night: PaletteRecipe };
 type PaletteGroup = { name: string, tones: PaletteTone[] };
-type InlineRange = { from: number, to: number, text: string, inline: string | undefined, highlight: string | undefined };
+type InlineRange = {
+  from: number, to: number, text: string, inline: string | undefined, highlight: string | undefined,
+  /** Emphasis markers (outermost first) the range takes in, kept outside the wrapper. */
+  marks?: string[],
+};
+
+/** A line's block markers: indent, quotes, a heading, or a list item with its task box. */
+const BLOCK_PREFIX = /^[ \t]*(?:>[ \t]?)*[ \t]*(?:#{1,6}[ \t]+|(?:[-+*]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/;
+
+/**
+ * A selection narrowed to the text it means: not the block markers at the start of its first line
+ * (`2. `, `> `, `## `, `- [ ] `), not a line break picked up at its end, not spaces at either end.
+ * Emphasis or colour wrapped around those would break the list or the line.
+ */
+function contentRange(source: string, from: number, to: number): { from: number, to: number } {
+  if (to <= from) return { from, to };
+  while (to > from && (source[to - 1] === '\n' || source[to - 1] === '\r')) to--;
+  const lineStart = from === 0 ? 0 : source.lastIndexOf('\n', from - 1) + 1;
+  const prefix = source.slice(lineStart, source.indexOf('\n', lineStart) < 0 ? undefined : source.indexOf('\n', lineStart))
+    .match(BLOCK_PREFIX)?.[0].length ?? 0;
+  if (from < lineStart + prefix) from = Math.min(lineStart + prefix, to);
+  while (from < to && (source[from] === ' ' || source[from] === '\t')) from++;
+  while (to > from && (source[to - 1] === ' ' || source[to - 1] === '\t')) to--;
+  return { from, to };
+}
+
+const EMPHASIS = ['**', '__', '*', '_'];
+const OWN_SPAN = '<span style="(?:color:(#[\\da-f]{6});)?(?:background-color:(#[\\da-f]{6});)?">';
+
+/** The emphasis marker wrapping all of `text`, if it wraps it alone. */
+function emphasisAround(text: string): string | undefined {
+  return EMPHASIS.find(mark => text.length > 2 * mark.length && text.startsWith(mark) && text.endsWith(mark)
+    && !text.slice(mark.length, -mark.length).includes(mark));
+}
 
 // The canvas always stores a light-mode hex fallback. Only an explicit Folio
 // marker opts into the recipes below. Never infer a recipe from a legacy hex.
@@ -96,27 +129,60 @@ function swatch(tone: PaletteTone, role: string, background: string, foreground:
 // Only own the exact wrapper we emit. Existing Markdown, links and arbitrary
 // third-party HTML are never parsed and reserialized as an HTML document.
 function inlineRange(source: string, from: number, to: number): InlineRange | null {
-  const text = source.slice(from, to);
+  ({ from, to } = contentRange(source, from, to));
+  let text = source.slice(from, to);
+  let inline: string | undefined;
+  let highlight: string | undefined;
+  let own = false;
+  const marks: string[] = [];
+  // Peel what the selection itself takes in, in either order: emphasis markers and our wrapper.
+  for (;;) {
+    const mark = emphasisAround(text);
+    if (mark) {
+      marks.push(mark);
+      text = text.slice(mark.length, -mark.length);
+      continue;
+    }
+    const open = own ? null : text.match(new RegExp('^' + OWN_SPAN, 'i'));
+    if (open && (open[1] || open[2]) && text.endsWith('</span>') && !text.slice(open[0].length).includes('<span')) {
+      own = true;
+      inline = open[1];
+      highlight = open[2];
+      text = text.slice(open[0].length, -7);
+      continue;
+    }
+    break;
+  }
   if (!text || /[\r\n<>]/.test(text)) return null;
   const left = source.slice(0, from);
-  const right = source.slice(to);
   if (left.lastIndexOf('<') > left.lastIndexOf('>')) return null;
-  const match = left.match(/<span style="(?:color:(#[\da-f]{6});)?(?:background-color:(#[\da-f]{6});)?">$/i);
-  const wrapped = match && (match[1] || match[2]) && right.startsWith('</span>');
-  return {
-    from: wrapped ? from - match[0].length : from, to: wrapped ? to + 7 : to, text,
-    inline: wrapped ? match[1] : undefined, highlight: wrapped ? match[2] : undefined,
-  };
+  if (!own) {
+    // Text inside our wrapper (with emphasis inside it, as older edits left it) takes the wrapper in.
+    const match = left.match(new RegExp(OWN_SPAN + '(\\*\\*|__|\\*|_)?$', 'i'));
+    const inner = match?.[3] ?? '';
+    if (match && (match[1] || match[2]) && source.startsWith(inner + '</span>', to)) {
+      from -= match[0].length;
+      to += inner.length + 7;
+      inline = match[1];
+      highlight = match[2];
+      if (inner) marks.push(inner);
+    }
+  }
+  return { from, to, text, inline, highlight, ...(marks.length ? { marks } : {}) };
 }
 
+/** Colour goes inside emphasis: Obsidian leaves Markdown inside HTML unrendered. */
 function inlineEdit(range: InlineRange, role: "inline" | "highlight", value: string): { from: number, to: number, insert: string, start: number, end: number } {
   const { text, from, to } = range;
   const inline = role === "inline" ? value : range.inline;
   const highlight = role === "highlight" ? value : range.highlight;
   const style = (inline ? 'color:' + inline + ';' : '') + (highlight ? 'background-color:' + highlight + ';' : '');
-  const prefix = style ? '<span style="' + style + '">' : '';
+  const open = (range.marks || []).join('');
+  const close = [...(range.marks || [])].reverse().join('');
+  const prefix = open + (style ? '<span style="' + style + '">' : '');
+  const suffix = (style ? '</span>' : '') + close;
   const start = from + prefix.length;
-  return { from, to, insert: prefix + text + (prefix ? '</span>' : ''), start, end: start + text.length };
+  return { from, to, insert: prefix + text + suffix, start, end: start + text.length };
 }
 
-export { VERSION, families, tones, cardTone, contrast, readable, swatch, inlineRange, inlineEdit };
+export { VERSION, families, tones, cardTone, contrast, readable, swatch, contentRange, emphasisAround, inlineRange, inlineEdit };

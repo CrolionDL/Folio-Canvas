@@ -81,3 +81,35 @@ test('acceptance canvas contains one editable fill, white-paper ink and border p
     assert.equal(frame.color, '#FFFFFF');
   }
 });
+
+test('inline colour inside a list keeps the list marker, the line break and emphasis outside (F-18)', () => {
+  const apply = (source, from, to, color) => {
+    const range = inlineRange(source, from, to);
+    assert.ok(range, 'no range for ' + JSON.stringify(source.slice(from, to)));
+    const n = inlineEdit(range, 'inline', color);
+    return source.slice(0, n.from) + n.insert + source.slice(n.to);
+  };
+  const list = '1. 第一行\n2. *第二行文字*\n3. 末行';
+  const line = list.indexOf('2. ');
+  const lineEnd = list.indexOf('\n', line) + 1;
+  // Whole line, with its number and line break.
+  const once = apply(list, line, lineEnd, '#884455');
+  assert.equal(once, '1. 第一行\n2. *<span style="color:#884455;">第二行文字</span>*\n3. 末行');
+  // A second colour: whole line, text only, or text with the stars.
+  const second = '1. 第一行\n2. *<span style="color:#999999;">第二行文字</span>*\n3. 末行';
+  const at = once.indexOf('2. ');
+  const end = once.indexOf('\n', at);
+  assert.equal(apply(once, at, end + 1, '#999999'), second);
+  const text = once.indexOf('第二行文字');
+  assert.equal(apply(once, text, text + 5, '#999999'), second);
+  assert.equal(apply(once, at + 3, end, '#999999'), second);
+  // Emphasis an older edit left inside the wrapper moves outside.
+  const legacy = '<span style="color:#884455;">*文字*</span>';
+  assert.equal(apply(legacy, 0, legacy.length, '#999999'), '*<span style="color:#999999;">文字</span>*');
+  assert.equal(apply(legacy, legacy.indexOf('文字'), legacy.indexOf('文字') + 2, '#999999'), '*<span style="color:#999999;">文字</span>*');
+  // Clearing the colour leaves the emphasis.
+  const cleared = inlineEdit(inlineRange(second, at, end), 'inline', '');
+  assert.equal(second.slice(0, cleared.from) + cleared.insert + second.slice(cleared.to), '1. 第一行\n2. *第二行文字*\n3. 末行');
+  // Unpaired markers are not taken for a wrapper.
+  assert.equal(inlineRange('*a* b *c*', 0, 9).text, '*a* b *c*');
+});

@@ -296,6 +296,16 @@ function canScrollWithin(target: Element | null, boundary: HTMLElement, dx: numb
   }
   return false;
 }
+/** Whether something between `target` and `boundary` scrolls along the axis the delta points on, at its end or not. */
+function scrollsAlong(target: Element | null, boundary: HTMLElement, dx: number, dy: number) {
+  const win = (boundary.ownerDocument.defaultView as ViewWindow);
+  for (let el = target; el && el !== boundary; el = el.parentElement) {
+    const css = win.getComputedStyle(el);
+    if (dx && el.scrollWidth > el.clientWidth + 0.5 && /^(auto|scroll|overlay)$/.test(css.overflowX)) return true;
+    if (dy && el.scrollHeight > el.clientHeight + 0.5 && /^(auto|scroll|overlay)$/.test(css.overflowY)) return true;
+  }
+  return false;
+}
 const iconFallbacks: Record<string,string> = {
   type: "T", "sticky-note": "▤", table: "▦", network: "⌘", "swatch-book": "◩",
   group: "⧉", "columns-2": "▥", "git-merge": "↗", ellipsis: "⋯",
@@ -351,7 +361,7 @@ function hasNodeList(data: CanvasData): data is CanvasWithNodes {
 
 export {
   allEdges, alongPath, arrangeCommands, arrows, backgroundStrip, boardBackground, boardShortcuts,
-  canScrollWithin, clamp, classic, clipboardType, creationTools, DEFAULT_PREFERENCES, endNode, extent,
+  canScrollWithin, scrollsAlong, clamp, classic, clipboardType, creationTools, DEFAULT_PREFERENCES, endNode, extent,
   hasNodeList, inks, isEdgeRoute, isInput, isTextKind, JOIN_DISTANCE, LIVE_ZOOM, matchesSearch,
   mergeNoteText, MORE_TOOLS, noteAt, placementType, routingKey, svg, TEXT_CREATE_KINDS, TEXT_FIT_KINDS,
   TIPPED, toolIcon, toolLabels, uid, type BuildMenu, type CanvasWithNodes, type CardConnection,

@@ -103,6 +103,19 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
     save(addColumn(text, "新列"));
   });
 
+  // Columns cut off by the card's edge fade out there, so the cut reads as "more this way".
+  const edges = () => {
+    const more = [];
+    if (board.scrollLeft > 1) more.push("left");
+    if (board.scrollLeft + board.clientWidth < board.scrollWidth - 1) more.push("right");
+    if (more.length) board.dataset.more = more.join(" ");
+    else delete board.dataset.more;
+  };
+  board.addEventListener("scroll", edges, { passive: true });
+  const view = doc.defaultView;
+  if (view?.ResizeObserver) new view.ResizeObserver(edges).observe(board);
+  else edges();
+
   // A column just added opens its title for typing.
   if (typeof ui.state.renameColumn === "number" && Number.isInteger(ui.state.renameColumn)) {
     const index = ui.state.renameColumn;

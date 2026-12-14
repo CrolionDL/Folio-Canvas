@@ -467,3 +467,40 @@ test('adding, moving or pasting a topic cannot exceed the depth accepted by the 
   assert.ok(readMindmap({ mm: topicChange(mm, tip.id, 'sibling', 'allowed') }));
   assert.deepEqual(tip.children, []);
 });
+
+test("bold and italic go around a list line's text, not its marker or line break (F-18)", () => {
+  const { markdownEdit } = require('../src/cards/authoring.ts');
+  const source = '1. 第一行\n2. 第二行文字\n3. 末行';
+  const from = source.indexOf('2. ');
+  const to = source.indexOf('\n', from) + 1;
+  const italic = markdownEdit(source, from, to, 'italic');
+  assert.equal(italic.value, '1. 第一行\n2. *第二行文字*\n3. 末行');
+  assert.equal(italic.value.slice(italic.start, italic.end), '第二行文字');
+  // Selecting the line again, stars included, takes the italic off.
+  const back = markdownEdit(italic.value, from, italic.value.indexOf('\n', from), 'italic');
+  assert.equal(back.value, source);
+  assert.equal(markdownEdit('- [ ] 待办', 0, 8, 'bold').value, '- [ ] **待办**');
+  assert.equal(markdownEdit('> 引用', 0, 4, 'bold').value, '> **引用**');
+  // Several lines: each line's text is marked on its own.
+  assert.equal(markdownEdit(source, 0, source.length, 'bold').value, '1. **第一行**\n2. **第二行文字**\n3. **末行**');
+});
+
+test('the live editor finds only the colour wrappers it can hide (F-17)', () => {
+  const { inkSpans } = require('../src/cards/live-ink.ts');
+  const text = 'a <span style="color:#112233;">红</span> b <span style="background-color:#445566;">底</span> <span class="x">c</span> <span style="color:#112233;"></span>';
+  const spans = inkSpans(text);
+  assert.equal(spans.length, 2);
+  assert.equal(text.slice(...spans[0].open), '<span style="color:#112233;">');
+  assert.equal(text.slice(spans[0].open[1], spans[0].close[0]), '红');
+  assert.equal(text.slice(...spans[0].close), '</span>');
+  assert.equal(spans[0].color, '#112233');
+  assert.equal(spans[1].background, '#445566');
+});
+
+test("runs of blank lines keep their height when a card renders", async () => {
+  const { keepBlankLines } = await import("../src/cards/content.ts");
+  assert.equal(keepBlankLines("一\n\n二"), "一\n\n二", "a single blank line changed");
+  assert.equal(keepBlankLines("一\n\n\n\n二"), "一\n\n<br class=\"folio-blank-line\">\n<br class=\"folio-blank-line\">\n\n二", "extra blank lines were folded");
+  assert.equal(keepBlankLines("一\n\n\n"), "一", "trailing blank lines still draw");
+  assert.equal(keepBlankLines("```\na\n\n\n\nb\n```\n\n\n后"), "```\na\n\n\n\nb\n```\n\n<br class=\"folio-blank-line\">\n\n后", "code was changed");
+});

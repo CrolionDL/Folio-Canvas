@@ -1,4 +1,5 @@
 import { isBlankText } from "../cards/appearance.ts";
+import { mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
 import { columnDropTarget, layoutColumns } from "../layout/columns.ts";
 import { fitGroups } from "../layout/groups.ts";
 import { locksRatio } from "../media/attachments.ts";
@@ -236,6 +237,13 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
   const start = board.point(e);
   const ids = id ? new Set([id]) : board.expanded(board.selected);
   const resized = board.nodes.filter(n => ids.has(n.id));
+  // A mind map is as large as its topics: scaling a selection moves it but keeps (or restores) that
+  // size, so its topics never spill out of it.
+  const maps: Map<string, ReturnType<typeof mindmapPatch>> = new Map();
+  for (const n of resized) {
+    const mm = n.folio?.kind === "mindmap" ? readMindmap(n.folio) : null;
+    if (mm) maps.set(n.id, mindmapPatch(n, mm, mm));
+  }
   const minimumX = Math.max(...resized.map(n => Math.min(45, n.width) / Math.max(1, n.width)));
   const minimumY = Math.max(...resized.map(n => Math.min(30, n.height) / Math.max(1, n.height)));
   // Dragging a plain text card by a corner scales its type with it, like a picture.
@@ -269,7 +277,15 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
     }
     const x = bounds.x + bounds.w * (1 - sx) * (1 - horizontal) / 2;
     const y = bounds.y + bounds.h * (1 - sy) * (1 - vertical) / 2;
-    return new Map(resized.map(n => [n.id, {
+    return new Map(resized.map(n => {
+      const map = maps.get(n.id);
+      if (map) {
+        // The map's centre follows the scaling; the map keeps its own size.
+        const cx = x + (n.x + n.width / 2 - bounds.x) * sx;
+        const cy = y + (n.y + n.height / 2 - bounds.y) * sy;
+        return [n.id, { ...map, x: Math.round(cx - map.width / 2), y: Math.round(cy - map.height / 2) }];
+      }
+      return [n.id, {
       x: Math.round(x + (n.x - bounds.x) * sx), y: Math.round(y + (n.y - bounds.y) * sy),
       width: Math.round(n.width * sx), height: Math.round(n.height * sy),
       ...(n.folio?.kind === "mindmap" && { folio: {
@@ -277,7 +293,8 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
         oy: typeof n.folio.oy === "number" && Number.isFinite(n.folio.oy) ? Math.round(n.folio.oy * sy) : n.folio.oy,
       } }),
       ...(n === scaled && fontFor(sx) !== baseFont && { folio: { ...n.folio, fontSize: fontFor(sx) } }),
-    }]));
+    }];
+    }));
   };
   board.track(e, (p) => {
     const changes = geometry(p);

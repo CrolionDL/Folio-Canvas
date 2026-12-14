@@ -88,10 +88,10 @@ class FolioSettingTab extends PluginSettingTab {
             onChange: set("edgeRoute"),
           })),
           tiles("边框连线点",
-            "开启后，指针移到卡片边框外侧时出现连线点，按住拖到另一张卡片即可连线；贴着边框拖动仍是调整大小。关闭时用右侧的连线工具或 L 键连线。",
+            "开启后，选中卡片再把指针移到它的边框外侧，会出现连线点，按住拖到另一张卡片即可连线；贴着边框拖动仍是调整大小。关闭时用右侧的连线工具或 L 键连线。",
             (p) => ({
               field: "connectHover", value: !!p.connectHover,
-              options: ([[false, "关闭"], [true, "悬停边框显示"]] as [boolean, string][]).map(([value, label]) => ({ value, label, text: label, art: art.connectHover(value) })),
+              options: ([[false, "关闭"], [true, "选中后显示"]] as [boolean, string][]).map(([value, label]) => ({ value, label, text: label, art: art.connectHover(value) })),
               onChange: set("connectHover"),
             })),
           tiles("排列间距", "成行、成列、网格、排序和推齐时卡片之间的距离。", (p) => ({

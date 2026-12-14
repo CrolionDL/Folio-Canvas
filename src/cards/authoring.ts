@@ -1,5 +1,6 @@
 import type { ViewWindow } from "../types/host.ts";
 import { element } from "../ui/buttons.ts";
+import { contentRange, emphasisAround } from "../ui/palette.ts";
 import { createLiveEditor } from "./live-editor.ts";
 
 type EditorInput = (HTMLInputElement | HTMLTextAreaElement | LiveEditor) & {
@@ -27,6 +28,10 @@ export type ActiveEditor = {
   live: LiveEditor | null;
   target: HTMLElement;
   formatted?: boolean;
+  /** The card was as tall as its text when editing began. */
+  fitted?: boolean;
+  /** The card grew with the text during this edit. */
+  grew?: boolean;
   removeUI?: () => void;
   reposition?: () => void;
 };
@@ -55,6 +60,24 @@ const SLASH_COMMANDS = [
   ['code', '代码块', 'square-code', 'code dm'],
   ['divider', '分隔线', 'minus', 'divider hr fgx'],
 ];
+/** Marks the text of each line the selection covers, as `markdownEdit` marks one line. */
+function markLines(source: string, from: number, to: number, action: string) {
+  let value = source.slice(0, from);
+  let offset = from;
+  for (const line of source.slice(from, to).split('\n')) {
+    const lineFrom = offset;
+    offset += line.length + 1;
+    // Later lines keep their own markers too; the first line's were already left out.
+    const span = lineFrom === from ? { from: lineFrom, to: lineFrom + line.length }
+      : contentRange(source, lineFrom, lineFrom + line.length);
+    value += span.to > span.from
+      ? markdownEdit(line, span.from - lineFrom, span.to - lineFrom, action).value + '\n'
+      : line + '\n';
+  }
+  value = value.slice(0, -1);
+  return { value: value + source.slice(to), start: from, end: value.length };
+}
+
 const editorSubmissions: WeakMap<EventTarget | LiveEditor, ()=>void> = new WeakMap();
 
 function submitCardEditor(input: EventTarget) {
@@ -65,6 +88,12 @@ function submitCardEditor(input: EventTarget) {
 }
 
 function markdownEdit(source: string, from: number, to: number, action: string) {
+  if (['bold', 'italic', 'inline'].includes(action) && to > from) {
+    // Inline marks go around the text itself: never around a list number, quote or heading marker,
+    // a line break or spaces at the ends. A selection over several lines marks each line's text.
+    ({ from, to } = contentRange(source, from, to));
+    if (source.slice(from, to).includes('\n')) return markLines(source, from, to, action);
+  }
   const selected = source.slice(from, to);
   const allBackticks = selected.match(/`+/g) || [];
   const maximumTickRun = allBackticks.reduce((max, run) => Math.max(max, run.length), 0);
@@ -76,6 +105,11 @@ function markdownEdit(source: string, from: number, to: number, action: string) 
     if (wrapped) {
       return { value: source.slice(0, from - delimiter.length) + selected + source.slice(to + delimiter.length),
         start: from - delimiter.length, end: to - delimiter.length };
+    }
+    // The selection took the markers in with the text: take them off.
+    if (action !== 'inline' && selected.length > 2 * delimiter.length && emphasisAround(selected) === delimiter) {
+      const inner = selected.slice(delimiter.length, -delimiter.length);
+      return { value: source.slice(0, from) + inner + source.slice(to), start: from, end: from + inner.length };
     }
     const padding = action === 'inline' && /^`|`$/.test(selected) ? ' ' : '';
     const marker = delimiter + padding;
