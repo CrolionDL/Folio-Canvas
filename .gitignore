@@ -2,6 +2,9 @@ dist/
 .DS_Store
 node_modules/
 
+# Working notes and the user guide stay local
+docs/
+
 # Editors, logs and local environment
 .vscode/
 .idea/

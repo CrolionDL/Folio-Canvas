@@ -29,7 +29,7 @@ Structured boards for Obsidian. Folio Canvas opens the `.canvas` files already i
 
 ## Acknowledgements
 
-Folio Canvas was developed with reference to [Director Canvas](https://github.com/yidachen-14/director-canvas) by Yida Chen.
+Parts of the design and implementation draw on [Director Canvas](https://github.com/yidachen-14/director-canvas).
 
 ## License
 
@@ -55,8 +55,6 @@ Folio Canvas 让 Obsidian 的画布支持结构化内容：直接打开库里已
 2. 在文件列表右键点击画布，选择「用 Folio Canvas 打开」。
 3. 从右侧浮动工具栏放置卡片。标题栏「分屏与更多选项」可切回原生画布。即使不编辑，原生画布也可能写回文件，建议先用副本测试。
 
-完整操作见 [使用说明](docs/使用说明.md)。
-
 ### 文件与隐私
 
 - 仅用 Folio 打开和关闭画布不会改动文件。编辑时保留插件不认识的字段。
@@ -66,4 +64,4 @@ Folio Canvas 让 Obsidian 的画布支持结构化内容：直接打开库里已
 
 ### 致谢
 
-设计与实现参考了 Yida Chen 的 [Director Canvas](https://github.com/yidachen-14/director-canvas)。
+部分设计与实现参考了 [Director Canvas](https://github.com/yidachen-14/director-canvas)。
