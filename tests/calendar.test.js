@@ -1,5 +1,6 @@
 'use strict';
 
+require("../src/i18n/index.ts").setLanguage("zh");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const cal = require('../src/cards/calendar/model.ts');
@@ -45,4 +46,35 @@ test('dated to-dos in other cards show on their day and can be moved or ticked',
 
 test('finds rendered to-do boxes in source order, skipping code fences', () => {
   assert.deepEqual(cal.taskLines('- [ ] a\n```\n- [ ] code\n```\n1. [x] b\n> - [ ] quoted\n- plain'), [0, 4, 5]);
+});
+
+test('switching language preserves both legacy and explicit calendar titles when editing notes', (context) => {
+  const { setLanguage } = require('../src/i18n/index.ts');
+  context.after(() => setLanguage('zh'));
+  for (const [language, title] of [['zh', '日历'], ['en', 'Calendar']]) {
+    setLanguage(language);
+    const created = cal.newCalendarFields();
+    assert.equal(created.folio.title, title);
+    assert.equal(created.text, '### 📅 ' + title);
+    setLanguage(language === 'zh' ? 'en' : 'zh');
+    for (const node of [created, { ...created, folio: { kind: 'calendar', unknown: 42 } }]) {
+      const before = JSON.stringify(node);
+      assert.equal(cal.readCalendar(node.folio, node.text).title, title);
+      const result = cal.calendarPatch(node, data => { data.notes = [{ id: 'a', date: '2026-12-14', text: 'Review' }]; });
+      assert.equal(result.text, created.text + '\n- 2026-12-14 Review');
+      assert.equal(result.folio.unknown, node.folio.unknown);
+      assert.equal(Object.hasOwn(result.folio, 'title'), Object.hasOwn(node.folio, 'title'));
+      assert.equal(JSON.stringify(node), before);
+    }
+  }
+});
+
+test('localized calendar headings start with Monday in both languages', context => {
+  const { setLanguage } = require('../src/i18n/index.ts');
+  context.after(() => setLanguage('zh'));
+  assert.deepEqual(cal.weekdayLabels(), [...'一二三四五六日']);
+  setLanguage('en');
+  assert.deepEqual(cal.weekdayLabels(), ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+  assert.equal(cal.monthLabel('2026-12-01'), 'December 2026');
+  assert.match(cal.weekLabel('2026-12-30'), /Dec 28.*Jan 3/);
 });

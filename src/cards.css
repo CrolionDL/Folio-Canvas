@@ -538,7 +538,7 @@
   border-radius: inherit;
 }
 
-/* Mind map boundaries (外框) and summaries (概要). */
+/* Mind map boundaries (Boundary) and summaries (Summary). */
 .folio-map-boundary-label {
   position: absolute;
   box-sizing: border-box;
@@ -591,8 +591,8 @@
   text-overflow: ellipsis;
   pointer-events: none;
 }
-.folio-topic-ghost[data-mode='split']::before { content: '拆分为新脑图 · '; color: var(--text-accent); }
-.folio-topic-ghost[data-mode='attach']::before { content: '移入 · '; color: var(--text-accent); }
+.folio-topic-ghost[data-mode='split']::before { content: attr(data-label); color: var(--text-accent); }
+.folio-topic-ghost[data-mode='attach']::before { content: attr(data-label); color: var(--text-accent); }
 
 /* Swatch: the colour fills the card, its code on top, its name in a strip below. */
 .folio-card-swatch { overflow: hidden; box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 3px 10px rgb(0 0 0 / 8%); }
@@ -627,7 +627,7 @@
 .folio-card[data-selected='true'] .folio-swatch-code { cursor: copy; }
 .folio-card[data-selected='true'] .folio-swatch-code:hover { background: color-mix(in srgb, var(--folio-swatch-ink) 16%, transparent); }
 .folio-swatch-code[data-copied]::after {
-  content: '已拷贝';
+  content: attr(data-label);
   margin-left: 6px;
   padding: 1px 5px;
   border-radius: 999px;
@@ -809,7 +809,7 @@
   font-size: var(--font-ui-small, 13px);
 }
 /* Each lane has a tone of its own, in turn: slate, blue, green, amber, violet, rose (a new board's
-   待办, 进行中, 已完成 read slate, blue, green). The tone marks the lane's title and tints the lane
+   To do, In progress, Done read slate, blue, green). The tone marks the lane's title and tints the lane
    very lightly; the items stay plain white cards on it. */
 .folio-kb-board[data-more='right'] { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
 .folio-kb-board[data-more='left'] { mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); }
@@ -909,7 +909,7 @@
 .folio-kb-text .folio-card-rendered p { margin: 0; }
 .folio-kb-text .folio-card-rendered > :first-child { margin-top: 0; }
 .folio-kb-text .folio-card-rendered > :last-child { margin-bottom: 0; }
-.folio-kb-text.is-empty::before { content: '空白卡片'; color: var(--text-faint); }
+.folio-kb-text.is-empty::before { content: attr(data-label); color: var(--text-faint); }
 .folio-kb-item.is-done .folio-kb-text { color: var(--text-faint); text-decoration: line-through; }
 .folio-kanban button.folio-kb-remove { position: absolute; top: 7px; right: 6px; width: 18px; height: 18px; opacity: 0; }
 .folio-kanban .folio-kb-remove svg { width: 13px; height: 13px; }
@@ -1441,7 +1441,7 @@
   opacity: 0.85;
 }
 
-/* 放大查看: a small round magnifier on the picture's bottom-right corner, shown on hover. */
+/* Zoom in: a small round magnifier on the picture's bottom-right corner, shown on hover. */
 .folio-card-body.has-media-zoom { position: relative; }
 .folio-card button.folio-media-zoom {
   position: absolute;

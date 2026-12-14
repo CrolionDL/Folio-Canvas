@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { string } from "../core/values.ts";
 import type { CanvasNode, FolioNodeData } from "../types/canvas.ts";
 import type { PatchOptions } from "../types/card.ts";
@@ -37,12 +38,12 @@ type CardMedia = {
   read?: () => Promise<ArrayBuffer>;
 };
 const SVG = 'http://www.w3.org/2000/svg';
-// 文本 is one card with two looks: a card (folio.kind note, the default) or frameless text (folio.kind
-// text). The 文本类型 menu lists 文本 once; its look is chosen in the 边框 panel.
-const TEXT_KINDS: [import("../types/canvas.ts").CardKind,string][] = [['note', '文本'], ['sticky', '便签'], ['callout', '提示框'], ['checklist', '待办清单']];
-const CONVERTIBLE_TEXT = new Set(['text', ...TEXT_KINDS.map(([kind]) => kind)]);
+// Note is one card with two looks: a card (folio.kind note, the default) or frameless text (folio.kind
+// text). The Text type menu lists Note once; its look is chosen in the Border panel.
+const TEXT_KINDS = (): [import("../types/canvas.ts").CardKind,string][] => [['note', t("card.note")], ['sticky', t("card.stickyNote")], ['callout', t("card.callout")], ['checklist', t("card.checklist")]];
+const CONVERTIBLE_TEXT = new Set(['text', ...TEXT_KINDS().map(([kind]) => kind)]);
 const TEXT_STYLE_KINDS = new Set([...CONVERTIBLE_TEXT, 'group', 'column']);
-const TEXT_ALIGNMENT: [""|"left"|"center"|"right",string][] = [['', '跟随主题'], ['left', '左对齐'], ['center', '居中'], ['right', '右对齐']];
+const TEXT_ALIGNMENT = (): [""|"left"|"center"|"right",string][] => [['', t("card.followTheme")], ['left', t("card.alignLeft")], ['center', t("card.center")], ['right', t("card.alignRight")]];
 const FONTS: Record<string,string> = {
   sans: 'var(--font-interface, sans-serif)',
   serif: 'Georgia, "Times New Roman", serif',
@@ -58,7 +59,7 @@ const isImagePath = (path: string|undefined) => typeof path === 'string' && IMAG
 const FILE_CHROME = { width: 26, height: 53 };
 const EDITABLE = new Set(['note', 'text', 'sticky', 'callout', 'checklist', 'group', 'column']);
 const REFERENCE_TYPES = new Set(['file', 'link', 'bookmark']);
-const LABELS: Record<string,string> = { note: '文本', text: '文本', sticky: '便签', callout: '标注', checklist: '待办清单', group: '群组', column: '容器' };
+const LABELS = (): Record<string,string> => ({ note: t("card.note"), text: t("card.note"), sticky: t("card.stickyNote"), callout: t("card.calloutLabel"), checklist: t("card.checklist"), group: t("card.group"), column: t("card.container") });
 const SUPPORTED = new Set([...EDITABLE, 'file', 'link', 'bookmark', 'mindmap', 'swatch', 'table', 'drawing', 'kanban', 'calendar']);
 /** True for text with nothing in it but whitespace and empty to-do boxes. */
 function isBlankText(text: string|undefined) {
@@ -66,7 +67,7 @@ function isBlankText(text: string|undefined) {
 }
 
 /** A preset canvas colour ('1'–'6') as CSS, or a custom colour as given. */
-const presetColor = (value: string|undefined) => (/^[1-6]$/.test(String(value)) ? CLASSIC[Number(value) - 1][1] : safeColor(value) || '');
+const presetColor = (value: string|undefined) => (/^[1-6]$/.test(String(value)) ? CLASSIC()[Number(value) - 1][1] : safeColor(value) || '');
 
 function svg<K extends keyof SVGElementTagNameMap>(parent: Element, tag: K, attributes: Record<string,string|number> = {}) {
   const el = parent.ownerDocument.createElementNS(SVG, tag);
@@ -93,12 +94,12 @@ function palette(node: CanvasNode) {
   if (tone) return tone.day;
   const index = /^[1-6]$/.test(node.color ?? '') ? Number(node.color) - 1 : -1;
   if (index !== -1 && node.folio?.palette !== 'classic') {
-    const [, fill, accent, ink] = LIGHT[index];
+    const [, fill, accent, ink] = LIGHT()[index];
     return { fill, accent, ink };
   }
-  const accent = index !== -1 ? CLASSIC[index][1] : safeColor(node.color);
+  const accent = index !== -1 ? CLASSIC()[index][1] : safeColor(node.color);
   if (accent.toUpperCase() === GRAPHITE) return { accent, fill: '#EDEDED', ink: GRAPHITE };
-  if (NEUTRALS.some(([, value]) => value === accent.toUpperCase())) return { accent, fill: accent };
+  if (NEUTRALS().some(([, value]) => value === accent.toUpperCase())) return { accent, fill: accent };
   if (!accent) return {};
   return {
     accent,
@@ -183,7 +184,7 @@ function paintColors(card: HTMLElement, node: CanvasNode, kind: string) {
   } else if (textColor === 'auto' && colors.ink) card.dataset.automaticInk = 'true';
   else if (folio.fontColor && textColor !== 'auto') card.style.color = textColor;
   const neutralFill = colors.fill?.toUpperCase();
-  if (!tone && NEUTRALS.some(([, fill]) => fill === neutralFill)) card.dataset.neutralFill = neutralFill;
+  if (!tone && NEUTRALS().some(([, fill]) => fill === neutralFill)) card.dataset.neutralFill = neutralFill;
 }
 
 function applyAppearance(card: HTMLElement, node: CanvasNode, kind: string) {
@@ -209,15 +210,15 @@ function selectField(parent: HTMLElement, label: string, values: string[][], cur
 }
 
 function borderStyleStrip(parent: HTMLElement, title: string, field: string, value: BorderChoice, change: (style:BorderChoice)=>void, { withDefault = false } = {}) {
-  const styles: ["solid"|"dashed"|"none",string][] = [['solid', '实线'], ['dashed', '虚线'], ['none', '无边框']];
+  const styles: ["solid"|"dashed"|"none",string][] = [['solid', t("card.solid")], ['dashed', t("card.dashed")], ['none', t("card.noBorder")]];
   const options: import("../ui/controls.ts").StripOption<BorderChoice>[] = styles.map(([style, label]) => ({ value: style, label, art: art.border(style), text: label }));
-  if (withDefault) options.unshift({ value: '', label: '主题默认', art: art.themeDefault(), text: '默认' });
+  if (withDefault) options.unshift({ value: '', label: t("card.themeDefault"), art: art.themeDefault(), text: t("card.default") });
   return optionStrip(parent, { title, field, value, options, onChange: change, tiles: true });
 }
 
 function borderWidthStrip(parent: HTMLElement, title: string, field: string, value: number|undefined, change: (width:number|"")=>void, { withDefault = false } = {}) {
   const options: import("../ui/controls.ts").StripOption<number|"">[] = WIDTHS.map((width) => ({ value: width, label: `${width} px`, art: art.weight(width) }));
-  if (withDefault) options.unshift({ value: '', label: '主题默认', art: art.themeDefault() });
+  if (withDefault) options.unshift({ value: '', label: t("card.themeDefault"), art: art.themeDefault() });
   return optionStrip(parent, { title, field, value: value ?? '', options, onChange: change });
 }
 
@@ -225,7 +226,7 @@ function fontSizeStrip(parent: HTMLElement, title: string, field: string, value:
   const values = [...new Set([...sizes, value].filter((size): size is number => typeof size === 'number' && Number.isFinite(size)))].sort((a, b) => a - b);
   return optionStrip(parent, {
     title, field, value: value ?? '', wrap: true, compact: true,
-    options: [{ value: '', label: emptyLabel === '默认' ? '主题字号' : emptyLabel, text: emptyLabel },
+    options: [{ value: '', label: t("card.themeFontSize"), text: emptyLabel },
       ...values.map((size) => ({ value: size, label: `${size} px`, text: String(size) }))],
     onChange: change,
   });
@@ -255,7 +256,7 @@ function colorRibbon(parent: HTMLElement, role: string, { background, current, l
   const initial = current && /^#[\da-f]{6}$/i.test(current) && families.flatMap(g => g.tones).find(t => shade(t) === current.toUpperCase());
   let selected: Tone | null = initial || null;
   let group = (initial && families.find(g => g.tones.includes(initial))) || history.group;
-  let fallback = current === 'var(--text-normal)' ? '默认文字' : current === 'auto' ? '随卡片' : current || reset;
+  let fallback = current === 'var(--text-normal)' ? t("card.defaultText") : current === 'auto' ? t("card.matchCard") : current || reset;
   let hovering: HTMLElement | null;
 
   function restore() {
@@ -282,7 +283,7 @@ function colorRibbon(parent: HTMLElement, role: string, { background, current, l
   }
   function pick(container: HTMLElement, tone: Tone, compact: boolean) {
     const chip = button(container, '', () => apply(tone), 'folio-bookmark',
-      (compact ? '最近使用 ' : '') + tone.family + ' ' + tone.label);
+      (compact ? t("card.recentPrefix") : '') + tone.family + ' ' + tone.label);
     const value = shade(tone);
     const sample = dark ? tone.night : tone.day;
     const fill = role === 'color' ? sample.fill : role === 'highlight' ? value : bg;
@@ -296,7 +297,7 @@ function colorRibbon(parent: HTMLElement, role: string, { background, current, l
     }
     const enter = () => {
       hovering = chip;
-      status.textContent = '预览 · ' + tone.label;
+      status.textContent = t("card.preview") + tone.label;
       preview(value);
     };
     const leave = () => { if (hovering === chip) restore(); };
@@ -312,7 +313,7 @@ function colorRibbon(parent: HTMLElement, role: string, { background, current, l
     strip.replaceChildren();
     for (const tone of group.tones) pick(strip, tone, false);
     recent.replaceChildren();
-    if (history.recent.length) element(recent, 'span', '', '最近');
+    if (history.recent.length) element(recent, 'span', '', t("card.recent"));
     for (const tone of history.recent) pick(recent, tone, true);
   }
   for (const family of families) button(tabs, family.name, () => {
@@ -331,7 +332,7 @@ function colorRibbon(parent: HTMLElement, role: string, { background, current, l
   paint();
   return { restore, legacy(value: string) {
     selected = null;
-    fallback = value ? '原有配色' : reset;
+    fallback = value ? t("card.originalPalette") : reset;
     paint();
   } };
 }
@@ -356,41 +357,41 @@ function surfaceHex(card: HTMLElement, prop: "backgroundColor"|"color" = 'backgr
 
 function originalColors(drawer: HTMLElement) {
   const group = element(drawer, 'details', 'folio-original-colors');
-  element(group, 'summary', null, '原有配色与自定义');
+  element(group, 'summary', null, t("card.originalPaletteAndCustomColors"));
   return group;
 }
 
 function appearanceSettings(drawer: HTMLElement, node: CanvasNode, kind: string, type: string, patchColor: SetColor, patchFolio: PatchFolio, changeLook: (look:"note"|"text")=>void, paint: ()=>ReturnType<typeof colorRibbon>) {
   const folio = node.folio || {};
-  const graphite = [GRAPHITE, '石墨灰', GRAPHITE];
-  const neutrals = paletteOptions(NEUTRALS, '经典');
+  const graphite = [GRAPHITE, t("card.graphiteGray"), GRAPHITE];
+  const neutrals = paletteOptions(NEUTRALS(), t("card.classic"));
   if (type === 'border') {
     if (kind === 'text' || kind === 'note') {
-      // The look of a 文本 card: a card, or frameless text (always Markdown). Its own border
+      // The look of a Note card: a card, or frameless text (always Markdown). Its own border
       // choice goes with the look it was made for.
       optionStrip(drawer, {
-        title: '外观', field: 'textLook', value: kind, tiles: true,
-        options: [['note', '卡片'], ['text', '无框文字']].map(([value, label]) => ({ value, label, text: label, art: art.card(value) })),
+        title: t("card.appearance"), field: 'textLook', value: kind, tiles: true,
+        options: [['note', t("card.card")], ['text', t("card.text")]].map(([value, label]) => ({ value, label, text: label, art: art.card(value) })),
         onChange: value => { if (value === 'note' || value === 'text') changeLook(value); },
       });
     }
-    borderStyleStrip(drawer, '边框样式', 'border', folio.border || defaultBorder(kind, node), (border) => patchFolio({ border: border || undefined }));
-    borderWidthStrip(drawer, '边框粗细', 'borderWidth', folio.borderWidth ?? (kind === 'group' ? 2 : 1),
+    borderStyleStrip(drawer, t("card.borderStyle"), 'border', folio.border || defaultBorder(kind, node), (border) => patchFolio({ border: border || undefined }));
+    borderWidthStrip(drawer, t("card.borderWidth"), 'borderWidth', folio.borderWidth ?? (kind === 'group' ? 2 : 1),
       (width) => patchFolio({ borderWidth: Number(width) }));
   } else if (type === 'font') {
     optionStrip(drawer, {
-      title: '字体', field: 'fontFamily', value: folio.fontFamily || '',
-      options: [['', '主题字体', 'inherit'], ['sans', '无衬线', FONTS.sans], ['serif', '衬线', FONTS.serif], ['mono', '等宽', FONTS.mono]]
+      title: t("card.font"), field: 'fontFamily', value: folio.fontFamily || '',
+      options: [['', t("card.themeFont"), 'inherit'], ['sans', t("card.sansSerif"), FONTS.sans], ['serif', t("card.serif"), FONTS.serif], ['mono', t("card.monospace"), FONTS.mono]]
         .map(([value, label, family]) => ({ value, label, art: art.glyph('Aa', { fontFamily: family }), text: label })),
       tiles: true,
       onChange: (fontFamily) => patchFolio({ fontFamily: fontFamily || undefined }),
     });
-    fontSizeStrip(drawer, '字号', 'fontSize', folio.fontSize, [12, 14, 16, 18, 20, 24, 28, 32, 48, 64], '默认',
+    fontSizeStrip(drawer, t("card.fontSize"), 'fontSize', folio.fontSize, [12, 14, 16, 18, 20, 24, 28, 32, 48, 64], t("card.default"),
       (value) => patchFolio({ fontSize: value ? Number(value) : undefined }));
     if (CONVERTIBLE_TEXT.has(kind)) {
       optionStrip(drawer, {
-        title: '正文对齐', field: 'textAlign', value: folio.textAlign || '',
-        options: TEXT_ALIGNMENT.map(([value, label]) => ({ value, label, art: value ? art.textAlign(value) : art.themeDefault() })),
+        title: t("card.bodyAlignment"), field: 'textAlign', value: folio.textAlign || '',
+        options: TEXT_ALIGNMENT().map(([value, label]) => ({ value, label, art: value ? art.textAlign(value) : art.themeDefault() })),
         onChange: (textAlign) => patchFolio({ textAlign: textAlign || undefined }),
       });
     }
@@ -405,17 +406,17 @@ function appearanceSettings(drawer: HTMLElement, node: CanvasNode, kind: string,
   if (type === 'color') {
     cardColors(group, node, sync(patchColor));
   } else if (type === 'border') {
-    colorField(group, '边框颜色', { value: string(folio.borderColor) || GRAPHITE }, [
+    colorField(group, t("card.borderColor"), { value: string(folio.borderColor) || GRAPHITE }, [
       ['', [graphite, ...neutrals]],
-      ['浅色', paletteOptions(LIGHT.map(([name, , shade]) => [name, shade]), '浅色')],
-      ['经典', paletteOptions(CLASSIC, '经典')],
+      [t("card.lightColors"), paletteOptions(LIGHT().map(([name, , shade]) => [name, shade]), t("card.lightColors"))],
+      [t("card.classic"), paletteOptions(CLASSIC(), t("card.classic"))],
     ], sync(color => patchFolio({ borderColor: color === GRAPHITE ? undefined : color })));
   } else {
-    colorField(group, '文字颜色', { value: fontColorValue(node, kind) }, [
-      ['', [['var(--text-normal)', '默认文字'], ['auto', '自动（随卡片）']]],
+    colorField(group, t("card.textColor"), { value: fontColorValue(node, kind) }, [
+      ['', [['var(--text-normal)', t("card.defaultText")], ['auto', t("card.automaticMatchCard")]]],
       ['', [graphite, ...neutrals]],
-      ['浅色', paletteOptions(LIGHT.map(([name, , , ink]) => [name, ink]), '浅色')],
-      ['经典', paletteOptions(CLASSIC, '经典')],
+      [t("card.lightColors"), paletteOptions(LIGHT().map(([name, , , ink]) => [name, ink]), t("card.lightColors"))],
+      [t("card.classic"), paletteOptions(CLASSIC(), t("card.classic"))],
     ], sync(fontColor => patchFolio({ fontColor })));
   }
 }
@@ -425,8 +426,8 @@ function cardColors(drawer: HTMLElement, node: Pick<CanvasNode,"color"|"folio">,
     drawer.classList.add('folio-batch-palette');
     drawer.tabIndex = -1;
     const ribbon = colorRibbon(drawer, 'color', {
-      label: '卡片背景', reset: '跟随主题',
-      current: node.color === 'mixed' ? '多种颜色' : cardTone(node)?.hex || (node.color && '原有配色'),
+      label: t("card.cardBackground"), reset: t("card.followTheme"),
+      current: node.color === 'mixed' ? t("card.multipleColors") : cardTone(node)?.hex || (node.color && t("card.originalPalette")),
       preview: batchPreview, choose: value => change(value ?? "", value ? VERSION : undefined),
     });
     cardColors(originalColors(drawer), node, (value, variant) => {
@@ -437,11 +438,11 @@ function cardColors(drawer: HTMLElement, node: Pick<CanvasNode,"color"|"folio">,
   }
   const numbered = (colors: string[][], variant: string, label: string) => colors.map(([name, shade], index) =>
     [String(index + 1), `${label} ${name}`, shade, variant]);
-  colorField(drawer, '卡片颜色', { value: string(node.color), variant: node.folio?.palette || 'light' }, [
-    ['', [['', '默认颜色']]],
-    ['浅色', [...numbered(LIGHT, 'light', '浅色'), [GRAPHITE, '石墨灰', '#EDEDED']]],
-    ['经典', [...numbered(CLASSIC, 'classic', '经典'), ...paletteOptions(NEUTRALS, '经典')]],
-  ], change);
+  colorField(drawer, t("card.cardColor"), { value: string(node.color), variant: node.folio?.palette || 'light' }, [
+    ['', [['', t("card.defaultColor")]]],
+    [t("card.lightColors"), [...numbered(LIGHT(), 'light', t("card.lightColors")), [GRAPHITE, t("card.graphiteGray"), '#EDEDED']]],
+    [t("card.classic"), [...numbered(CLASSIC(), 'classic', t("card.classic")), ...paletteOptions(NEUTRALS(), t("card.classic"))]],
+  ], change, { hideLegend: true });
 }
 
 function cardColorPatch(node: CanvasNode, color: string|undefined, variant?: string) {

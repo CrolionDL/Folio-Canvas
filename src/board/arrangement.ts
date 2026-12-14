@@ -1,4 +1,6 @@
-import { compareNames, comparePaths, packToAspect, pushTogether, shuffle, stack } from "../layout/arrange.ts";
+import { t } from "../i18n/index.ts";
+import { locale } from "../i18n/index.ts";
+import { comparators, packToAspect, pushTogether, shuffle, stack } from "../layout/arrange.ts";
 import { fitGroups } from "../layout/groups.ts";
 import type { CanvasNode, Point } from "../types/canvas.ts";
 import { art } from "../ui/art.ts";
@@ -51,6 +53,7 @@ export function arrangeBy(board: Board, command: string) {
     const sorted = [...roots].sort(compare).map((n) => boxes.get(n.id)).filter(box => box !== undefined);
     return reversed ? sorted.reverse() : sorted;
   };
+  const { compareNames, comparePaths } = comparators(locale());
   let placement;
   if (command === "by-name") placement = packToAspect(ordered(compareNames), aspect, gap, origin);
   else if (command === "by-added") placement = packToAspect(ordered(byIndex), aspect, gap, origin);
@@ -95,12 +98,12 @@ export function arrangePanel(board: Board, el: HTMLElement) {
     title, tiles: true, onChange: run,
     options: list.map(([value, label, text]) => ({ value, label, text, art: art.arrange(value) })),
   });
-  strip("整理", [["row", "成行", "成行"], ["column", "成列", "成列"], ["grid", "按网格整理", "网格"]]);
-  strip("排序", [["by-name", "按名称", "名称"], ["by-added", "按加入顺序", "顺序"], ["by-path", "按路径", "路径"],
-    ["random", "随机", "随机"], ["stack", "堆叠", "堆叠"]]);
-  strip("推齐", [["push-left", "向左推齐", "向左"], ["push-right", "向右推齐", "向右"],
-    ["push-up", "向上推齐", "向上"], ["push-down", "向下推齐", "向下"]]);
-  el.createDiv({ cls: "fc-option-note", text: "同一排序再点一次会倒序。" });
+  strip(t("board.organize"), [["row", t("board.row"), t("board.row")], ["column", t("board.column"), t("board.column")], ["grid", t("board.arrangeInAGrid"), t("board.grid")]]);
+  strip(t("board.sort"), [["by-name", t("board.byName"), t("board.name")], ["by-added", t("board.byOrderAdded"), t("board.order")], ["by-path", t("board.byPath"), t("board.path")],
+    ["random", t("board.random"), t("board.random")], ["stack", t("board.stack"), t("board.stack")]]);
+  strip(t("board.push"), [["push-left", t("board.pushLeft"), t("board.left")], ["push-right", t("board.pushRight"), t("board.right")],
+    ["push-up", t("board.pushUp"), t("board.up")], ["push-down", t("board.pushDown"), t("board.down")]]);
+  el.createDiv({ cls: "fc-option-note", text: t("board.sortHint") });
 }
 
 export function packSelection(board: Board, direction: string) {

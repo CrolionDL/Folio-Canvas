@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import type { ViewWindow } from "../types/host.ts";
 import { element } from "../ui/buttons.ts";
 import { contentRange, emphasisAround } from "../ui/palette.ts";
@@ -36,29 +37,29 @@ export type ActiveEditor = {
   reposition?: () => void;
 };
 
-const AUTHORING = [
-  ['h1', 'H₁', '一级标题', 'Alt+1', 'heading-1'],
-  ['h2', 'H₂', '二级标题', 'Alt+2', 'heading-2'],
-  ['bold', 'B', '粗体', 'B', 'bold'],
-  ['italic', '𝑰', '斜体', 'I', 'italic'],
-  ['inline', '</>', '行内代码', 'E', 'code'],
-  ['code', '{ }', '代码块', 'Shift+E', 'square-code'],
-  ['bullet', '≡', '无序列表', 'Shift+L', 'list'],
-  ['numbered', '₁≡', '有序列表', 'Shift+O', 'list-ordered'],
-  ['task', '☑', '待办列表', 'Shift+T', 'list-checks'],
-  ['quote', '❞', '引用', 'Shift+U', 'quote'],
+const AUTHORING = () => [
+  ['h1', 'H₁', t("widget.heading1"), 'Alt+1', 'heading-1'],
+  ['h2', 'H₂', t("widget.heading2"), 'Alt+2', 'heading-2'],
+  ['bold', 'B', t("widget.bold"), 'B', 'bold'],
+  ['italic', '𝑰', t("widget.italic"), 'I', 'italic'],
+  ['inline', '</>', t("widget.inlineCode"), 'E', 'code'],
+  ['code', '{ }', t("widget.codeBlock"), 'Shift+E', 'square-code'],
+  ['bullet', '≡', t("widget.bulletedList"), 'Shift+L', 'list'],
+  ['numbered', '₁≡', t("widget.numberedList"), 'Shift+O', 'list-ordered'],
+  ['task', '☑', t("widget.taskList"), 'Shift+T', 'list-checks'],
+  ['quote', '❞', t("widget.quote"), 'Shift+U', 'quote'],
 ];
-const AUTHORING_SHORTCUTS = Object.fromEntries(AUTHORING.map(([action, , , key]) => [key, action]));
-const SLASH_COMMANDS = [
-  ['h1', '一级标题', 'heading-1', 'heading title bt'],
-  ['h2', '二级标题', 'heading-2', 'heading title bt'],
-  ['h3', '三级标题', 'heading-3', 'heading title bt'],
-  ['bullet', '无序列表', 'list', 'bullet ul list'],
-  ['numbered', '有序列表', 'list-ordered', 'number ol list'],
-  ['task', '待办列表', 'list-checks', 'todo task check db'],
-  ['quote', '引用', 'quote', 'quote blockquote yy'],
-  ['code', '代码块', 'square-code', 'code dm'],
-  ['divider', '分隔线', 'minus', 'divider hr fgx'],
+const AUTHORING_SHORTCUTS = Object.fromEntries(AUTHORING().map(([action, , , key]) => [key, action]));
+const SLASH_COMMANDS = () => [
+  ['h1', t("widget.heading1"), 'heading-1', 'heading title bt'],
+  ['h2', t("widget.heading2"), 'heading-2', 'heading title bt'],
+  ['h3', t("widget.heading3"), 'heading-3', 'heading title bt'],
+  ['bullet', t("widget.bulletedList"), 'list', 'bullet ul list'],
+  ['numbered', t("widget.numberedList"), 'list-ordered', 'number ol list'],
+  ['task', t("widget.taskList"), 'list-checks', 'todo task check db'],
+  ['quote', t("widget.quote"), 'quote', 'quote blockquote yy'],
+  ['code', t("widget.codeBlock"), 'square-code', 'code dm'],
+  ['divider', t("widget.divider"), 'minus', 'divider hr fgx'],
 ];
 /** Marks the text of each line the selection covers, as `markdownEdit` marks one line. */
 function markLines(source: string, from: number, to: number, action: string) {

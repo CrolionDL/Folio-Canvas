@@ -1,3 +1,4 @@
+import { t } from "../../i18n/index.ts";
 import type { CanvasNode, MindmapData, MindmapTopic, Point } from "../../types/canvas.ts";
 import { button, element } from "../../ui/buttons.ts";
 import { GRAPHITE } from "../../ui/color-controls.ts";
@@ -122,7 +123,7 @@ function topicAppearance(el: HTMLElement, box: TopicBox, mm: MindmapData) {
   el.style.textDecoration = [style.underline && 'underline', style.strike && 'line-through'].filter(Boolean).join(' ');
 }
 
-const MAP_THEME_NAMES = ['经典', '鲜明', '蓝色', '商务', '柔和', '靛青', '轮廓', '天蓝', '极简', '单色', '藏蓝', '括线'];
+const MAP_THEME_NAMES = () => [t("widget.classic"), t("widget.vivid"), t("widget.blue"), t("widget.business"), t("widget.soft"), t("widget.indigo"), t("widget.outlineTheme"), t("widget.skyBlue"), t("widget.minimal"), t("widget.monochrome"), t("widget.navy"), t("widget.brackets")];
 
 function mapExample(parent: HTMLElement, layout: MindmapData["layout"], theme: string) {
   const mm: MindmapData = {
@@ -182,11 +183,11 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
     topic.style.fontSize = `${box.fontSize}px`;
     topic.tabIndex = -1;
     topic.setAttribute('role', 'group');
-    topic.setAttribute('aria-label', (summary ? '概要：' : '') + (box.topic.text || '空白主题'));
+    topic.setAttribute('aria-label', (summary ? t("widget.summaryPrefix") : '') + (box.topic.text || t("widget.emptyTopic")));
     topic.setAttribute('aria-keyshortcuts', 'Tab Enter Delete Backspace F2 F10 ArrowLeft ArrowRight ArrowUp ArrowDown Escape');
-    topic.title = summary ? 'Tab 新建子主题 · F2 编辑概要 · Delete 删除概要 · 方向键导航'
-      : box.parent ? 'Tab 新建子主题 · Enter 新建同级 · F2 编辑 · Delete 删除分支 · 方向键导航'
-      : 'Tab 或 Enter 新建子主题 · F2 编辑 · 方向键导航';
+    topic.title = summary ? t("widget.summaryKeys")
+      : box.parent ? t("widget.topicKeys")
+      : t("widget.rootKeys");
     topicAppearance(topic, box, mm);
     const contents = element(topic, 'div', 'folio-map-topic-text', box.topic.text);
     let press: [number,number,boolean,boolean] | null;
@@ -215,7 +216,7 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
     if (box.topic.children?.length && (!box.summary || summaryTree(box.summary))) {
       toggle = button(topic, box.topic.collapsed ? '+' : '−', () => {
         bindings.change(box.topic.id, 'collapse');
-      }, 'folio-map-toggle', box.topic.collapsed ? '展开分支' : '折叠分支');
+      }, 'folio-map-toggle', box.topic.collapsed ? t("widget.expandBranch") : t("widget.collapseBranch"));
       toggle.setAttribute('aria-expanded', String(!box.topic.collapsed));
       const { direction } = geometry;
       const parent = box.parent;
@@ -266,7 +267,7 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
       label.style.top = `${frame.y + anchor.y}px`;
       label.style.height = `${frame.tab}px`;
       label.style.setProperty('--folio-boundary-color', color);
-      label.title = '双击编辑外框标题';
+      label.title = t("widget.doubleClickToEditBoundaryTitle");
       label.addEventListener('click', () => bindings.select(frame.first.topic.id, true));
       label.addEventListener('dblclick', (event) => {
         event.stopPropagation();

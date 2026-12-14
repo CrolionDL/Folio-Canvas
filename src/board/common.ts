@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { setIcon } from "obsidian";
 import { readMindmap } from "../cards/mindmap/model.ts";
 import type { CanvasData, CanvasEdge, CanvasNode, EdgeRoute, MindmapTopic, Point, Rect } from "../types/canvas.ts";
@@ -104,9 +105,10 @@ const JOIN_DISTANCE = 48;
  * grid and snapping, what a double-click or pasted text creates, what dragging the blank board
  * does, and which creation tools the toolbar shows.
  */
-// Creation tools that start in 更多 rather than on the rail.
+// Creation tools that start in More rather than on the rail.
 const MORE_TOOLS = ["sticky", "callout", "checklist", "swatch", "file", "link"];
 const DEFAULT_PREFERENCES: Preferences = {
+  language: "auto",
   grid: "dots", snap: false, gridSize: 20, background: "",
   doubleClick: "note", pasteText: "note", blankDrag: "select", hiddenTools: null,
   fontSize: 16, edgeRoute: "", arrangeGap: 20,
@@ -119,24 +121,24 @@ const DEFAULT_PREFERENCES: Preferences = {
  * Board grounds: each a tint of the theme's own background, so it holds in light and dark themes.
  * A "#rrggbb" value is a colour of the user's own, used as it is.
  */
-const BOARD_BACKGROUNDS = [
-  ["", "主题", "var(--canvas-background, var(--background-primary))"],
-  ["paper", "纸张", "color-mix(in srgb, #e9cf9b 22%, var(--background-primary))"],
-  ["gray", "浅灰", "color-mix(in srgb, var(--text-normal) 5%, var(--background-primary))"],
-  ["blue", "雾蓝", "color-mix(in srgb, #5b8fd9 10%, var(--background-primary))"],
-  ["green", "薄荷", "color-mix(in srgb, #4fae8a 10%, var(--background-primary))"],
-  ["rose", "淡粉", "color-mix(in srgb, #d97a8f 9%, var(--background-primary))"],
+const BOARD_BACKGROUNDS = () => [
+  ["", t("board.theme"), "var(--canvas-background, var(--background-primary))"],
+  ["paper", t("board.paper"), "color-mix(in srgb, #e9cf9b 22%, var(--background-primary))"],
+  ["gray", t("board.lightGray"), "color-mix(in srgb, var(--text-normal) 5%, var(--background-primary))"],
+  ["blue", t("board.mistBlue"), "color-mix(in srgb, #5b8fd9 10%, var(--background-primary))"],
+  ["green", t("board.mint"), "color-mix(in srgb, #4fae8a 10%, var(--background-primary))"],
+  ["rose", t("board.palePink"), "color-mix(in srgb, #d97a8f 9%, var(--background-primary))"],
 ];
-/** The 背景色 choice: a swatch for each ground, and a colour of the user's own. */
+/** The Background color choice: a swatch for each ground, and a colour of the user's own. */
 function backgroundStrip(parent: HTMLElement, value: string, onChange: (color:string)=>void) {
   const custom = /^#[0-9a-f]{6}$/i.test(value) ? value : "";
   const block = optionStrip(parent, {
-    title: "背景色", field: "background", value: custom ? "custom" : value, tiles: true,
-    options: [...BOARD_BACKGROUNDS.map(([key, label, css]) => ({
+    title: t("board.backgroundColor"), field: "background", value: custom ? "custom" : value, tiles: true,
+    options: [...BOARD_BACKGROUNDS().map(([key, label, css]) => ({
       value: key, label, text: label,
       art: (el: HTMLElement) => { el.createDiv({ cls: "fc-ground-swatch" }).style.background = css; },
     })), {
-      value: "custom", label: "自定义颜色", text: "自定义",
+      value: "custom", label: t("board.customColor"), text: t("board.custom"),
       art: (el) => {
         const swatch = el.createDiv({ cls: "fc-ground-swatch is-custom" });
         if (custom) swatch.style.background = custom;
@@ -148,11 +150,11 @@ function backgroundStrip(parent: HTMLElement, value: string, onChange: (color:st
       return false;
     },
   });
-  // The system colour picker for 自定义: each change shows at once.
+  // The system colour picker for Custom: each change shows at once.
   const picker = block.createEl("input", { type: "color", cls: "fc-ground-picker" });
   block.classList.add("has-ground-picker");
   picker.value = custom || "#f4f1ea";
-  picker.setAttribute("aria-label", "自定义背景色");
+  picker.setAttribute("aria-label", t("board.customBackgroundColor"));
   picker.addEventListener("input", () => {
     onChange(picker.value);
     for (const option of block.querySelectorAll(".fc-option")) option.setAttribute("aria-pressed", String((option as HTMLElement).dataset.value === "custom"));
@@ -162,11 +164,11 @@ function backgroundStrip(parent: HTMLElement, value: string, onChange: (color:st
   return block;
 }
 const boardBackground = (value: string) => /^#[0-9a-f]{6}$/i.test(value || "") ? value
-  : (BOARD_BACKGROUNDS.find(([key]) => key === value) || BOARD_BACKGROUNDS[0])[2];
-/** Sorting, shuffling, stacking and pushing commands of the 排列 panel. */
-const arrangeCommands = [
-  ["by-name", "按名称"], ["by-added", "按加入顺序"], ["by-path", "按路径"], ["random", "随机"], ["stack", "堆叠"],
-  ["push-left", "向左推齐"], ["push-right", "向右推齐"], ["push-up", "向上推齐"], ["push-down", "向下推齐"],
+  : (BOARD_BACKGROUNDS().find(([key]) => key === value) || BOARD_BACKGROUNDS()[0])[2];
+/** Sorting, shuffling, stacking and pushing commands of the Arrange panel. */
+const arrangeCommands = () => [
+  ["by-name", t("board.byName")], ["by-added", t("board.byOrderAdded")], ["by-path", t("board.byPath")], ["random", t("board.random")], ["stack", t("board.stack")],
+  ["push-left", t("board.pushLeft")], ["push-right", t("board.pushRight")], ["push-up", t("board.pushUp")], ["push-down", t("board.pushDown")],
 ];
 /** Card kinds a double-click or pasted text may create. */
 // Buttons that show the board's own tooltip (name and key) instead of the host's.
@@ -224,7 +226,7 @@ function endNode(edge: CanvasEdge, end: string) {
 function noteAt(nodes: CanvasNode[], x: number, y: number, except?: string) {
   for (let i = nodes.length - 1; i >= 0; i--) {
     const n = nodes[i];
-    // Any 文本 card takes text dropped on it, framed or not.
+    // Any Note card takes text dropped on it, framed or not.
     if (n.id === except || n.type !== "text" || !["note", "text"].includes(n.folio?.kind || "note")) continue;
     if (x >= n.x && x <= n.x + n.width && y >= n.y && y <= n.y + n.height) return n;
   }
@@ -239,19 +241,19 @@ function mergeNoteText(target: string|undefined, source: string|undefined) {
   return head ? head + "\n\n" + tail : tail;
 }
 const placementType = "application/x-folio-card-kind";
-// 文本 is the note card (a card by default; frameless text is its other look, set in 边框).
-// Every creation tool; the settings decide their order and which sit on the rail and which in 更多.
-const creationTools = [
-  ["note", "文本", "fc-note"], ["table", "表格", "fc-table"],
-  ["mindmap", "脑图", "fc-mindmap"], ["kanban", "看板", "fc-kanban"], ["calendar", "日历", "fc-calendar"],
-  ["column", "容器", "fc-column"],
-  ["sticky", "便签", "fc-sticky"], ["callout", "提示框", "fc-callout"], ["checklist", "待办清单", "fc-checklist"],
-  ["swatch", "色卡", "fc-swatch"], ["file", "库内笔记或附件", "fc-file"], ["link", "网页链接", "fc-link"],
+// Note is the note card (a card by default; frameless text is its other look, set in Border).
+// Every creation tool; the settings decide their order and which sit on the rail and which in More.
+const creationTools = () => [
+  ["note", t("board.note"), "fc-note"], ["table", t("board.table"), "fc-table"],
+  ["mindmap", t("board.mindMap"), "fc-mindmap"], ["kanban", t("board.kanban"), "fc-kanban"], ["calendar", t("board.calendar"), "fc-calendar"],
+  ["column", t("board.container"), "fc-column"],
+  ["sticky", t("board.stickyNote"), "fc-sticky"], ["callout", t("board.callout"), "fc-callout"], ["checklist", t("board.checklist"), "fc-checklist"],
+  ["swatch", t("board.colorSwatch"), "fc-swatch"], ["file", t("board.vaultNoteOrAttachment"), "fc-file"], ["link", t("board.webLink"), "fc-link"],
 ];
-const toolLabels: Record<string,string> = {
-  text: "无框文字", note: "文本", sticky: "便签", callout: "提示框", table: "表格", mindmap: "脑图", kanban: "看板",
-  calendar: "日历", column: "容器", swatch: "色卡", group: "群组",
-};
+const toolLabels = (): Record<string,string> => ({
+  text: t("board.text"), note: t("board.note"), sticky: t("board.stickyNote"), callout: t("board.callout"), table: t("board.table"), mindmap: t("board.mindMap"), kanban: t("board.kanban"),
+  calendar: t("board.calendar"), column: t("board.container"), swatch: t("board.colorSwatch"), group: t("board.group"),
+});
 const uid = () => crypto.randomUUID();
 const svg = <K extends keyof SVGElementTagNameMap>(doc: Document, tag: K, attrs: Record<string,string|number> = {}) => {
   const el = doc.createElementNS(SVG, tag);

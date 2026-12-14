@@ -16,7 +16,7 @@ function runBrowser(html, suite) {
     const args = [
       "--headless", "--disable-gpu", "--disable-extensions", "--disable-background-networking",
       "--no-first-run", "--no-default-browser-check", "--user-data-dir=" + profile,
-      "--window-size=1280,900", "--virtual-time-budget=4000", "--dump-dom", pathToFileURL(fixture).href
+      "--window-size=1280,900", "--virtual-time-budget=8000", "--dump-dom", pathToFileURL(fixture).href
     ];
     if (process.platform === "linux" && process.getuid?.() === 0) args.unshift("--no-sandbox");
     const run = spawnSync(chrome, args, { encoding: "utf8", timeout: 30000, maxBuffer: 4 * 1024 * 1024 });

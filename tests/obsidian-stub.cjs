@@ -1,6 +1,9 @@
 // What "obsidian" resolves to in the Node unit tests (the package ships only type declarations).
 // Unit tests run the platform-neutral modules; Platform reports a non-Mac host so shortcut labels are stable.
 exports.Platform = { isMacOS: false };
+// The host language, Obsidian's own default unless a test sets `language` to another code.
+exports.language = "en";
+exports.getLanguage = () => exports.language;
 
 // Minimum host surface to load the plugin entry point without an Obsidian process.
 // Test cases supply workspace, vault and view behavior explicitly.

@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { boundsOf, clamp, contains, isRect } from "../layout/geometry.ts";
 import type { CanvasNode, Point, Rect } from "../types/canvas.ts";
 
@@ -128,7 +129,7 @@ function mountMinimap(host: HTMLElement, { getNodes, getView, setCenter }: MiniM
   svg.setAttribute("role", "group");
   // Named by its title: an `aria-label` here would reach Obsidian's tooltips, which fail on SVG.
   const name = doc.createElementNS(NS, "title");
-  name.textContent = "画布小地图";
+  name.textContent = t("board.canvasMinimap");
   svg.append(name);
   const content = doc.createElementNS(NS, "g");
   const frame = doc.createElementNS(NS, "rect");

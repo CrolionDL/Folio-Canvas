@@ -1,46 +1,47 @@
+import { t } from "../i18n/index.ts";
 /**
  * Named colours for swatch cards. A card stores only its hex value; when it has no name of its
  * own, it shows the nearest traditional Chinese colour name from this list.
  */
-const TRADITIONAL = [
-  // 红
-  ["胭脂", "#9D2933"], ["朱砂", "#FF461F"], ["朱红", "#FF4C00"], ["绯红", "#C83C23"], ["酡红", "#DC3023"],
-  ["石榴红", "#F20C00"], ["海棠红", "#DB5A6B"], ["桃红", "#F47983"], ["嫣红", "#EF7A82"], ["粉红", "#FFB3A7"],
-  ["妃色", "#ED5736"], ["品红", "#F00056"], ["银红", "#F05654"], ["茜色", "#CB3A56"], ["殷红", "#BE002F"],
-  ["枣红", "#C32136"], ["绛紫", "#8C4356"], ["檀色", "#B36D61"], ["藕荷", "#E4C6D0"], ["水红", "#F3D3E7"],
-  // 橙、黄、褐
-  ["橙黄", "#FFA400"], ["橘黄", "#FF8936"], ["杏黄", "#FFA631"], ["杏红", "#FF8C31"], ["雌黄", "#FFC64B"],
-  ["藤黄", "#FFB61E"], ["鹅黄", "#FFF143"], ["姜黄", "#FFC773"], ["缃色", "#F0C239"], ["秋香", "#D9B611"],
-  ["柘黄", "#C89B40"], ["黄栌", "#E29C45"], ["琥珀", "#CA6924"], ["赤金", "#F2BE45"], ["牙色", "#EEDEB0"],
-  ["驼色", "#A88462"], ["秋色", "#896C39"], ["赭石", "#845A33"], ["褐色", "#6E511E"], ["咖啡", "#6F4E37"],
-  // 绿
-  ["松花绿", "#057748"], ["松柏绿", "#21A675"], ["竹青", "#789262"], ["嫩绿", "#BDDD22"], ["柳绿", "#AFDD22"],
-  ["葱绿", "#0EB83A"], ["碧色", "#1BD1A5"], ["青碧", "#48C0A3"], ["翡翠", "#3DE1AD"], ["石绿", "#16A951"],
-  ["铜绿", "#549688"], ["豆绿", "#9ED048"], ["艾绿", "#A4E2C6"], ["苍绿", "#519A73"], ["黛绿", "#426666"],
-  ["松花", "#BCE672"], ["墨绿", "#2E4B3C"], ["水绿", "#D4F2E7"],
-  // 蓝、青
-  ["靛青", "#177CB0"], ["靛蓝", "#065279"], ["碧蓝", "#3EEDE7"], ["蔚蓝", "#70F3FF"], ["宝蓝", "#4B5CC4"],
-  ["藏蓝", "#3B2E7E"], ["藏青", "#2E4E7E"], ["群青", "#4C8DAE"], ["湖蓝", "#30DFF3"], ["花青", "#003472"],
-  ["黛蓝", "#425066"], ["石青", "#1685A9"], ["天青", "#8CB5D2"], ["月白", "#D6ECF0"], ["苍色", "#75878A"],
-  ["鸭卵青", "#E0EEE8"],
-  // 紫
-  ["紫色", "#8D4BBB"], ["丁香", "#CCA4E3"], ["雪青", "#B0A4E3"], ["青莲", "#801DAE"], ["黛紫", "#574266"],
-  ["酱紫", "#815476"], ["紫棠", "#56004F"], ["藕紫", "#A88BA8"],
-  // 黑、白、灰
-  ["玄色", "#622A1D"], ["漆黑", "#161823"], ["乌黑", "#392F41"], ["墨色", "#50616D"], ["鸦青", "#424C50"],
-  ["玄青", "#3D3B4F"], ["铅灰", "#6B6B6B"], ["苍白", "#D1D9E0"], ["银灰", "#B9B9B9"], ["银白", "#E9E7EF"],
-  ["精白", "#FFFFFF"], ["象牙白", "#FFFBF0"], ["缟色", "#F2ECDE"], ["素色", "#E0F0E9"], ["鱼肚白", "#FCEFE8"],
-].map(([name, hex]) => ({ name, hex }));
+const TRADITIONAL = ([
+  // Red
+  ["color.rouge", "#9D2933"], ["color.cinnabar", "#FF461F"], ["color.vermilion", "#FF4C00"], ["color.scarlet", "#C83C23"], ["color.flushedRed", "#DC3023"],
+  ["color.pomegranateRed", "#F20C00"], ["color.begoniaRed", "#DB5A6B"], ["color.peachBlossom", "#F47983"], ["color.rosyRed", "#EF7A82"], ["color.pink", "#FFB3A7"],
+  ["color.coralRed", "#ED5736"], ["color.magenta", "#F00056"], ["color.silverRed", "#F05654"], ["color.madderRed", "#CB3A56"], ["color.deepCrimson", "#BE002F"],
+  ["color.jujubeRed", "#C32136"], ["color.crimsonPurple", "#8C4356"], ["color.sandalwood", "#B36D61"], ["color.lotusPink", "#E4C6D0"], ["color.waterPink", "#F3D3E7"],
+  // Orange, yellow, brown
+  ["color.goldenOrange", "#FFA400"], ["color.mandarinYellow", "#FF8936"], ["color.apricotYellow", "#FFA631"], ["color.apricotRed", "#FF8C31"], ["color.orpiment", "#FFC64B"],
+  ["color.gamboge", "#FFB61E"], ["color.goslingYellow", "#FFF143"], ["color.gingerYellow", "#FFC773"], ["color.silkYellow", "#F0C239"], ["color.autumnGold", "#D9B611"],
+  ["color.mulberryYellow", "#C89B40"], ["color.smokeTreeYellow", "#E29C45"], ["color.amber", "#CA6924"], ["color.redGold", "#F2BE45"], ["color.ivory", "#EEDEB0"],
+  ["color.camel", "#A88462"], ["color.autumnBrown", "#896C39"], ["color.ochre", "#845A33"], ["color.brown", "#6E511E"], ["color.coffee", "#6F4E37"],
+  // Green
+  ["color.pinePollenGreen", "#057748"], ["color.evergreen", "#21A675"], ["color.bambooGreen", "#789262"], ["color.springGreen", "#BDDD22"], ["color.willowGreen", "#AFDD22"],
+  ["color.scallionGreen", "#0EB83A"], ["color.jadeGreen", "#1BD1A5"], ["color.turquoise", "#48C0A3"], ["color.emerald", "#3DE1AD"], ["color.malachite", "#16A951"],
+  ["color.verdigris", "#549688"], ["color.beanGreen", "#9ED048"], ["color.mugwortGreen", "#A4E2C6"], ["color.duskyGreen", "#519A73"], ["color.darkJade", "#426666"],
+  ["color.pinePollen", "#BCE672"], ["color.inkGreen", "#2E4B3C"], ["color.waterGreen", "#D4F2E7"],
+  // Blue, cyan
+  ["color.indigoDye", "#177CB0"], ["color.indigo", "#065279"], ["color.aqua", "#3EEDE7"], ["color.azure", "#70F3FF"], ["color.sapphire", "#4B5CC4"],
+  ["color.navy", "#3B2E7E"], ["color.deepNavy", "#2E4E7E"], ["color.ultramarine", "#4C8DAE"], ["color.lakeBlue", "#30DFF3"], ["color.indigoInk", "#003472"],
+  ["color.slateIndigo", "#425066"], ["color.azurite", "#1685A9"], ["color.skyBlue", "#8CB5D2"], ["color.moonWhite", "#D6ECF0"], ["color.blueGray", "#75878A"],
+  ["color.duckEggBlue", "#E0EEE8"],
+  // Purple
+  ["color.purple", "#8D4BBB"], ["color.lilac", "#CCA4E3"], ["color.snowViolet", "#B0A4E3"], ["color.lotusViolet", "#801DAE"], ["color.darkViolet", "#574266"],
+  ["color.plum", "#815476"], ["color.mulberryPurple", "#56004F"], ["color.lotusMauve", "#A88BA8"],
+  // Black, white, gray
+  ["color.reddishBlack", "#622A1D"], ["color.lacquerBlack", "#161823"], ["color.ravenBlack", "#392F41"], ["color.ink", "#50616D"], ["color.ravenBlue", "#424C50"],
+  ["color.midnightBlue", "#3D3B4F"], ["color.leadGray", "#6B6B6B"], ["color.paleGray", "#D1D9E0"], ["color.silverGray", "#B9B9B9"], ["color.silverWhite", "#E9E7EF"],
+  ["color.pureWhite", "#FFFFFF"], ["color.ivoryWhite", "#FFFBF0"], ["color.rawSilk", "#F2ECDE"], ["color.undyedSilk", "#E0F0E9"], ["color.fishBellyWhite", "#FCEFE8"],
+] as const).map(([key, hex]) => ({ get name() { return t(key); }, hex: String(hex) }));
 
 /** A small set shown as quick picks in the swatch panel: one row per hue family. */
 const PICKS = [
-  ["胭脂", "朱砂", "海棠红", "桃红", "藕荷", "水红"],
-  ["琥珀", "黄栌", "藤黄", "缃色", "牙色", "驼色"],
-  ["墨绿", "松花绿", "铜绿", "竹青", "豆绿", "艾绿"],
-  ["花青", "靛青", "群青", "石青", "天青", "月白"],
-  ["紫棠", "青莲", "酱紫", "藕紫", "丁香", "雪青"],
-  ["漆黑", "鸦青", "墨色", "苍色", "银灰", "缟色"],
-].map(row => row.map(name => (TRADITIONAL.find(color => color.name === name) as typeof TRADITIONAL[number])));
+  ["#9D2933", "#FF461F", "#DB5A6B", "#F47983", "#E4C6D0", "#F3D3E7"],
+  ["#CA6924", "#E29C45", "#FFB61E", "#F0C239", "#EEDEB0", "#A88462"],
+  ["#2E4B3C", "#057748", "#549688", "#789262", "#9ED048", "#A4E2C6"],
+  ["#003472", "#177CB0", "#4C8DAE", "#1685A9", "#8CB5D2", "#D6ECF0"],
+  ["#56004F", "#801DAE", "#815476", "#A88BA8", "#CCA4E3", "#B0A4E3"],
+  ["#161823", "#424C50", "#50616D", "#75878A", "#B9B9B9", "#F2ECDE"],
+].map(row => row.map(hex => (TRADITIONAL.find(color => color.hex === hex) as typeof TRADITIONAL[number])));
 
 function rgb(hex: string) {
   let value = String(hex).replace("#", "");

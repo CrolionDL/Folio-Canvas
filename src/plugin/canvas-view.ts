@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { openNativeCanvas } from "./canvas-routing.ts";
 import { FileView, MarkdownRenderer, Menu, Modal, Notice, Scope, TFile } from "obsidian";
 import { boardShortcuts } from "../board/common.ts";
@@ -132,28 +133,67 @@ class CanvasView extends FileView {
         const stem = original.path.slice(0, -7);
         const copy = await vault.create(
           stem +
-            " (本地冲突副本 " +
+            t("board.conflict") +
             Date.now() +
             "-" +
             crypto.randomUUID().slice(0, 4) +
             ").canvas",
           local,
         );
-        new Notice("原文件已有外部修改。本地编辑已另存为 " + copy.path, 12000);
+        new Notice(t("board.conflictNotice") + copy.path, 12000);
         return copy;
       },
     );
     this.show();
+  }
+  private splitAction?: HTMLElement;
+  private languageTimer?: number;
+
+  /** Keep the live editor (including its selection and uncommitted draft) until it closes. */
+  redrawLanguage() {
+    this.splitAction?.setAttribute("aria-label", t("board.splitAndMoreOptions"));
+    if (!this.session) return;
+    const board = this.board;
+    if (!board) return this.show();
+    const redraw = () => {
+      if (this.board !== board || board.life.signal.aborted) return;
+      if (board.hasEditor() || board.cropping || board.gesture ||
+          this.contentEl.querySelector("textarea, .folio-swatch-name-input, .fc-link-input, .fc-tool-popover input[type=text], input[type=url]:focus, [contenteditable=true]:focus")) {
+        this.languageTimer = window.setTimeout(redraw, 150);
+        return;
+      }
+      const { selected, activeEdge, camera, pendingViewport, searchInput, searchPanel } = board;
+      const selections = [...selected].map(id => [id, board.items.get(id)?.ctrl?.selectionState()] as const);
+      const searchRange = [searchInput.selectionStart, searchInput.selectionEnd] as const;
+      this.show();
+      const next = this.board;
+      if (!next) return;
+      next.pendingViewport = pendingViewport;
+      next.camera = { ...camera };
+      next.transform();
+      next.select(selected, activeEdge);
+      for (const [id, state] of selections) if (state) next.items.get(id)?.ctrl?.restoreSelection(state);
+      if (!searchPanel.hidden) {
+        next.searchPanel.hidden = false;
+        next.searchInput.value = searchInput.value;
+        next.searchInput.setSelectionRange(...searchRange);
+        next.searchActive = board.searchActive;
+        next.updateSearch();
+      }
+    };
+    window.clearTimeout(this.languageTimer);
+    redraw();
   }
   show() {
     this.board?.destroy();
     this.board = null;
     this.contentEl.empty();
     this.contentEl.addClass("fc-view");
-    if ((this.session as FileSession).doc.issue) {
+    const issue = (this.session as FileSession).doc.issue;
+    if (issue) {
       const box = this.contentEl.createDiv({ cls: "fc-readonly" });
-      box.createEl("h3", { text: "画布以只读方式打开" });
-      box.createEl("p", { text: (this.session as FileSession).doc.issue });
+      box.createEl("h3", { text: t("board.canvasOpenedInReadOnlyMode") });
+      box.createEl("p", { text: t(issue.code, issue.params) });
       box.createEl("pre", { text: (this.session as FileSession).doc.source });
       return;
     }
@@ -164,7 +204,7 @@ class CanvasView extends FileView {
     this.timer = window.setTimeout(
       () =>
         this.flush().catch(
-          (e: Error) => new Notice("画布保存失败：" + e.message, 10000),
+          (e: Error) => new Notice(t("board.saveError") + e.message, 10000),
         ),
       220,
     );
@@ -198,9 +238,10 @@ class CanvasView extends FileView {
   /** Keep the host pane menu available through the split action. */
   mountActions() {
     if (!this.addAction) return;
-    // One button for the pane: Obsidian's own 更多选项 menu (its 分屏 items, close, rename, window…)
+    // One button for the pane: Obsidian's own More options menu (its Split items, close, rename, window…)
     // opens from the split icon, and the separate ⋯ is hidden.
-    const split = this.addAction("columns-2", "分屏与更多选项", (event) => this.paneMenu(event, split));
+    const split = this.addAction("columns-2", t("board.splitAndMoreOptions"), (event) => this.paneMenu(event, split));
+    this.splitAction = split;
     split.classList.add("fc-split-action");
     split.replaceChildren();
     drawIcon(split, "fc-split");
@@ -212,7 +253,7 @@ class CanvasView extends FileView {
   }
   private addNativeItem(menu: Menu) {
     menu.addSeparator();
-    menu.addItem(item => item.setTitle("用原生画布打开").setIcon("layout-dashboard")
+    menu.addItem(item => item.setTitle(t("board.openInBuiltInCanvas")).setIcon("layout-dashboard")
       .onClick(() => this.requestNative()));
   }
   requestNative() {
@@ -222,15 +263,15 @@ class CanvasView extends FileView {
     const extended = issue || data.folio || data.nodes?.some(n => n.folio) || data.edges?.some(e => e.folio);
     const proceed = () => {
       if (this.session === session && this.leaf.view === this)
-        void this.openNative().catch(() => new Notice("无法切换到原生画布，请检查文件保存状态。"));
+        void this.openNative().catch(() => new Notice(t("board.switchError")));
     };
     if (!extended) return proceed();
     const modal = new Modal(this.app);
-    modal.setTitle("用原生画布打开？");
-    modal.contentEl.createEl("p", { text: "即使没有编辑，原生画布也可能在关闭时改写文件，改变图片尺寸或数字精度。部分扩展内容可能无法正确显示或编辑。建议先复制画布。" });
+    modal.setTitle(t("board.switchPrompt"));
+    modal.contentEl.createEl("p", { text: t("board.switchWarning") });
     const buttons = modal.contentEl.createDiv({ cls: "modal-button-container fc-native-confirm" });
-    buttons.createEl("button", { text: "取消" }).onclick = () => modal.close();
-    buttons.createEl("button", { text: "继续打开", cls: "mod-warning" }).onclick = () => {
+    buttons.createEl("button", { text: t("board.cancel") }).onclick = () => modal.close();
+    buttons.createEl("button", { text: t("board.continue"), cls: "mod-warning" }).onclick = () => {
       modal.close();
       proceed();
     };
@@ -246,9 +287,9 @@ class CanvasView extends FileView {
     if (!Menu) return this.openSplit("vertical");
     const menu = new Menu();
     for (const [title, icon, how] of [
-      ["向右分屏", "separator-vertical", "vertical"],
-      ["向下分屏", "separator-horizontal", "horizontal"],
-      ["在新窗口中打开", "app-window", "window"],
+      [t("board.splitRight"), "separator-vertical", "vertical"],
+      [t("board.splitDown"), "separator-horizontal", "horizontal"],
+      [t("board.openInNewWindow"), "app-window", "window"],
     ]) menu.addItem((item) => item.setTitle(title).setIcon(icon).onClick(() => this.openSplit(how)));
     this.addNativeItem(menu);
     const box = button?.getBoundingClientRect?.();
@@ -268,6 +309,7 @@ class CanvasView extends FileView {
     if (this.file) await openNativeCanvas(this.leaf, this.file.path);
   }
   async closeBoard() {
+    window.clearTimeout(this.languageTimer);
     const session = this.session;
     if (!session) return;
     const file = session.file;

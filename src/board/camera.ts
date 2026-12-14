@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import type { CanvasNode } from "../types/canvas.ts";
 import { art } from "../ui/art.ts";
 import { optionStrip } from "../ui/controls.ts";
@@ -35,9 +36,9 @@ export function applyPreferences(board: Board) {
   board.stage.dataset.blankDrag = board.prefs.blankDrag === "pan" ? "pan" : "select";
   for (const [kind, button] of board.creationButtons || []) button.hidden = board.toolHidden(kind);
   const section = (board.toolbar?.querySelector(".fc-tools-create") as HTMLElement | null | undefined);
-  if (section) section.hidden = creationTools.every(([kind]) => board.toolHidden(kind));
-  // 更多 holds the tools kept off the rail; with none, it goes.
-  if (board.moreButton) board.moreButton.hidden = !creationTools.some(([kind]) => board.toolHidden(kind));
+  if (section) section.hidden = creationTools().every(([kind]) => board.toolHidden(kind));
+  // More holds the tools kept off the rail; with none, it goes.
+  if (board.moreButton) board.moreButton.hidden = !creationTools().some(([kind]) => board.toolHidden(kind));
   if (section && board.creationButtons) {
     const sorted = board.orderedTools().map(([kind]) => board.creationButtons.get(kind)).filter(button => button !== undefined);
     if (sorted.some((button, i) => section.children[i] !== button)) section.append(...sorted);
@@ -80,24 +81,24 @@ export function paintGrid(board: Board) {
   board.gridPainted = { size, position };
 }
 
-/** 背景: the board's colour, then its grid (style, pitch) and snapping. */
+/** Background: the board's colour, then its grid (style, pitch) and snapping. */
 export function gridMenu(board: Board, el: HTMLElement) {
   el.classList.add("fc-background-panel");
   backgroundStrip(el, board.prefs.background || "", (value) => board.setPreference("background", value));
   optionStrip(el, {
-    title: "网格", field: "grid", value: board.prefs.grid, tiles: true,
-    options: [["dots", "点阵"], ["lines", "方格"], ["none", "无"]]
+    title: t("board.grid"), field: "grid", value: board.prefs.grid, tiles: true,
+    options: [["dots", t("board.dots")], ["lines", t("board.squares")], ["none", t("board.none")]]
       .map(([value, label]) => ({ value, label, art: art.grid(value), text: label })),
     onChange: (value) => board.setPreference("grid", value),
   });
   optionStrip(el, {
-    title: "格距", field: "gridSize", value: board.gridSize, tiles: true,
-    options: [16, 20, 24, 32].map((value) => ({ value, label: value + " 像素", text: String(value), art: art.pitch(value) })),
+    title: t("board.gridSpacing"), field: "gridSize", value: board.gridSize, tiles: true,
+    options: [16, 20, 24, 32].map((value) => ({ value, label: t("board.pixels", { value }), text: String(value), art: art.pitch(value) })),
     onChange: (value) => board.setPreference("gridSize", value),
   });
   optionStrip(el, {
-    title: "吸附到网格", field: "snap", value: !!board.prefs.snap, tiles: true,
-    options: ([[false, "关闭"], [true, "开启"]] as [boolean, string][]).map(([value, label]) => ({ value, label, art: art.snap(value), text: label })),
+    title: t("board.snapToGrid"), field: "snap", value: !!board.prefs.snap, tiles: true,
+    options: ([[false, t("board.off")], [true, t("board.on")]] as [boolean, string][]).map(([value, label]) => ({ value, label, art: art.snap(value), text: label })),
     onChange: (value) => board.setPreference("snap", value),
   });
 }

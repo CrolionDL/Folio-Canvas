@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { FuzzySuggestModal, Notice } from "obsidian";
 import { layoutColumns } from "../layout/columns.ts";
 import { fitGroups } from "../layout/groups.ts";
@@ -18,7 +19,7 @@ export async function importFiles(board: Board, files: File[], at: Point) {
   const app = board.view.app;
   const manager = app?.fileManager;
   if (!app?.vault?.createBinary || !manager?.getAvailablePathForAttachment) {
-    new Notice("当前环境无法保存附件");
+    new Notice(t("widget.canTSaveAttachmentsInThis"));
     return;
   }
   const win = board.dom.defaultView;
@@ -32,7 +33,7 @@ export async function importFiles(board: Board, files: File[], at: Point) {
       saved.push({ path: created?.path || path, size: fitSize(kind, natural?.width, natural?.height) });
     } catch (error) {
       console.error(error);
-      new Notice("无法添加文件：" + (file.name || "剪贴板内容"));
+      new Notice(t("widget.addFailed") + (file.name || t("widget.clipboardContent")));
     }
   }
   if (!board.life.signal.aborted) board.placeFiles(saved, at);
@@ -62,7 +63,7 @@ export function placeFiles(board: Board, entries: {path:string,size:ReturnType<t
 /**
  * Crop mode for a picture card: the whole picture shows around the card with what is cut away
  * dimmed, and the frame's edges, corners and inside are dragged to choose the part shown. Enter, a
- * press outside or 完成 applies; Escape or 取消 leaves it as it was. Only folio.crop and the card's
+ * press outside or Finish applies; Escape or Cancel leaves it as it was. Only folio.crop and the card's
  * box change, so the shown part stays where it was on the board.
  */
 export function startCrop(board: Board, id: string) {
@@ -94,7 +95,7 @@ export function startCrop(board: Board, id: string) {
   full.style.transform = flipTransform(flip);
   const hole = layer.createDiv({ cls: "fc-crop-shade" }).createDiv({ cls: "fc-crop-hole" });
   const frame = layer.createDiv({ cls: "fc-crop-frame" });
-  frame.setAttribute("aria-label", "裁剪范围");
+  frame.setAttribute("aria-label", t("widget.cropArea"));
   for (const line of ["v1", "v2", "h1", "h2"]) frame.createDiv({ cls: "fc-crop-third" }).dataset.line = line;
   const sides = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
   for (const side of sides) {
@@ -134,11 +135,11 @@ export function startCrop(board: Board, id: string) {
 
   const bar = layer.createDiv({ cls: "fc-crop-bar" });
   bar.addEventListener("pointerdown", (e) => e.stopPropagation());
-  const ratios: [string,string,number,number][] = [["free", "自由", 0, 0], ["original", "原图", natural.w, natural.h], ["1:1", "1:1", 1, 1],
+  const ratios: [string,string,number,number][] = [["free", t("widget.free"), 0, 0], ["original", t("widget.original"), natural.w, natural.h], ["1:1", "1:1", 1, 1],
     ["4:3", "4:3", 4, 3], ["3:4", "3:4", 3, 4], ["16:9", "16:9", 16, 9]];
   optionStrip(bar, {
     field: "cropRatio", value: "free", compact: true,
-    options: ratios.map(([value, label, w, h]) => ({ value, label: label === "自由" ? "自由比例" : label === "原图" ? "原图比例" : label, art: art.aspect(w, h), text: label })),
+    options: ratios.map(([value, label, w, h]) => ({ value, label: value === "free" ? t("widget.freeAspectRatio") : value === "original" ? t("widget.originalAspectRatio") : label, art: art.aspect(w, h), text: label })),
     onChange: (value) => {
       const ratio = ratios.find(([key]) => key === value);
       if (!ratio) return;
@@ -158,14 +159,14 @@ export function startCrop(board: Board, id: string) {
     });
     return b;
   };
-  action("还原", () => {
+  action(t("widget.reset"), () => {
     state.ratio = 0;
     (bar.querySelector('[data-appearance-field="cropRatio"] button[data-value="free"]') as HTMLButtonElement)?.click();
     state.frame = { ...whole };
     paint();
   });
-  action("取消", () => board.finishCrop(false));
-  action("完成", () => board.finishCrop(true), "mod-cta");
+  action(t("widget.cancel"), () => board.finishCrop(false));
+  action(t("widget.finish"), () => board.finishCrop(true), "mod-cta");
   paint();
 
   // A press anywhere else on the board applies the crop.
@@ -226,7 +227,7 @@ export function vaultPathOf(board: Board, file: File) {
 }
 
 /**
- * 更改文件: pick another file with the system dialog. A file from outside the vault is saved as an
+ * Change file: pick another file with the system dialog. A file from outside the vault is saved as an
  * attachment first. A bare picture keeps its width and takes the new picture's proportions.
  */
 export async function replaceFile(board: Board, id: string) {
@@ -248,7 +249,7 @@ export async function replaceFile(board: Board, id: string) {
     if (!path) {
       const manager = app?.fileManager;
       if (!app?.vault?.createBinary || !manager?.getAvailablePathForAttachment) {
-        new Notice("当前环境无法保存附件");
+        new Notice(t("widget.canTSaveAttachmentsInThis"));
         return;
       }
       path = await manager.getAvailablePathForAttachment(attachmentName(file), board.session.file.path);
@@ -256,7 +257,7 @@ export async function replaceFile(board: Board, id: string) {
     }
   } catch (error) {
     console.error(error);
-    new Notice("无法添加文件：" + file.name);
+    new Notice(t("widget.addFailed") + file.name);
     return;
   }
   const natural = mediaKind(path) === "image" ? await measureMedia(board.dom.defaultView, "image", file) : null;
@@ -286,7 +287,7 @@ export function pickVaultFile(board: Board, current: string): Promise<string | n
       }
     }
     const modal = new FilePicker(board.view.app);
-    modal.setPlaceholder?.("选择库内的笔记或附件");
+    modal.setPlaceholder?.(t("widget.chooseAVaultNoteOrAttachment"));
     modal.open();
   });
 }
@@ -335,7 +336,7 @@ export function viewImage(board: Board, id: string, image: {src:string,alt:strin
   const bar = layer.createDiv({ cls: "fc-viewer-bar" });
   bar.createSpan({ cls: "fc-viewer-name", text: image.alt || "", attr: { id: "fc-viewer-name-" + id } });
   const scaleLabel = bar.createSpan({ cls: "fc-viewer-scale" });
-  const close = board.addTool(layer, { label: "关闭", icon: "x", compact: true, run: () => board.closeViewer() });
+  const close = board.addTool(layer, { label: t("widget.close"), icon: "x", compact: true, run: () => board.closeViewer() });
   close.classList.add("fc-viewer-close");
   // Zoom and pan of the picture inside the viewer (not the board).
   const state = { scale: 1, x: 0, y: 0, fitted: 1 };

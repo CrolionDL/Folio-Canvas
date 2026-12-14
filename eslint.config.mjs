@@ -6,7 +6,8 @@ import obsidianmd from "eslint-plugin-obsidianmd";
 
 export default defineConfig([
   globalIgnores([".codex/types-handoff", "node_modules", "dist", "reference", "fixtures", "tools", "tests"]),
-  ...obsidianmd.configs.recommended,
+  // The variant that also holds English locale modules (src/i18n/en.ts) to sentence case.
+  ...obsidianmd.configs.recommendedWithLocalesEn,
   {
     files: ["src/**/*.{js,ts}"],
     extends: [tseslint.configs.recommendedTypeChecked],
@@ -15,5 +16,10 @@ export default defineConfig([
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
     rules: { ...obsidianmd.ruleConfigs.recommendedTypeChecked },
+  },
+  {
+    // The plugin's name and "Simplified Chinese" keep their capitals mid-sentence.
+    files: ["src/i18n/en.ts"],
+    rules: { "obsidianmd/ui/sentence-case-locale-module": ["warn", { ignoreWords: ["Folio", "Canvas", "Simplified"] }] },
   },
 ]);

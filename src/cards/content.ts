@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { string } from "../core/values.ts";
 import { isVaultFile } from "../media/attachments.ts";
 import { cropOf, flipOf, flipTransform, viewBox } from "../media/crop.ts";
@@ -61,16 +62,16 @@ function renderFile(body: HTMLElement, node: CanvasNode, ctx: CardContext) {
   const path = string(node.file);
   const subpath = string(node.subpath);
   const file = ctx.app?.vault?.getAbstractFileByPath?.(path);
-  const name = file?.name || path.split('/').at(-1) || '文件';
+  const name = file?.name || path.split('/').at(-1) || t("widget.file");
   const bare = isVaultFile(file) && isImagePath(file.name) && node.folio?.showName === false;
   if (bare && body.parentElement) body.parentElement.dataset.image = 'bare';
   const media: CardMedia = {};
   const kindOfPath = (path.split('.').at(-1) || '').toLowerCase();
   const visual = IMAGE_EXTENSIONS.includes(kindOfPath) || VIDEO_EXTENSIONS.includes(kindOfPath);
   if (visual) media.link = renderMediaLink(body, node, ctx) ?? undefined;
-  if (path && !bare) button(body, name, (event) => navigateFile(ctx, path, subpath, event.metaKey || event.ctrlKey), 'folio-file-open', `打开 ${name}`);
+  if (path && !bare) button(body, name, (event) => navigateFile(ctx, path, subpath, event.metaKey || event.ctrlKey), 'folio-file-open', t("widget.open", { name }));
   if (!isVaultFile(file)) {
-    element(body, 'div', 'folio-card-muted', path ? `找不到 ${path}` : '未指定文件');
+    element(body, 'div', 'folio-card-muted', path ? t("widget.missing", { path }) : t("widget.noFileSpecified"));
     return media;
   }
   const vault = ctx.app?.vault;
@@ -98,7 +99,7 @@ function renderFile(body: HTMLElement, node: CanvasNode, ctx: CardContext) {
     if (media.gif && vault.readBinary) media.read = () => vault.readBinary(file);
     // A magnifier at the picture's bottom-right corner (on hover) opens the picture viewer.
     if (ctx.viewImage) {
-      const zoom = button(body, '', () => ctx.viewImage?.({ src: image.currentSrc || image.src, alt: name }), 'folio-media-zoom', '放大查看');
+      const zoom = button(body, '', () => ctx.viewImage?.({ src: image.currentSrc || image.src, alt: name }), 'folio-media-zoom', t("widget.zoomIn"));
       ctx.icon?.(zoom, 'maximize-2');
       body.classList.add('has-media-zoom');
       media.zoom = zoom;
@@ -120,7 +121,7 @@ function renderFile(body: HTMLElement, node: CanvasNode, ctx: CardContext) {
       Promise.resolve(vault.cachedRead(file)).then((value) => {
         if (preview.isConnected) markdown(preview, value, ctx, path);
       }).catch(() => {
-        if (preview.isConnected) preview.textContent = '暂无法预览此笔记。';
+        if (preview.isConnected) preview.textContent = t("widget.previewUnavailableForThisNote");
       });
     }
   } else if (['pdf', 'base'].includes(extension) && ctx.markdown && embed) {
@@ -168,7 +169,7 @@ function renderLink(body: HTMLElement, node: CanvasNode) {
   const raw = string(node.url);
   const url = safeUrl(raw);
   if (!url) {
-    element(body, 'div', 'folio-card-muted', raw || '未指定链接');
+    element(body, 'div', 'folio-card-muted', raw || t("widget.noLinkSpecified"));
     return;
   }
   element(body, 'div', 'folio-link-domain', url.hostname);
@@ -185,7 +186,7 @@ function renderLink(body: HTMLElement, node: CanvasNode) {
 
 function renderGroup(card: HTMLElement, body: HTMLElement, node: CanvasNode, ctx: CardContext, kind: string) {
   const title = element(body, 'div', 'folio-group-title');
-  const label = string(node.label) || (ctx.selected ? LABELS[kind] : '');
+  const label = string(node.label) || (ctx.selected ? LABELS()[kind] : '');
   element(title, 'span', 'folio-group-label', label);
   title.classList.toggle('is-unlabelled', !label);
   if (node.background) {
@@ -208,7 +209,7 @@ function renderText(body: HTMLElement, node: CanvasNode, ctx: CardContext, kind:
   } else {
     body.textContent = source;
   }
-  if (!source) body.dataset.placeholder = '双击编辑';
+  if (!source) body.dataset.placeholder = t("widget.doubleClickToEdit");
   return body;
 }
 

@@ -1,3 +1,4 @@
+import { language, locale, t } from "../../i18n/index.ts";
 import type { CalendarDayStyle, CalendarNote, CanvasNode, FolioNodeData } from "../../types/canvas.ts";
 import type { CalendarItem } from "../../types/card.ts";
 
@@ -28,12 +29,14 @@ const monthStart = (iso: string) => `${iso.slice(0, 7)}-01`;
 const IMPORTANCE = ["low", "medium", "high"];
 const plain = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 
-function readCalendar(folio: FolioNodeData = {}) {
+function readCalendar(folio: FolioNodeData = {}, text?: string) {
+  // Earlier calendars kept their default title only in the Markdown mirror.
+  const mirrored = /^### 📅 ([^\r\n]+)/.exec(text ?? "")?.[1];
   const notes = Array.isArray(folio.notes) ? folio.notes.filter((note) => plain(note) && isISO(note.date)) : [];
   return {
     notes,
     days: plain(folio.days) ? folio.days : {},
-    title: typeof folio.title === "string" && folio.title ? folio.title : "日历",
+    title: typeof folio.title === "string" && folio.title ? folio.title : mirrored || t("widget.calendar"),
     anchor: isISO(folio.anchor) ? folio.anchor : null,
     mode: folio.mode === "week" ? "week" : "month",
     locked: folio.locked === true,
@@ -52,15 +55,30 @@ function stepAnchor(anchor: string, mode: string, step: number) {
   return monthStart(addDays(monthStart(anchor), step < 0 ? -1 : 32));
 }
 
+// ISO dates are civil days. Never shift a label to the previous day in a western time zone.
+function calendarFormat(options: Intl.DateTimeFormatOptions) {
+  return new Intl.DateTimeFormat(locale(), { ...options, timeZone: "UTC" });
+}
+
 function monthLabel(iso: string) {
-  return `${Number(iso.slice(0, 4))}年${Number(iso.slice(5, 7))}月`;
+  return calendarFormat({ year: "numeric", month: "long" }).format(new Date(iso));
 }
 
 function weekLabel(iso: string) {
   const start = weekStart(iso);
   const end = addDays(start, 6);
-  const short = (day: string) => `${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`;
-  return `${short(start)} – ${start.slice(5, 7) === end.slice(5, 7) ? `${Number(end.slice(8))}日` : short(end)}`;
+  const format = calendarFormat({ month: "short", day: "numeric" });
+  // Chinese formatRange uses numeric slashes. Keep the written month and omit a repeated month.
+  if (language() === "zh") {
+    const last = start.slice(0, 7) === end.slice(0, 7) ? calendarFormat({ day: "numeric" }) : format;
+    return format.format(new Date(start)) + " – " + last.format(new Date(end));
+  }
+  return format.formatRange(new Date(start), new Date(end));
+}
+
+function weekdayLabels() {
+  const format = calendarFormat({ weekday: language() === "zh" ? "narrow" : "short" });
+  return Array.from({ length: 7 }, (_, i) => format.format(Date.UTC(2024, 0, 1 + i)));
 }
 
 /** What core Canvas shows: the notes by date (struck through when done). */
@@ -79,7 +97,8 @@ function byDate(a: {date:string}, b: {date:string}) {
 }
 
 function newCalendarFields(): import("../../types/canvas.ts").TextCardFields<"calendar"> {
-  return { type: "text", text: calendarText("日历", []), folio: { kind: "calendar" } };
+  const title = t("widget.calendar");
+  return { type: "text", text: calendarText(title, []), folio: { kind: "calendar", title } };
 }
 
 /**
@@ -90,8 +109,8 @@ function newCalendarFields(): import("../../types/canvas.ts").TextCardFields<"ca
 function calendarPatch(node: CanvasNode, change: (data:FolioNodeData)=>void) {
   const folio = { ...(plain(node.folio) ? node.folio : {}) };
   change(folio);
-  const before = readCalendar(node.folio);
-  const after = readCalendar(folio);
+  const before = readCalendar(node.folio, node.text);
+  const after = readCalendar(folio, node.folio?.title ? undefined : node.text);
   const textual = JSON.stringify([before.title, before.notes]) !== JSON.stringify([after.title, after.notes]);
   return textual ? { folio, text: calendarText(after.title, after.notes) } : { folio };
 }
@@ -145,7 +164,7 @@ function datedTasks(node: CanvasNode): CalendarItem[] {
   for (let index = 0; index < lines.length; index++) {
     const task = dueTask(lines[index]);
     if (!task || !isISO(task.date)) continue;
-    const label = task.text.replace(/[*_`~=]|\[\[|\]\]/g, "").trim() || "未命名";
+    const label = task.text.replace(/[*_`~=]|\[\[|\]\]/g, "").trim() || t("widget.untitled");
     out.push({ key: node.id + ":" + index, date: task.date, label, done: task.mark !== " ", color: node.color, task: { nodeId: node.id, line: index } });
   }
   return out;
@@ -185,9 +204,9 @@ function taskLines(text: string|undefined) {
 
 /** Everything a calendar shows: its notes and the dated to-dos in other cards, by day. */
 function calendarItems(node: CanvasNode, nodes: CanvasNode[] = []) {
-  const { notes } = readCalendar(node.folio);
+  const { notes } = readCalendar(node.folio, node.text);
   const items: CalendarItem[] = notes.map((note) => ({
-    key: note.id, date: note.date, label: note.text || "未命名", color: note.color,
+    key: note.id, date: note.date, label: note.text || t("widget.untitled"), color: note.color,
     importance: note.importance, done: note.done === true, note,
   }));
   for (const other of nodes) if (other.id !== node.id) items.push(...datedTasks(other));
@@ -211,7 +230,7 @@ function withDone(note: CalendarNote, done: boolean) {
 
 export {
   addDays, calendarItems, calendarPatch, calendarText, cleanDay, datedTasks, DAY_FIELDS, IMPORTANCE,
-  isISO, monthLabel, monthStart, moveTaskDate, newCalendarFields, noteId, notesOf, plain, readCalendar,
+  calendarFormat, weekdayLabels, isISO, monthLabel, monthStart, moveTaskDate, newCalendarFields, noteId, notesOf, plain, readCalendar,
   setOrRemove, stepAnchor, taskLines, todayISO, toggleTaskLine, visibleDays, weekday, weekLabel,
   weekStart, withDone, withField,
 };

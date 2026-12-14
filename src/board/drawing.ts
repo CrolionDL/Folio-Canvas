@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { appendStroke, drawingText, nearDrawing, newDrawing, setStroke, strokesAt } from "../cards/drawing.ts";
 import { fitGroups } from "../layout/groups.ts";
 import type { CanvasNode } from "../types/canvas.ts";
@@ -11,9 +12,9 @@ export function mountPenDock(board: Board) {
   const dock = board.stage.createDiv({ cls: "fc-pen-dock" });
   dock.hidden = true;
   dock.setAttribute("role", "toolbar");
-  dock.setAttribute("aria-label", "画笔工具");
+  dock.setAttribute("aria-label", t("board.penTools"));
   const tools: [string,HTMLButtonElement][] = [];
-  for (const [mode, label, icon] of [["pen", "钢笔", "pen"], ["highlight", "荧光笔", "highlighter"], ["erase", "橡皮", "eraser"]]) {
+  for (const [mode, label, icon] of [["pen", t("board.fountainPen"), "pen"], ["highlight", t("board.highlighter"), "highlighter"], ["erase", t("board.eraser"), "eraser"]]) {
     const button = board.addTool(dock, {
       label, icon, compact: true, run: () => {
         board.pen.mode = mode;
@@ -22,23 +23,24 @@ export function mountPenDock(board: Board) {
       },
     });
     button.setAttribute("aria-pressed", String(mode === board.pen.mode));
+    button.dataset.penMode = mode;
     tools.push([mode, button]);
   }
   dock.createDiv({ cls: "fc-pen-sep" });
   optionStrip(dock, {
     field: "penWidth", value: board.pen.width, compact: true,
-    options: [2, 4, 8, 16].map((size) => ({ value: size, label: "笔宽 " + size + " px", art: art.dot(size) })),
+    options: [2, 4, 8, 16].map((size) => ({ value: size, label: t("board.penSize", { size }), art: art.dot(size) })),
     onChange: (size) => { board.pen.width = size; },
-  }).setAttribute("aria-label", "笔宽");
+  }).setAttribute("aria-label", t("board.penWidth"));
   dock.createDiv({ cls: "fc-pen-sep" });
   // The ink shows as a dot of its own colour; the palette opens beside the dock.
   const ink = board.addTool(dock, {
-    label: "笔迹颜色", icon: "palette", compact: true, popup: true,
-    run: (anchor) => board.showPopover(anchor, "笔迹颜色", (el) => surfaceColors(el, "笔迹颜色",
+    label: t("board.inkColor"), icon: "palette", compact: true, popup: true,
+    run: (anchor) => board.showPopover(anchor, t("board.inkColor"), (el) => surfaceColors(el, t("board.inkColor"),
       board.pen.color, (color) => {
         board.pen.color = color;
         paintInk();
-      }, { empty: "主题墨色" })),
+      }, { empty: t("board.themeInk") })),
   });
   ink.classList.add("fc-pen-ink");
   ink.replaceChildren();
@@ -49,7 +51,7 @@ export function mountPenDock(board: Board) {
   };
   paintInk();
   dock.createDiv({ cls: "fc-pen-sep" });
-  board.addTool(dock, { label: "完成绘制", icon: "check", compact: true, run: () => board.setPenMode(false) })
+  board.addTool(dock, { label: t("board.finishDrawing"), icon: "check", compact: true, run: () => board.setPenMode(false) })
     .classList.add("fc-pen-done");
   return dock;
 }
@@ -94,7 +96,7 @@ export function setPenMode(board: Board, active: boolean) {
     board.finishEditors();
     board.select([]);
     board.stage.dataset.pen = board.pen.mode;
-    board.status.textContent = "拖动绘制 · Esc 退出";
+    board.status.textContent = t("board.drawHint");
   } else {
     delete board.stage.dataset.pen;
     board.status.textContent = "";
@@ -132,7 +134,7 @@ export function drawPointerDown(board: Board, e: PointerEvent) {
   board.track(e, paint, (up) => {
     sample(up);
     path.remove();
-    // "继续画": every pen stroke goes into the chosen drawing, wherever it starts.
+    // "Continue drawing": every pen stroke goes into the chosen drawing, wherever it starts.
     const target = !highlight && board.penTarget && board.nodes.find(node => node.id === board.penTarget);
     const sketch = (target || (!highlight && board.penSketch && board.nodes.find(node => node.id === board.penSketch))) as CanvasNode | undefined;
     const grown = sketch?.folio?.kind === "drawing" && stroke.points.length &&

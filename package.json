@@ -3,16 +3,17 @@
   "private": true,
   "description": "Organize ideas, notes, and tasks in your existing Obsidian Canvas files with mind maps, Markdown tables, Kanban boards, calendars, and freehand drawing. Connect and arrange cards to build visual workflows.",
   "license": "MIT",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "scripts": {
     "build": "node tools/build.js",
     "test": "node --import ./tests/obsidian-hooks.mjs --test \"tests/**/*.test.js\"",
-    "test:browser": "node tests/board-browser.cjs && node tests/table-browser.cjs",
+    "test:browser": "node tests/board-browser.cjs --both && node tests/table-browser.cjs --both",
     "perf:document": "node tools/perf-document.cjs",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint . --max-warnings 0",
     "lint:directory": "node tools/lint-report.js --max 0",
-    "check": "npm run typecheck && npm run lint && npm run lint:directory && npm test && npm run build"
+    "lint:cjk": "node tools/cjk-report.js --files",
+    "check": "npm run typecheck && npm run lint && npm run lint:directory && node tools/cjk-report.js --max 0 && npm test && npm run build"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

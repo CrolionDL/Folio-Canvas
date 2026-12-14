@@ -103,7 +103,7 @@ export interface CardContext {
   keepDrawing?: () => void;
   replaceFile?: () => Promise<void>;
   viewImage?: (image: { src: string; alt: string }) => void;
-  toolAnchor?: (label: string) => HTMLButtonElement | null;
+  toolAnchor?: (action: string) => HTMLButtonElement | null;
 }
 
 /** What renderCard hands back to the board. */
@@ -148,6 +148,7 @@ export interface CalendarUi extends CardUi {
 }
 
 export interface ToolCommand {
+  action?: string;
   label: string;
   part?: string;
   icon?: string;

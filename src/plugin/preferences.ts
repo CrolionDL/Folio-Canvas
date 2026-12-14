@@ -1,4 +1,5 @@
 import { DEFAULT_PREFERENCES, isTextKind } from "../board/common.ts";
+import { isLanguageSetting } from "../i18n/index.ts";
 import type { Preferences } from "../types/preferences.ts";
 
 export const SETTINGS_VERSION = 1;
@@ -13,6 +14,7 @@ function record(value: unknown): value is Record<string, unknown> {
 
 function valid(key: keyof Preferences, value: unknown) {
   switch (key) {
+    case "language": return isLanguageSetting(value);
     case "doubleClick": return value === "none" || (typeof value === "string" && isTextKind(value));
     case "pasteText": return typeof value === "string" && isTextKind(value);
     case "grid": return value === "none" || value === "dots" || value === "lines";

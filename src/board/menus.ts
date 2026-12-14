@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { Modal, Notice, setIcon } from "obsidian";
 import { cardColorPatch, cardColors } from "../cards/appearance.ts";
 import { mindmapFromOutline, readMindmap } from "../cards/mindmap/model.ts";
@@ -42,7 +43,7 @@ export function rightMenu(board: Board, origin: MouseEvent, { blank = false }: {
   const at = board.point(origin);
   const edge = !blank && board.activeEdge && allEdges(board.data).find((item) => item.id === board.activeEdge);
   const ids = blank ? [] : [...board.selected].filter((id) => board.items.has(id));
-  const label = edge ? "连线菜单" : ids.length > 1 ? "多选菜单" : ids.length ? "卡片菜单" : "画布菜单";
+  const label = edge ? t("board.connectionMenu") : ids.length > 1 ? t("board.selectionMenu") : ids.length ? t("board.cardMenu") : t("board.canvasMenu");
   const spot = { clientX: origin.clientX, clientY: origin.clientY };
   const groups: MenuItem[][] = edge ? board.edgeMenu(edge, spot)
     : ids.length > 1 ? board.selectionMenu(ids, spot)
@@ -74,13 +75,13 @@ export function rightMenu(board: Board, origin: MouseEvent, { blank = false }: {
 
 export function canvasMenu(board: Board, at: Point, spot: PointerLike) {
   return [
-    [{ label: "粘贴到此处", icon: "clipboard-paste", key: "Mod+V", run: () => board.pasteAt(at) }],
+    [{ label: t("board.pasteHere"), icon: "clipboard-paste", key: "Mod+V", run: () => board.pasteAt(at) }],
     [{ grid: (el: HTMLElement) => {
-      el.createDiv({ cls: "fc-popover-caption", text: "新建" });
+      el.createDiv({ cls: "fc-popover-caption", text: t("board.create") });
       const grid = el.createDiv({ cls: "fc-menu-create" });
-      for (const [kind, label, icon] of creationTools) {
+      for (const [kind, label, icon] of creationTools()) {
         const button = grid.createEl("button", { type: "button", cls: "fc-menu-create-tool" });
-        button.setAttribute("aria-label", "新建" + label);
+        button.setAttribute("aria-label", t("board.createCard", { label }));
         toolIcon(button, icon);
         button.onclick = () => {
           board.closePopover(true);
@@ -89,13 +90,13 @@ export function canvasMenu(board: Board, at: Point, spot: PointerLike) {
       }
     } }],
     [
-      { label: "全选", icon: "fc-select-all", key: "Mod+A", run: () => board.select(board.nodes.map((n) => n.id)) },
-      { label: "适应画布", icon: "fc-fit", key: board.menuKey("fit"), run: () => board.fit() },
-      { label: "缩放至 100%", icon: "fc-zoom-reset", key: board.menuKey("zoom-reset"), run: () => board.zoomBy(1 / board.camera.z) },
+      { label: t("board.selectAll"), icon: "fc-select-all", key: "Mod+A", run: () => board.select(board.nodes.map((n) => n.id)) },
+      { label: t("board.fitCanvas"), icon: "fc-fit", key: board.menuKey("fit"), run: () => board.fit() },
+      { label: t("board.zoomTo100"), icon: "fc-zoom-reset", key: board.menuKey("zoom-reset"), run: () => board.zoomBy(1 / board.camera.z) },
     ],
     [
-      { label: "背景与网格", icon: "fc-background", more: true, run: board.menuPanel(spot, "背景", (el) => board.gridMenu(el)) },
-      { label: "搜索画布", icon: "search", key: board.menuKey("search"), run: () => board.openSearch() },
+      { label: t("board.backgroundAndGrid"), icon: "fc-background", more: true, run: board.menuPanel(spot, t("board.background"), (el) => board.gridMenu(el)) },
+      { label: t("board.searchCanvas"), icon: "search", key: board.menuKey("search"), run: () => board.openSearch() },
     ],
   ];
 }
@@ -109,39 +110,39 @@ export function cardMenu(board: Board, id: string, at: Point) {
   const card = node.type !== "group";
   return [
     [
-      { label: "缩放至此卡片", icon: "fc-fit-selection", key: board.menuKey("fit-selection"), run: () => board.fitSelection() },
-      ...(card ? [{ label: "适应内容大小", icon: "fc-fit-content", key: board.menuKey("fit-content"), run: () => board.fitSelectedToContent() }] : []),
+      { label: t("board.zoomToCard"), icon: "fc-fit-selection", key: board.menuKey("fit-selection"), run: () => board.fitSelection() },
+      ...(card ? [{ label: t("board.fitToContent"), icon: "fc-fit-content", key: board.menuKey("fit-content"), run: () => board.fitSelectedToContent() }] : []),
     ],
     [
-      { label: "复制", icon: "copy", key: "Mod+C", run: () => board.menuCopy(false) },
-      { label: "剪切", icon: "scissors", key: "Mod+X", run: () => board.menuCopy(true) },
-      { label: "粘贴", icon: "clipboard-paste", key: "Mod+V", run: () => board.pasteAt(at) },
-      { label: "建副本", icon: "fc-duplicate", key: board.menuKey("duplicate"), run: () => board.duplicate() },
-      ...(board.plainTextOf([node]) ? [{ label: "复制为纯文本", icon: "fc-copy-text", run: () => board.copyPlainText([node]) }] : []),
+      { label: t("board.copy"), icon: "copy", key: "Mod+C", run: () => board.menuCopy(false) },
+      { label: t("board.cut"), icon: "scissors", key: "Mod+X", run: () => board.menuCopy(true) },
+      { label: t("board.paste"), icon: "clipboard-paste", key: "Mod+V", run: () => board.pasteAt(at) },
+      { label: t("board.duplicate"), icon: "fc-duplicate", key: board.menuKey("duplicate"), run: () => board.duplicate() },
+      ...(board.plainTextOf([node]) ? [{ label: t("board.copyAsPlainText"), icon: "fc-copy-text", run: () => board.copyPlainText([node]) }] : []),
     ],
     card ? [
-      { label: "置于顶层", icon: "fc-bring-front", run: () => board.reorderCards([id], true) },
-      { label: "置于底层", icon: "fc-send-back", run: () => board.reorderCards([id], false) },
+      { label: t("board.bringToFront"), icon: "fc-bring-front", run: () => board.reorderCards([id], true) },
+      { label: t("board.sendToBack"), icon: "fc-send-back", run: () => board.reorderCards([id], false) },
     ] : [],
     [
-      ...(card ? [{ label: "新建相连卡片", icon: "fc-connect", run: () => board.addConnected(id) }] : []),
-      ...(column ? [{ label: "移出容器", icon: "fc-column-out", run: () => board.moveOutOfColumn(id, column) }] : []),
+      ...(card ? [{ label: t("board.createConnectedCard"), icon: "fc-connect", run: () => board.addConnected(id) }] : []),
+      ...(column ? [{ label: t("board.removeFromContainer"), icon: "fc-column-out", run: () => board.moveOutOfColumn(id, column) }] : []),
     ],
     [
       ...(isVaultFile(file) ? [
-        { label: "在新标签页打开", icon: "file-plus", run: () => board.view.app.workspace.getLeaf("tab").openFile(file) },
-        { label: "在文件列表中显示", icon: "folder-open", run: () => board.revealFile(file) },
+        { label: t("board.openInNewTab"), icon: "file-plus", run: () => board.view.app.workspace.getLeaf("tab").openFile(file) },
+        { label: t("board.revealInFileExplorer"), icon: "folder-open", run: () => board.revealFile(file) },
       ] : []),
-      ...(node.type === "link" && node.url ? [{ label: "在浏览器中打开", icon: "external-link", run: () => board.dom.defaultView.open(node.url) }] : []),
+      ...(node.type === "link" && node.url ? [{ label: t("board.openInBrowser"), icon: "external-link", run: () => board.dom.defaultView.open(node.url) }] : []),
     ],
     [
       ...(["note", "text", "sticky", "callout"].includes(kind) && node.type === "text" ? [
-        { label: "转换为表格", icon: "fc-table", run: () => board.convertCard(id, "table") },
-        { label: "转换为脑图", icon: "fc-mindmap", run: () => board.convertCard(id, "mindmap") },
+        { label: t("board.convertToTable"), icon: "fc-table", run: () => board.convertCard(id, "table") },
+        { label: t("board.convertToMindMap"), icon: "fc-mindmap", run: () => board.convertCard(id, "mindmap") },
       ] : []),
-      ...(kind === "table" ? [{ label: "转换为文本", icon: "fc-note", run: () => board.convertCard(id, "note") }] : []),
+      ...(kind === "table" ? [{ label: t("board.convertToNote"), icon: "fc-note", run: () => board.convertCard(id, "note") }] : []),
     ],
-    [{ label: node.type === "group" ? "删除群组" : "删除卡片", icon: "trash-2", key: "Delete", danger: true, run: () => board.remove() }],
+    [{ label: node.type === "group" ? t("board.deleteGroup") : t("board.deleteCard"), icon: "trash-2", key: "Delete", danger: true, run: () => board.remove() }],
   ];
 }
 
@@ -150,43 +151,43 @@ export function selectionMenu(board: Board, ids: string[], spot: PointerLike) {
   const count = board.selectionRoots().length;
   return [
     [
-      { label: "缩放至选区", icon: "fc-fit-selection", key: board.menuKey("fit-selection"), run: () => board.fitSelection() },
-      { label: "适应内容大小", icon: "fc-fit-content", key: board.menuKey("fit-content"), run: () => board.fitSelectedToContent() },
+      { label: t("board.zoomToSelection"), icon: "fc-fit-selection", key: board.menuKey("fit-selection"), run: () => board.fitSelection() },
+      { label: t("board.fitToContent"), icon: "fc-fit-content", key: board.menuKey("fit-content"), run: () => board.fitSelectedToContent() },
     ],
     [
-      { label: "成组", icon: "fc-group", key: board.menuKey("group"), run: () => board.group() },
-      { label: "对齐与排列", icon: "layout-grid", more: true, disabled: count < 2, run: board.menuPanel(spot, "排列", (el) => board.arrangePanel(el)) },
-      { label: "统一尺寸", icon: "scaling", more: true, run: board.menuPanel(spot, "统一尺寸", (el) => board.geometryMenu(el, ids)) },
+      { label: t("board.groupSelection"), icon: "fc-group", key: board.menuKey("group"), run: () => board.group() },
+      { label: t("board.alignAndArrange"), icon: "layout-grid", more: true, disabled: count < 2, run: board.menuPanel(spot, t("board.arrange"), (el) => board.arrangePanel(el)) },
+      { label: t("board.matchDimensions"), icon: "scaling", more: true, run: board.menuPanel(spot, t("board.matchDimensions"), (el) => board.geometryMenu(el, ids)) },
     ],
     [
-      { label: "复制", icon: "copy", key: "Mod+C", run: () => board.menuCopy(false) },
-      { label: "剪切", icon: "scissors", key: "Mod+X", run: () => board.menuCopy(true) },
-      { label: "建副本", icon: "fc-duplicate", key: board.menuKey("duplicate"), run: () => board.duplicate() },
-      ...(board.plainTextOf(nodes) ? [{ label: "复制为纯文本", icon: "fc-copy-text", run: () => board.copyPlainText(nodes) }] : []),
+      { label: t("board.copy"), icon: "copy", key: "Mod+C", run: () => board.menuCopy(false) },
+      { label: t("board.cut"), icon: "scissors", key: "Mod+X", run: () => board.menuCopy(true) },
+      { label: t("board.duplicate"), icon: "fc-duplicate", key: board.menuKey("duplicate"), run: () => board.duplicate() },
+      ...(board.plainTextOf(nodes) ? [{ label: t("board.copyAsPlainText"), icon: "fc-copy-text", run: () => board.copyPlainText(nodes) }] : []),
     ],
     [
-      { label: "置于顶层", icon: "fc-bring-front", run: () => board.reorderCards(ids, true) },
-      { label: "置于底层", icon: "fc-send-back", run: () => board.reorderCards(ids, false) },
+      { label: t("board.bringToFront"), icon: "fc-bring-front", run: () => board.reorderCards(ids, true) },
+      { label: t("board.sendToBack"), icon: "fc-send-back", run: () => board.reorderCards(ids, false) },
     ],
-    [{ label: "删除选中对象", icon: "trash-2", key: "Delete", danger: true, run: () => board.remove() }],
+    [{ label: t("board.deleteSelection"), icon: "trash-2", key: "Delete", danger: true, run: () => board.remove() }],
   ];
 }
 
 export function edgeMenu(board: Board, edge: CanvasEdge, spot: PointerLike) {
   const route = edge.folio?.route || "curve";
-  const routes: [EdgeRoute, string, string][] = [["straight", "直线", "fc-route-straight"], ["curve", "曲线", "fc-route-curve"], ["elbow", "折线", "fc-route-elbow"]];
+  const routes: [EdgeRoute, string, string][] = [["straight", t("board.straightLine"), "fc-route-straight"], ["curve", t("board.curve"), "fc-route-curve"], ["elbow", t("board.elbow"), "fc-route-elbow"]];
   return [
-    [{ label: "反向", icon: "fc-reverse", run: () => board.reverseEdge() }],
+    [{ label: t("board.reverse"), icon: "fc-reverse", run: () => board.reverseEdge() }],
     routes.map(([value, label, icon]) => ({
-      label: "改为" + label, icon, checked: route === value,
+      label: t("board.changeRoute", { route: label }), icon, checked: route === value,
       run: () => board.applyEdge((item) => {
         item.folio.route = value;
         delete item.folio.manualBend;
         delete item.folio.bend;
       }),
     })),
-    [{ label: edge.label ? "编辑标签" : "添加标签", icon: "pencil", more: true, run: board.menuPanel(spot, "编辑标签", (el) => board.edgeLabelMenu(el, edge)) }],
-    [{ label: "删除连线", icon: "trash-2", key: "Delete", danger: true, run: () => board.remove() }],
+    [{ label: edge.label ? t("board.editLabel") : t("board.addLabel"), icon: "pencil", more: true, run: board.menuPanel(spot, t("board.editLabel"), (el) => board.edgeLabelMenu(el, edge)) }],
+    [{ label: t("board.deleteConnection"), icon: "trash-2", key: "Delete", danger: true, run: () => board.remove() }],
   ];
 }
 
@@ -301,20 +302,20 @@ export async function pasteAt(board: Board, at: Point) {
     if (!board.life.signal.aborted)
       board.clip("paste", new win.ClipboardEvent("paste", { clipboardData: data, cancelable: true }), at);
   } catch {
-    if (!board.life.signal.aborted) new Notice("无法读取剪贴板，请使用系统粘贴快捷键。");
+    if (!board.life.signal.aborted) new Notice(t("board.pasteFailed"));
   }
 }
 
 export function menu(board: Board, origin: Origin) {
   const context = !origin.getBoundingClientRect;
   const commands = board.contextCommands();
-  board.showPopover(origin, context ? "选区工具" : "更多画布工具", (el) => {
+  board.showPopover(origin, context ? t("board.selectionTools") : t("board.moreCanvasTools"), (el) => {
     const act = (label: string, run: ()=>boolean|void|Promise<void>, icon?: string|null) => board.menuChoice(el, label, run, icon);
     if (context && commands.sections.length) {
-      for (const command of commands.sections.flat()) {
+      for (const [group, section] of commands.sections.entries()) for (const [index, command] of section.entries()) {
         if (command.disabled) continue;
         const choice = act(command.label, () => {
-          const anchor = board.toolAnchor(command.label);
+          const anchor = board.toolAnchor(command.action ?? group + "-" + index);
           if (!anchor && command.openAt) return command.openAt(origin);
           return command.run(anchor || choice);
         });
@@ -333,22 +334,22 @@ export function askLink(board: Board) {
   new (class extends Modal {
     onOpen() {
       this.modalEl.addClass("fc-link-modal");
-      this.titleEl.setText("网页链接");
+      this.titleEl.setText(t("board.webLink"));
       const form = this.contentEl.createEl("form", { cls: "fc-link-form" });
       const field = form.createDiv({ cls: "fc-link-field" });
       setIcon(field.createSpan({ cls: "fc-link-field-icon" }), "globe");
       const input = field.createEl("input", { type: "text", cls: "fc-link-input", placeholder: "https://example.com" });
-      input.setAttribute("aria-label", "网址");
+      input.setAttribute("aria-label", t("board.url"));
       input.spellcheck = false;
-      const hint = form.createDiv({ cls: "fc-link-hint", text: "粘贴或输入网址，省略 https:// 时会自动补上。" });
+      const hint = form.createDiv({ cls: "fc-link-hint", text: t("board.urlHint") });
       const actions = form.createDiv({ cls: "fc-link-actions" });
-      actions.createEl("button", { text: "取消", type: "button" }).onclick = () => this.close();
-      actions.createEl("button", { text: "添加", type: "submit", cls: "mod-cta" });
+      actions.createEl("button", { text: t("board.cancel"), type: "button" }).onclick = () => this.close();
+      actions.createEl("button", { text: t("board.add"), type: "submit", cls: "mod-cta" });
       input.oninput = () => {
         input.removeAttribute("aria-invalid");
         field.removeClass("is-invalid");
         hint.removeClass("is-error");
-        hint.setText("粘贴或输入网址，省略 https:// 时会自动补上。");
+        hint.setText(t("board.urlHint"));
       };
       form.onsubmit = (event) => {
         event.preventDefault();
@@ -362,7 +363,7 @@ export function askLink(board: Board) {
           input.setAttribute("aria-invalid", "true");
           field.addClass("is-invalid");
           hint.addClass("is-error");
-          hint.setText("请输入完整的网址，例如 example.com 或 https://example.com");
+          hint.setText(t("board.urlError"));
           input.focus();
         }
       };
@@ -372,20 +373,20 @@ export function askLink(board: Board) {
   }
 
 export function contextCommands(board: Board): { mode: string, sections: (ToolCommand & {openAt?:(anchor:Origin)=>void})[][] } {
-  const createCopy = { label: "建副本", icon: "copy", run: () => board.duplicate() };
+  const createCopy = { label: t("board.duplicate"), icon: "copy", run: () => board.duplicate() };
   const erase = (label: string) => ({
     label, icon: "trash-2", run: () => board.remove(), compact: true, danger: true,
   });
-  const connect = { label: "连线", icon: "fc-connect", run: () => board.connectSelection() };
+  const connect = { label: t("board.connection"), icon: "fc-connect", run: () => board.connectSelection() };
   const edge = board.activeEdge && allEdges(board.data).find((item) => item.id === board.activeEdge);
   if (edge) {
     return {
       mode: "edge",
       sections: [[
-        board.popupTool("连线路径", "spline", (el) => board.routeMenu(el)),
-        board.popupTool("线条样式", "sliders-horizontal", (el) => board.styleMenu(el, edge)),
-        board.popupTool("编辑标签", "pencil", (el) => board.edgeLabelMenu(el, edge)),
-      ], [erase("删除连线")]],
+        board.popupTool(t("board.connectionPath"), "spline", (el) => board.routeMenu(el)),
+        board.popupTool(t("board.lineStyle"), "sliders-horizontal", (el) => board.styleMenu(el, edge)),
+        board.popupTool(t("board.editLabel"), "pencil", (el) => board.edgeLabelMenu(el, edge)),
+      ], [erase(t("board.deleteConnection"))]],
     };
   }
   if (board.selected.size > 1) {
@@ -393,17 +394,17 @@ export function contextCommands(board: Board): { mode: string, sections: (ToolCo
     return {
       mode: "multiple",
       sections: [[
-        board.popupTool("对齐", "align-horizontal-justify-start", (el) => board.arrangeMenu(el, false), count < 2),
-        board.popupTool("分布", "align-horizontal-distribute-center", (el) => board.arrangeMenu(el, true), count < 3),
-        board.popupTool("排列", "layout-grid", el => board.arrangePanel(el), count < 2),
-        { label: "群组", icon: "fc-group", run: () => board.group() },
+        board.popupTool(t("board.align"), "align-horizontal-justify-start", (el) => board.arrangeMenu(el, false), count < 2),
+        board.popupTool(t("board.distribute"), "align-horizontal-distribute-center", (el) => board.arrangeMenu(el, true), count < 3),
+        board.popupTool(t("board.arrange"), "layout-grid", el => board.arrangePanel(el), count < 2),
+        { label: t("board.group"), icon: "fc-group", run: () => board.group() },
       ], [
-        board.popupTool("批量改色", "palette", el => board.batchColors(el)),
+        board.popupTool(t("board.changeColors"), "palette", el => board.batchColors(el)),
         ...(board.selected.size === 2 ? [connect] : []),
       ], [
-        board.popupTool("统一尺寸", "scaling", (el) => board.geometryMenu(el, [...board.selected])),
+        board.popupTool(t("board.matchDimensions"), "scaling", (el) => board.geometryMenu(el, [...board.selected])),
         createCopy,
-        erase("删除选中对象"),
+        erase(t("board.deleteSelection")),
       ]],
     };
   }
@@ -424,9 +425,9 @@ export function contextCommands(board: Board): { mode: string, sections: (ToolCo
       tools.filter((command) => command.part !== "style"),
       [...tools.filter((command) => command.part === "style"), connect],
       [
-        board.popupTool("图层与尺寸", "layers", (el) => board.geometryMenu(el, [item.node.id])),
+        board.popupTool(t("board.layersAndDimensions"), "layers", (el) => board.geometryMenu(el, [item.node.id])),
         createCopy,
-        erase("删除卡片"),
+        erase(t("board.deleteCard")),
       ],
     ].filter((section) => section.length),
   };
@@ -434,14 +435,14 @@ export function contextCommands(board: Board): { mode: string, sections: (ToolCo
 
 export function arrangeMenu(board: Board, el: HTMLElement, distribute: boolean) {
   const choices: [string,"x"|"y",number?][] = distribute ? [
-    ["水平分布", "x"], ["垂直分布", "y"],
+    [t("board.distributeHorizontally"), "x"], [t("board.distributeVertically"), "y"],
   ] : [
-    ["左对齐", "x", 0], ["水平居中", "x", 0.5], ["右对齐", "x", 1],
-    ["顶端对齐", "y", 0], ["垂直居中", "y", 0.5], ["底端对齐", "y", 1],
+    [t("board.alignLeft"), "x", 0], [t("board.centerHorizontally"), "x", 0.5], [t("board.alignRight"), "x", 1],
+    [t("board.alignTop"), "y", 0], [t("board.centerVertically"), "y", 0.5], [t("board.alignBottom"), "y", 1],
   ];
   const rows = distribute ? [choices] : [choices.slice(0, 3), choices.slice(3)];
   rows.forEach((row, index) => optionStrip(el, {
-    title: distribute ? "分布" : index ? "纵向" : "横向",
+    title: distribute ? t("board.distribute") : index ? t("board.vertical") : t("board.horizontal"),
     options: row.map(([label, axis, fraction]) => ({
       value: label, label, art: distribute ? art.distribute(axis) : art.align(axis, fraction ?? 0),
     })),
@@ -461,8 +462,8 @@ export function routeMenu(board: Board, el: HTMLElement) {
   };
   const edge = allEdges(board.data).find((item) => item.id === board.activeEdge);
   optionStrip(el, {
-    title: "路径", field: "route", value: edge?.folio?.route || "", tiles: true,
-    options: [["straight", "直线"], ["curve", "曲线"], ["elbow", "折线"]]
+    title: t("board.path"), field: "route", value: edge?.folio?.route || "", tiles: true,
+    options: [["straight", t("board.straightLine")], ["curve", t("board.curve")], ["elbow", t("board.elbow")]]
       .map(([value, label]) => ({ value, label, art: art.route(value), text: label })),
     onChange: (route) => board.applyEdge((item) => {
       if (!isEdgeRoute(route)) return;
@@ -471,7 +472,7 @@ export function routeMenu(board: Board, el: HTMLElement) {
     }),
   });
   optionStrip(el, {
-    options: [{ value: "reset", label: "复位弯折", art: art.resetBend(), text: "复位弯折" }],
+    options: [{ value: "reset", label: t("board.resetBends"), art: art.resetBend(), text: t("board.resetBends") }],
     onChange: () => { board.applyEdge(reset); return false; },
   });
 }
@@ -482,7 +483,7 @@ export function styleMenu(board: Board, el: HTMLElement, edge: CanvasEdge) {
     section.createDiv({ cls: "fc-popover-caption", text: label });
     return section;
   };
-  const colors = part("颜色").createDiv({ cls: "fc-edge-swatches" });
+  const colors = part(t("board.color")).createDiv({ cls: "fc-edge-swatches" });
   const swatches: [HTMLButtonElement,string][] = [];
   const colorKey = (color: string, palette?: string) => (color || "") + "|" + (palette === "light" && /^[1-6]$/.test(color) ? "light" : "");
   const markColor = (key: string) => {
@@ -506,18 +507,18 @@ export function styleMenu(board: Board, el: HTMLElement, edge: CanvasEdge) {
       swatches.push([button, key]);
     }
   };
-  addColors("light", ["白", "灰", "雾蓝", "鼠尾草绿", "灰紫", "暖沙", "石墨灰"], inks);
-  addColors("classic", ["红", "橙", "黄", "绿", "青", "紫"], classic);
+  addColors("light", [t("board.white"), t("board.gray"), t("board.mistBlue"), t("board.sageGreen"), t("board.grayViolet"), t("board.warmSand"), t("board.graphiteGray")], inks);
+  addColors("classic", [t("board.red"), t("board.orange"), t("board.yellow"), t("board.green"), t("board.teal"), t("board.purple")], classic);
   markColor(colorKey(edge.color ?? "", edge.folio?.palette));
-  const line = part("线条");
+  const line = part(t("board.line"));
   optionStrip(line, {
-    title: "粗细", field: "edgeWidth", value: edge.folio?.width ?? 2,
+    title: t("board.weight"), field: "edgeWidth", value: edge.folio?.width ?? 2,
     options: [1, 2, 3, 4, 6].map((width) => ({ value: width, label: width + " px", art: art.weight(width) })),
     onChange: (width) => board.applyEdge((item) => { item.folio.width = width; }),
   });
   optionStrip(line, {
-    title: "线型", field: "edgeDash", value: edge.folio?.dash ? "dashed" : "solid",
-    options: [["solid", "实线"], ["dashed", "虚线"]].map(([value, label]) => ({ value, label, art: art.dash(value === "dashed") })),
+    title: t("board.pattern"), field: "edgeDash", value: edge.folio?.dash ? "dashed" : "solid",
+    options: [["solid", t("board.solid")], ["dashed", t("board.dashed")]].map(([value, label]) => ({ value, label, art: art.dash(value === "dashed") })),
     onChange: (value) => board.applyEdge((item) => {
       if (value === "dashed") item.folio.dash = true;
       else delete item.folio.dash;
@@ -525,8 +526,8 @@ export function styleMenu(board: Board, el: HTMLElement, edge: CanvasEdge) {
   });
   const arrows = `${(edge.fromEnd ?? "none") === "arrow" ? 1 : 0}${(edge.toEnd ?? "arrow") === "arrow" ? 1 : 0}`;
   optionStrip(line, {
-    title: "箭头", field: "edgeArrows", value: arrows,
-    options: [["00", "无箭头"], ["01", "终点箭头"], ["10", "起点箭头"], ["11", "双向箭头"]]
+    title: t("board.arrows"), field: "edgeArrows", value: arrows,
+    options: [["00", t("board.noArrows")], ["01", t("board.arrowAtEnd")], ["10", t("board.arrowAtStart")], ["11", t("board.arrowsAtBothEnds")]]
       .map(([value, label]) => ({ value, label, art: art.arrows(value[0] === "1", value[1] === "1") })),
     onChange: (value) => board.applyEdge((item) => {
       item.fromEnd = value[0] === "1" ? "arrow" : "none";
@@ -537,10 +538,10 @@ export function styleMenu(board: Board, el: HTMLElement, edge: CanvasEdge) {
 
 export function edgeLabelMenu(board: Board, el: HTMLElement, selected: CanvasEdge) {
   const form = el.createEl("form", { cls: "fc-tool-form" });
-  const label = form.createEl("label", { text: "连线标签" });
+  const label = form.createEl("label", { text: t("board.connectionLabel") });
   const input = label.createEl("input", { type: "text" });
   input.value = selected.label || "";
-  form.createEl("button", { type: "submit", text: "应用" });
+  form.createEl("button", { type: "submit", text: t("board.apply") });
   form.onsubmit = (e) => {
     e.preventDefault();
     board.closePopover(true);
@@ -564,16 +565,16 @@ export function geometryMenu(board: Board, el: HTMLElement, ids: string[]) {
     const label = form.createEl("label", { text: caption });
     const field = label.createEl("input", { type: "number" });
     if (nodes.every((item) => item[key] === node[key])) field.value = String(node[key]);
-    else field.placeholder = "保持各自尺寸";
+    else field.placeholder = t("board.keepIndividualSizes");
     field.min = String(min);
     field.step = "any";
     field.required = single;
     return field;
   };
-  const width = inputFor("宽度", "width", 45);
-  const height = inputFor("高度", "height", 30);
-  form.createEl("button", { type: "submit", text: "应用" });
-  const fit = board.menuChoice(el, "适应内容大小", () => board.fitSelectedToContent(ids), "fc-fit-content");
+  const width = inputFor(t("board.width"), "width", 45);
+  const height = inputFor(t("board.height"), "height", 30);
+  form.createEl("button", { type: "submit", text: t("board.apply") });
+  const fit = board.menuChoice(el, t("board.fitToContent"), () => board.fitSelectedToContent(ids), "fc-fit-content");
   fit.classList.add("fc-fit-content-choice");
   const combo = board.shortcuts.get("fit-content");
   if (combo) fit.createSpan({ cls: "fc-menu-key", text: formatCombo(combo) });
@@ -599,8 +600,8 @@ export function geometryMenu(board: Board, el: HTMLElement, ids: string[]) {
   // Top-level node order controls stacking for cards. Columns use order for ownership.
   if (single && node.type !== "group") {
     optionStrip(el, {
-      title: "图层", tiles: true,
-      options: [["front", "置顶"], ["back", "置底"]].map(([value, label]) => ({ value, label, art: art.layer(value === "front"), text: label })),
+      title: t("board.layer"), tiles: true,
+      options: [["front", t("board.front")], ["back", t("board.back")]].map(([value, label]) => ({ value, label, art: art.layer(value === "front"), text: label })),
       onChange: (value) => {
         board.closePopover(true);
         board.reorderCard(node.id, value === "front");

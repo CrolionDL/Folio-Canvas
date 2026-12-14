@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import type { PenStroke, Point, CanvasNode, DrawingStroke, DrawingPoint, RenderedStroke } from "../types/canvas.ts";
 
 type StoredDrawing = CanvasNode & {folio: {strokes: DrawingStroke[]}};
@@ -222,7 +223,7 @@ function appendStroke(node: CanvasNode, stroke: PenStroke, { scaled = false }: {
 }
 
 /**
- * One more stroke on a drawing that was resized ("继续画" on a scaled sketch): the stroke goes into
+ * One more stroke on a drawing that was resized ("Continue drawing" on a scaled sketch): the stroke goes into
  * the drawing's own units, so the earlier ink keeps its scale and place.
  */
 function appendScaled(node: StoredDrawing, stroke: PenStroke, vw: number, vh: number) {
@@ -255,7 +256,7 @@ function renderDrawing(body: HTMLElement, node: CanvasNode) {
   const height = Number(node.folio?.vh) || node.height;
   drawing.setAttribute("viewBox", `0 0 ${width} ${height}`);
   drawing.setAttribute("preserveAspectRatio", "none");
-  drawing.setAttribute("aria-label", "画笔笔迹");
+  drawing.setAttribute("aria-label", t("widget.penStrokes"));
   for (const stroke of drawingStrokes(node)) {
     const path = doc.createElementNS(NS, "path");
     setStroke(path, stroke);

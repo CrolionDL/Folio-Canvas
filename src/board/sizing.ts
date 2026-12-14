@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { extractTopic, graftTopic, mindmapFromTopic, mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
 import { columnContents, layoutColumns } from "../layout/columns.ts";
 import { fitGroups, groupMembers } from "../layout/groups.ts";
@@ -109,12 +110,12 @@ export function growToText(board: Board, id: string) {
 
 export function mountResizeHandles(board: Board, parent: HTMLElement, id?: string) {
   for (const [side, label] of [
-    ["se", "右下角"], ["s", "下边"], ["sw", "左下角"], ["w", "左边"],
-    ["nw", "左上角"], ["n", "上边"], ["ne", "右上角"], ["e", "右边"],
+    ["se", t("board.bottomRight")], ["s", t("board.bottomEdge")], ["sw", t("board.bottomLeft")], ["w", t("board.leftEdge")],
+    ["nw", t("board.topLeft")], ["n", t("board.topEdge")], ["ne", t("board.topRight")], ["e", t("board.rightEdge")],
   ]) {
     const handle = parent.createDiv({ cls: "fc-resize" });
     handle.dataset.side = side;
-    handle.setAttribute("aria-label", "调整" + label + "大小");
+    handle.setAttribute("aria-label", t("board.resize", { side: label }));
     handle.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || board.space || board.penMode || board.connecting) return;
       e.stopPropagation();

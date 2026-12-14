@@ -2,7 +2,7 @@
 
 Structured boards for Obsidian. Folio Canvas opens the `.canvas` files already in your vault and adds mind maps, Markdown tables, Kanban boards, calendars and freehand drawing, while the files stay readable by Obsidian's built-in Canvas.
 
-> Desktop only. The interface is in Simplified Chinese for now.
+> Desktop only. Available in English and Simplified Chinese.
 
 [简体中文](#简体中文)
 
@@ -17,8 +17,16 @@ Structured boards for Obsidian. Folio Canvas opens the `.canvas` files already i
 ## Getting started
 
 1. Install **Folio Canvas** from *Settings → Community plugins* and enable it.
-2. Right-click a `.canvas` file and choose 「用 Folio Canvas 打开」 (Open with Folio Canvas).
+2. Right-click a `.canvas` file and choose **Open with Folio Canvas**.
 3. Place cards from the floating toolbar. Use the split and more options menu to open the built-in Canvas. It may rewrite the file even without edits. Test on a copy first.
+
+## Language
+
+Open **Settings → Folio Canvas → Language** to follow Obsidian or choose English or Simplified Chinese. By default, all Chinese variants, including Traditional Chinese, use Simplified Chinese. Other languages use English.
+
+Open boards update when you switch languages. If you are editing, finish or cancel the edit to let the board redraw. Calendars always start on Monday. Dates and name sorting follow the interface language.
+
+New canvases and cards use the current language for their default names and headings. Switching languages leaves existing content, including swatch names and calendar titles, unchanged.
 
 ## Files and privacy
 
@@ -54,6 +62,14 @@ Folio Canvas 让 Obsidian 的画布支持结构化内容：直接打开库里已
 1. 在「设置 → 第三方插件」中安装并启用 **Folio Canvas**。
 2. 在文件列表右键点击画布，选择「用 Folio Canvas 打开」。
 3. 从右侧浮动工具栏放置卡片。标题栏「分屏与更多选项」可切回原生画布。即使不编辑，原生画布也可能写回文件，建议先用副本测试。
+
+### 界面语言
+
+在「设置 → Folio Canvas → 语言」中选择跟随 Obsidian、English 或简体中文。默认跟随 Obsidian。宿主为中文（含繁体中文）时显示简体中文，其他语言显示英文。
+
+切换后已打开的画布会刷新。正在编辑时，完成或取消编辑后再刷新。日历始终从周一开始，日期显示和名称排序跟随界面语言。
+
+新建画布和卡片时，默认名称、标题和表头使用当时的界面语言。切换语言会保留已有内容，包括文件里保存的色卡名称和日历标题。
 
 ### 文件与隐私
 

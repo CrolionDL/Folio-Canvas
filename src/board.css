@@ -816,7 +816,7 @@
 /* A note that a dragged text card will merge into. */
 .fc-frame.fc-merge-target { outline: 2px solid var(--interactive-accent); outline-offset: 3px; border-radius: 9px; }
 .fc-frame.fc-merge-target::after {
-  content: '放开以并入文本';
+  content: attr(data-label);
   position: absolute;
   left: 50%;
   bottom: calc(100% + 8px);
@@ -841,7 +841,7 @@
   z-index: 6;
 }
 .fc-connect-dots[hidden] { display: none; }
-/* The connection point on a card's edge (边框连线点): a small ring with a soft halo. */
+/* The connection point on a card's edge (Connection points): a small ring with a soft halo. */
 .fc-connect-dot {
   position: absolute;
   width: calc(10px / var(--fc-zoom, 1));
@@ -1091,7 +1091,7 @@
 .fc-crop-bar button.fc-crop-action.mod-cta { color: var(--text-on-accent); background: var(--interactive-accent); }
 .fc-crop-bar button.fc-crop-action.mod-cta:hover { background: var(--interactive-accent-hover); }
 
-/* 继续画: the drawing that pen strokes go into. */
+/* Continue drawing: the drawing that pen strokes go into. */
 .fc-frame.is-pen-target {
   outline: calc(1.5px / var(--fc-zoom, 1)) dashed color-mix(in srgb, var(--interactive-accent) 75%, transparent);
   outline-offset: calc(6px / var(--fc-zoom, 1));
@@ -1199,7 +1199,7 @@
 .fc-link-hint.is-error { color: var(--text-error); }
 .fc-link-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 
-/* Menu choices with a card icon on the left (更多, the board menu). */
+/* Menu choices with a card icon on the left (More, the board menu). */
 .fc-tool-popover button.fc-menu-choice.has-icon { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; padding: 5px 12px 5px 8px; text-align: start; }
 .fc-menu-choice.has-icon .fc-tool-icon { display: inline-flex; flex: none; width: 18px; height: 18px; color: var(--text-muted); }
 .fc-menu-choice.has-icon .fc-tool-icon svg { width: 18px; height: 18px; }
@@ -1222,7 +1222,7 @@
 }
 .tooltip.fc-tooltip::before { display: none; }
 
-/* 应用 in the size form: a quiet accent button rather than the host's grey slab. */
+/* Apply in the size form: a quiet accent button rather than the host's grey slab. */
 .fc-tool-popover .fc-dimension-form button[type="submit"] {
   height: 30px; border: 0; border-radius: 8px; box-shadow: none;
   background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
@@ -1325,7 +1325,7 @@
 .fc-stage button.fc-column-add-tab:hover { background: color-mix(in srgb, var(--interactive-accent) 20%, var(--background-primary)); }
 .fc-stage button.fc-column-add-tab svg { width: 13px; height: 13px; }
 
-/* 适应内容大小 in the size panel: a row of its own, its key at the far end. */
+/* Fit to content in the size panel: a row of its own, its key at the far end. */
 .fc-tool-popover button.fc-fit-content-choice { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .fc-tool-popover button.fc-fit-content-choice .fc-menu-key { margin-left: auto; color: var(--text-faint); font-size: 11px; }
 
@@ -1352,7 +1352,7 @@
 .fc-tool-popover.fc-context-menu button.fc-menu-create-tool:focus-visible { background: var(--background-modifier-hover); color: var(--text-normal); }
 .fc-tool-popover.fc-context-menu button.fc-menu-create-tool > svg { width: 20px; height: 20px; }
 
-/* 背景: ground swatches, and the hidden system picker behind 自定义. */
+/* Background: ground swatches, and the hidden system picker behind Custom. */
 .fc-ground-swatch { width: 22px; height: 22px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover); }
 .fc-ground-swatch.is-custom:not([style*="background"]) {
   background: conic-gradient(#e26d6d, #e6b84f, #7bbf6a, #5aa7d6, #9a7be0, #e26d6d);

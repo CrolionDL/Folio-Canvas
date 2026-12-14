@@ -1,3 +1,4 @@
+import { t, locale } from "../i18n/index.ts";
 import { versionIssue } from "../core/schema.ts";
 import { trackCardDrag } from "./drag.ts";
 import { string } from "../core/values.ts";
@@ -121,7 +122,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const current = topicRects.get(id);
     if (!current) return false;
     selectTopic(id);
-    return startEditor(current.contents, current.topic.text, '编辑思维导图主题',
+    return startEditor(current.contents, current.topic.text, t("card.editMindMapTopic"),
       (text) => changeTopic(id, 'text', text), { topicId: id, selectAll });
   }
 
@@ -214,12 +215,15 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     };
     ctx.trackTopic(event, (pointer) => {
       if (moved(pointer)) {
-        ghost ??= element(dom.body, 'div', 'folio-topic-ghost', origin.topic.text.trim() || '空白主题');
+        ghost ??= element(dom.body, 'div', 'folio-topic-ghost', origin.topic.text.trim() || t("card.emptyTopic"));
         ghost.style.left = `${pointer.clientX + 14}px`;
         ghost.style.top = `${pointer.clientY + 10}px`;
       }
       const target = targetAt(pointer);
-      if (ghost) ghost.dataset.mode = target ? 'attach' : host.contains(dom.elementFromPoint(pointer.clientX, pointer.clientY)) ? 'stay' : 'split';
+      if (ghost) {
+        ghost.dataset.mode = target ? 'attach' : host.contains(dom.elementFromPoint(pointer.clientX, pointer.clientY)) ? 'stay' : 'split';
+        ghost.dataset.label = target ? t("card.moveInto") : t("card.split");
+      }
       if (target === marked) return;
       clear();
       marked = target;
@@ -364,7 +368,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const entry = mm?.boundaries?.find((item) => validExtra(item) && item.id === id);
     if (!entry) return false;
     if (!ctx.selected) ctx.select?.();
-    return startEditor(label, typeof entry.label === 'string' ? entry.label : '', '编辑外框标题',
+    return startEditor(label, typeof entry.label === 'string' ? entry.label : '', t("card.editBoundaryTitle"),
       (text) => changeExtra('boundaries', id, { label: text.trim() || undefined }), { singleLine: true });
   }
 
@@ -372,20 +376,20 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   function extraControls(drawer: HTMLElement, mm: MindmapData, topic: MindmapTopic) {
     const own = summaryOfTopic(mm, topic.id);
     if (!own) {
-      element(drawer, 'div', 'folio-popover-label', '外框与概要');
+      element(drawer, 'div', 'folio-popover-label', t("card.boundariesAndSummaries"));
       optionStrip(drawer, {
         field: 'mapExtra', tiles: true,
         options: [
-          { value: 'boundary', label: '添加外框', art: art.boundary(), text: '添加外框' },
-          { value: 'summary', label: '添加概要', art: art.summary(), text: '添加概要' },
+          { value: 'boundary', label: t("card.addBoundary"), art: art.boundary(), text: t("card.addBoundary") },
+          { value: 'summary', label: t("card.addSummary"), art: art.summary(), text: t("card.addSummary") },
         ],
         onChange: (value) => { addMapExtra(value); return false; },
       });
     }
     const covers = (entry: MindmapExtra) => extraRun(mm, entry)?.topics.some((item) => item.id === topic.id);
     const spans = (parent: HTMLElement, field: ExtraField, entry: MindmapExtra) => optionStrip(parent, {
-      title: '范围', field: field === 'boundaries' ? 'boundarySpan' : 'summarySpan', tiles: true,
-      options: [['grow-start', '含前一项'], ['grow-end', '含后一项'], ['shrink-start', '去掉首项'], ['shrink-end', '去掉末项']]
+      title: t("card.range"), field: field === 'boundaries' ? 'boundarySpan' : 'summarySpan', tiles: true,
+      options: [['grow-start', t("card.includePreviousItem")], ['grow-end', t("card.includeNextItem")], ['shrink-start', t("card.excludeFirstItem")], ['shrink-end', t("card.excludeLastItem")]]
         .map(([value, label]) => ({ value, label, art: art.span(value), text: label })),
       onChange: (value) => { changeExtra(field, entry.id, value); return false; },
     });
@@ -393,29 +397,29 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     for (const entry of own ? [] : boundaries) {
       const section = element(drawer, 'div', 'folio-map-extra');
       section.dataset.boundaryId = entry.id;
-      element(section, 'div', 'folio-popover-label', '外框');
+      element(section, 'div', 'folio-popover-label', t("card.boundary"));
       const title = control(element(section, 'input', 'folio-map-extra-title'));
       title.type = 'text';
-      title.placeholder = '外框标题（可留空）';
+      title.placeholder = t("card.boundaryTitleOptional");
       title.value = typeof entry.label === 'string' ? entry.label : '';
-      title.setAttribute('aria-label', '外框标题');
+      title.setAttribute('aria-label', t("card.boundaryTitle"));
       title.addEventListener('change', () => changeExtra('boundaries', entry.id, { label: title.value.trim() || undefined }));
       title.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' && !event.isComposing) title.blur();
       });
       optionStrip(section, {
-        title: '线型', field: 'boundaryDash', value: entry.dash && ['solid', 'dotted'].includes(entry.dash) ? entry.dash : 'dashed', tiles: true,
-        options: [['dashed', '虚线'], ['dotted', '点线'], ['solid', '实线']]
+        title: t("card.lineStyle"), field: 'boundaryDash', value: entry.dash && ['solid', 'dotted'].includes(entry.dash) ? entry.dash : 'dashed', tiles: true,
+        options: [['dashed', t("card.dashed")], ['dotted', t("card.dotted")], ['solid', t("card.solid")]]
           .map(([value, label]) => ({ value, label, art: art.border(value), text: label })),
         onChange: (value) => changeExtra('boundaries', entry.id, { dash: value === 'solid' || value === 'dotted' ? value : undefined }),
       });
       optionStrip(section, {
-        title: '填充', field: 'boundaryFill', value: entry.fill === 'none' ? 'none' : 'tint', tiles: true,
-        options: [['tint', '淡色'], ['none', '无']].map(([value, label]) => ({ value, label, art: art.tint(value === 'tint'), text: label })),
+        title: t("card.fill"), field: 'boundaryFill', value: entry.fill === 'none' ? 'none' : 'tint', tiles: true,
+        options: [['tint', t("card.light")], ['none', t("card.none")]].map(([value, label]) => ({ value, label, art: art.tint(value === 'tint'), text: label })),
         onChange: (value) => changeExtra('boundaries', entry.id, { fill: value === 'none' ? 'none' : undefined }),
       });
       spans(section, 'boundaries', entry);
-      const remove = button(section, '删除外框', () => {
+      const remove = button(section, t("card.removeBoundary"), () => {
         closeTools();
         changeExtra('boundaries', entry.id, 'delete');
         focusTopic(topic.id);
@@ -426,9 +430,9 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     for (const entry of summaries) {
       const section = element(drawer, 'div', 'folio-map-extra');
       section.dataset.summaryId = entry.id;
-      element(section, 'div', 'folio-popover-label', own ? '概要范围' : `概要：${entry.topic.text.trim().slice(0, 24) || '空白概要'}`);
+      element(section, 'div', 'folio-popover-label', own ? t("card.summaryRange") : t("card.summary", { title: entry.topic.text.trim().slice(0, 24) || t("card.blankSummary") }));
       spans(section, 'summaries', entry);
-      const remove = button(section, '删除概要', () => {
+      const remove = button(section, t("card.deleteSummary"), () => {
         closeTools();
         changeExtra('summaries', entry.id, 'delete');
         focusTopic(own ? extraRun(mm, own)?.topics[0]?.id : topic.id);
@@ -438,38 +442,38 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   }
 
   function topicActions(drawer: HTMLElement, mm: MindmapData, topic: MindmapTopic) {
-    const label = topic.text.trim().replace(/\s+/g, ' ') || '空白主题';
+    const label = topic.text.trim().replace(/\s+/g, ' ') || t("card.emptyTopic");
     element(drawer, 'p', 'folio-topic-selection', label);
     if (summaryOfTopic(mm, topic.id)) {
       const actions = element(drawer, 'div', 'folio-topic-commands');
-      button(actions, '编辑概要', () => editTopic(topic.id));
+      button(actions, t("card.editSummary"), () => editTopic(topic.id));
       extraControls(drawer, mm, topic);
       return;
     }
     const actions = element(drawer, 'div', 'folio-topic-commands');
-    button(actions, '编辑主题', () => editTopic(topic.id));
-    button(actions, '添加子主题', () => changeTopic(topic.id, 'add', '新主题', { editNew: true }));
+    button(actions, t("card.editTopic"), () => editTopic(topic.id));
+    button(actions, t("card.addChildTopic"), () => changeTopic(topic.id, 'add', t("card.newTopic"), { editNew: true }));
     const match = findTopic(mm.root, topic.id);
     if (!match?.parent) {
       extraControls(drawer, mm, topic);
       return;
     }
-    button(actions, '添加同级主题', () => changeTopic(topic.id, 'sibling', '新主题', { editNew: true }));
-    const remove = button(actions, '删除分支', () => {
+    button(actions, t("card.addSiblingTopic"), () => changeTopic(topic.id, 'sibling', t("card.newTopic"), { editNew: true }));
+    const remove = button(actions, t("card.deleteBranch"), () => {
       closeTools();
       changeTopic(topic.id, 'delete', undefined, { focus: true });
-    }, null, '删除主题及其分支');
+    }, null, t("card.deleteTopicAndItsBranches"));
     remove.dataset.danger = 'true';
     const candidates = [...topicRects.values()].filter((item) => item.topic.id !== match.parent?.id
       && !findTopic(match.topic, item.topic.id));
     const options = candidates.map((item) =>
-      [item.topic.id, item.topic.text.trim().replace(/\s+/g, ' ').slice(0, 42) || '空白主题']);
-    const list = selectField(drawer, '移动到', [['', options.length ? '选择新父主题' : '暂无可选主题'], ...options], '', (id) => {
+      [item.topic.id, item.topic.text.trim().replace(/\s+/g, ' ').slice(0, 42) || t("card.emptyTopic")]);
+    const list = selectField(drawer, t("card.moveTo"), [['', options.length ? t("card.chooseNewParentTopic") : t("card.noTopicsAvailable")], ...options], '', (id) => {
       if (!id) return;
       closeTools();
       changeTopic(topic.id, 'move', id, { focus: true });
     });
-    list.setAttribute('aria-label', '选择主题的新父主题');
+    list.setAttribute('aria-label', t("card.chooseAParentForThisTopic"));
     list.disabled = !options.length;
     extraControls(drawer, mm, topic);
   }
@@ -478,8 +482,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const setFolioField = (field: string, value: string|boolean|number) => node.folio?.[field] === value || patchFolio({ [field]: value });
     const framed = () => node.folio?.showName !== false;
     optionStrip(drawer, {
-      title: '尺寸', field: 'imageSize', tiles: true,
-      options: ([[1, '原尺寸'], [0.75, '75%'], [0.5, '50%'], [0.25, '25%']] as [number,string][])
+      title: t("card.size"), field: 'imageSize', tiles: true,
+      options: ([[1, t("card.originalSize")], [0.75, '75%'], [0.5, '50%'], [0.25, '25%']] as [number,string][])
         .map(([value, label]) => ({ value, label, art: art.size(value), text: label })),
       onChange: (value) => {
         const picture = (card?.querySelector('.folio-file-preview') as HTMLImageElement);
@@ -499,27 +503,27 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       },
     });
     optionStrip(drawer, {
-      title: '比例', field: 'lockRatio', value: locksRatio(node), tiles: true,
-      options: ([[true, '锁定'], [false, '自由']] as [boolean, string][]).map(([value, label]) => ({ value, label, art: art.ratio(value), text: label })),
+      title: t("card.aspectRatio"), field: 'lockRatio', value: locksRatio(node), tiles: true,
+      options: ([[true, t("card.locked")], [false, t("card.free")]] as [boolean, string][]).map(([value, label]) => ({ value, label, art: art.ratio(value), text: label })),
       onChange: (value) => setFolioField('lockRatio', value),
     });
     const { radius, shadow } = node.folio || {};
     optionStrip(drawer, {
-      title: '圆角', field: 'radius', value: typeof radius === 'number' && RADII.includes(radius) ? radius : 7, tiles: true,
-      options: ([[0, '直角'], [7, '标准'], [14, '圆润'], [24, '大圆角']] as [number, string][])
+      title: t("card.corners"), field: 'radius', value: typeof radius === 'number' && RADII.includes(radius) ? radius : 7, tiles: true,
+      options: ([[0, t("card.square")], [7, t("card.standard")], [14, t("card.rounded")], [24, t("card.extraRounded")]] as [number, string][])
         .map(([value, label]) => ({ value, label, art: art.radius(Math.min(value, 12)), text: label })),
       onChange: (value) => setFolioField('radius', value),
     });
     optionStrip(drawer, {
-      title: '阴影', field: 'shadow', value: shadow && SHADOWS.includes(shadow) ? shadow : 'none', tiles: true,
-      options: [['none', '无'], ['soft', '柔和'], ['lifted', '浮起']]
+      title: t("card.shadow"), field: 'shadow', value: shadow && SHADOWS.includes(shadow) ? shadow : 'none', tiles: true,
+      options: [['none', t("card.none")], ['soft', t("card.soft")], ['lifted', t("card.raised")]]
         .map(([value, label], level) => ({ value, label, art: art.shadow(level), text: label })),
       onChange: (value) => setFolioField('shadow', value),
     });
     flipStrip(drawer);
     optionStrip(drawer, {
-      title: '文件名', field: 'showName', value: framed(), tiles: true,
-      options: ([[true, '显示'], [false, '隐藏']] as [boolean, string][]).map(([value, label]) => ({ value, label, art: art.caption(value), text: label })),
+      title: t("card.fileName"), field: 'showName', value: framed(), tiles: true,
+      options: ([[true, t("card.show")], [false, t("card.hide")]] as [boolean, string][]).map(([value, label]) => ({ value, label, art: art.caption(value), text: label })),
       onChange: (value) => {
         const fields = { showName: value };
         // Keep the picture the same size when its frame comes or goes.
@@ -535,15 +539,15 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   /** Two toggles: mirror left to right, and upside down. */
   function flipStrip(drawer: HTMLElement) {
     const block = element(drawer, 'div', 'fc-option-block');
-    element(block, 'div', 'fc-option-title', '翻转');
+    element(block, 'div', 'fc-option-title', t("card.flip"));
     const strip = element(block, 'div', 'fc-option-strip');
     strip.setAttribute('role', 'group');
-    strip.setAttribute('aria-label', '翻转');
+    strip.setAttribute('aria-label', t("card.flip"));
     strip.dataset.appearanceField = 'flip';
     strip.dataset.stretch = 'true';
     strip.dataset.tiles = 'true';
     strip.dataset.columns = '2';
-    for (const [axis, field, label] of [['h', 'flipH', '水平翻转'], ['v', 'flipV', '垂直翻转']]) {
+    for (const [axis, field, label] of [['h', 'flipH', t("card.flipHorizontally")], ['v', 'flipV', t("card.flipVertically")]]) {
       const toggle = element(strip, 'button', 'fc-option');
       toggle.type = 'button';
       toggle.dataset.value = axis;
@@ -564,14 +568,14 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   /** The picture's link (shown as a strip above it), typed or pasted. */
   function linkField(drawer: HTMLElement) {
     const block = element(drawer, 'div', 'fc-option-block');
-    element(block, 'div', 'fc-option-title', '链接');
+    element(block, 'div', 'fc-option-title', t("card.link"));
     const row = element(block, 'div', 'folio-media-link-field');
     ctx.icon?.(row, 'globe');
     const input = control(element(row, 'input', 'folio-media-link-input'));
     input.type = 'url';
-    input.placeholder = '粘贴网址，回车保存';
+    input.placeholder = t("card.pasteUrlAndPressEnterTo");
     input.value = string(node.folio?.link);
-    input.setAttribute('aria-label', '图片链接');
+    input.setAttribute('aria-label', t("card.imageLink"));
     const save = () => {
       let url = input.value.trim();
       if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
@@ -598,7 +602,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         input.value = '';
         save();
         clear.remove();
-      }, 'folio-media-link-clear', '移除链接');
+      }, 'folio-media-link-clear', t("card.removeLink"));
       ctx.icon?.(clear, 'x');
     }
   }
@@ -632,7 +636,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (!ctx.selected) ctx.select?.();
     media.desc.hidden = false;
     card.dataset.mediaExtras = 'true';
-    return startEditor(media.desc, string(node.folio?.caption), '编辑说明', (text) => {
+    return startEditor(media.desc, string(node.folio?.caption), t("card.editCaption"), (text) => {
       const value = text.replace(/\s+$/, '');
       if (value === string(node.folio?.caption)) return;
       const folio = { ...node.folio };
@@ -652,35 +656,35 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       element(grid, 'div', 'folio-info-label', label);
       element(grid, 'div', 'folio-info-value', String(value));
     };
-    section('文件');
-    row('名称', file?.name || string(node.file).split('/').at(-1));
+    section(t("card.file"));
+    row(t("card.name"), file?.name || string(node.file).split('/').at(-1));
     const folder = file?.parent?.path;
-    row('位置', folder && folder !== '/' ? folder : '库根目录');
+    row(t("card.location"), folder && folder !== '/' ? folder : t("card.vaultRoot"));
     const mediaFile = isVaultFile(file) ? file : null;
-    row('格式', (mediaFile?.extension || string(node.file).split('.').at(-1) || '').toUpperCase());
-    row('大小', formatBytes(mediaFile?.stat?.size));
-    if (mediaFile?.stat?.mtime) row('修改时间', new Date(mediaFile.stat.mtime).toLocaleString('zh-CN', { hour12: false }));
+    row(t("card.format"), (mediaFile?.extension || string(node.file).split('.').at(-1) || '').toUpperCase());
+    row(t("card.fileSize"), formatBytes(mediaFile?.stat?.size));
+    if (mediaFile?.stat?.mtime) row(t("card.modified"), new Date(mediaFile.stat.mtime).toLocaleString(locale(), { hour12: false }));
     const picture = media.image;
     if (picture?.naturalWidth) {
       const w = picture.naturalWidth, h = picture.naturalHeight;
-      section('图片');
-      row('原始尺寸', `${w} × ${h} px`);
-      row('宽高比', aspectLabel(w, h));
-      row('像素', `${((w * h) / 1e6).toFixed(2)} MP`);
+      section(t("card.image"));
+      row(t("card.originalDimensions"), `${w} × ${h} px`);
+      row(t("card.ratio"), aspectLabel(w, h));
+      row(t("card.pixels"), `${((w * h) / 1e6).toFixed(2)} MP`);
       if (isCropped(node)) {
         const shown = cropOf(node);
-        row('裁剪后', `${Math.round(w * shown.w)} × ${Math.round(h * shown.h)} px`);
+        row(t("card.afterCropping"), `${Math.round(w * shown.w)} × ${Math.round(h * shown.h)} px`);
       }
       const flip = flipOf(node);
-      if (flip.h || flip.v) row('翻转', [flip.h && '水平', flip.v && '垂直'].filter(Boolean).join('、'));
-      if (gif && gif.count > 1) row('帧数', `${gif.count} 帧`);
+      if (flip.h || flip.v) row(t("card.flip"), [flip.h && t("card.horizontal"), flip.v && t("card.vertical")].filter(Boolean).join(t("card.separator")));
+      if (gif && gif.count > 1) row(t("card.frames"), t("card.frameCount", { count: gif.count }));
     }
     const video = media.video;
     if (video?.videoWidth) {
-      section('视频');
-      row('尺寸', `${video.videoWidth} × ${video.videoHeight} px`);
-      row('宽高比', aspectLabel(video.videoWidth, video.videoHeight));
-      row('时长', formatDuration(video.duration));
+      section(t("card.video"));
+      row(t("card.size"), `${video.videoWidth} × ${video.videoHeight} px`);
+      row(t("card.ratio"), aspectLabel(video.videoWidth, video.videoHeight));
+      row(t("card.duration"), formatDuration(video.duration));
     }
   }
 
@@ -689,7 +693,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       const current = readMindmap(node.folio);
       if (current && current[field] !== value) patch(mindmapPatch(node, current, { ...current, [field]: value }));
     };
-    const layout = mm.layout && MAP_LAYOUTS.some(([value]) => value === mm.layout) ? mm.layout : 'right';
+    const layout = mm.layout && MAP_LAYOUTS().some(([value]) => value === mm.layout) ? mm.layout : 'right';
     const theme = mm.theme && MAP_THEMES.includes(mm.theme) ? mm.theme : 'classic';
     const choices = <V extends string>(field: string, title: string, entries: [V,string][], current: V, example: (button:HTMLElement,value:V)=>void) => {
       element(drawer, 'div', 'folio-popover-label', title);
@@ -706,12 +710,12 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         element(option, 'span', null, name);
       }
     };
-    choices('layout', '布局', MAP_LAYOUTS, layout, (option, value) => mapExample(option, value, theme));
-    choices('theme', '主题', MAP_THEMES.map((value, i): [string,string] => [value, MAP_THEME_NAMES[i]]), theme,
+    choices('layout', t("card.layout"), MAP_LAYOUTS(), layout, (option, value) => mapExample(option, value, theme));
+    choices('theme', t("board.theme"), MAP_THEMES.map((value, i): [string,string] => [value, MAP_THEME_NAMES()[i]]), theme,
       (option, value) => mapExample(option, layout, value));
     optionStrip(drawer, {
-      title: '尺寸', value: mm.size || 'normal', tiles: true,
-      options: [['compact', '紧凑'], ['normal', '常规'], ['large', '大号']]
+      title: t("card.size"), value: mm.size || 'normal', tiles: true,
+      options: [['compact', t("card.compact")], ['normal', t("card.normal")], ['large', t("card.large")]]
         .map(([value, label], level) => ({ value, label, art: art.scale(level), text: label })),
       onChange: (value) => change('size', value),
     }).dataset.mapField = 'size';
@@ -723,21 +727,21 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const mm = readMindmap(node.folio);
     const topic = mm && (findTopic(mm.root, id)?.topic || summaryOfTopic(mm, id)?.topic);
     if (!topic) return false;
-    return showTools('topic-style', '主题样式', anchor, (drawer) => {
+    return showTools('topic-style', t("card.topicStyle"), anchor, (drawer) => {
       const style = topic.style || {};
       const change = (key: string, value: string|number|boolean|undefined) => changeTopic(id, 'style', { [key]: value });
-      const shapes = [['', '主题默认', 'default'], ['rect', '直角'], ['rounded', '圆角'], ['pill', '胶囊'], ['underline', '下划线']];
+      const shapes = [['', t("card.themeDefault"), 'default'], ['rect', t("card.square")], ['rounded', t("card.corners")], ['pill', t("card.pill")], ['underline', t("card.underline")]];
       optionStrip(drawer, {
-        title: '形状', field: 'topicShape', value: style.shape || '',
+        title: t("card.shape"), field: 'topicShape', value: style.shape || '',
         options: shapes.map(([value, label, artKind]) => ({ value, label, art: art.shape(artKind || value) })),
         onChange: value => change('shape', value || undefined),
       });
-      fontSizeStrip(drawer, '字号', 'topicFontSize', style.fontSize, [12, 14, 16, 18, 22, 28, 36, 48, 64], '默认',
+      fontSizeStrip(drawer, t("card.fontSize"), 'topicFontSize', style.fontSize, [12, 14, 16, 18, 22, 28, 36, 48, 64], t("card.default"),
         value => change('fontSize', value ? Number(value) : undefined));
       const format = element(drawer, 'div', 'fc-option-strip folio-topic-format');
       format.setAttribute('role', 'group');
-      format.setAttribute('aria-label', '文字样式');
-      for (const [key, label, glyph, css] of ([['bold', '粗体', 'B', { fontWeight: '750' }], ['italic', '斜体', 'I', { fontStyle: 'italic', fontFamily: 'Georgia, serif' }]] as const)) {
+      format.setAttribute('aria-label', t("card.textStyle"));
+      for (const [key, label, glyph, css] of ([['bold', t("card.bold"), 'B', { fontWeight: '750' }], ['italic', t("card.italic"), 'I', { fontStyle: 'italic', fontFamily: 'Georgia, serif' }]] as const)) {
         const toggle = button(format, '', () => {
           const active = toggle.getAttribute('aria-pressed') === 'true';
           change(key, !active);
@@ -746,16 +750,16 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         art.glyph(glyph, css)(toggle);
         toggle.setAttribute('aria-pressed', String(style[(key)] ?? (key === 'bold' && topic === mm.root)));
       }
-      surfaceColors(drawer, '主题填充', style.fill, value => change('fill', value || undefined), { empty: '主题默认' });
-      button(drawer, '透明填充', () => change('fill', 'none'));
-      surfaceColors(drawer, '主题文字颜色', style.textColor, value => change('textColor', value || undefined));
-      surfaceColors(drawer, '分支颜色', topic.branchColor, value => changeTopic(id, 'branchColor', value));
-      borderStyleStrip(drawer, '主题边框', 'topicBorder', style.border === false ? 'none' : style.borderDash || '', value => changeTopic(id, 'style', {
+      surfaceColors(drawer, t("card.topicFill"), style.fill, value => change('fill', value || undefined), { empty: t("card.themeDefault") });
+      button(drawer, t("card.transparentFill"), () => change('fill', 'none'));
+      surfaceColors(drawer, t("card.topicTextColor"), style.textColor, value => change('textColor', value || undefined));
+      surfaceColors(drawer, t("card.branchColor"), topic.branchColor, value => changeTopic(id, 'branchColor', value));
+      borderStyleStrip(drawer, t("card.topicBorder"), 'topicBorder', style.border === false ? 'none' : style.borderDash || '', value => changeTopic(id, 'style', {
         border: value ? value !== 'none' : undefined, borderDash: value && value !== 'none' ? value : undefined,
       }), { withDefault: true });
-      borderWidthStrip(drawer, '主题边框粗细', 'topicBorderWidth', style.borderWidth,
+      borderWidthStrip(drawer, t("card.topicBorderWidth"), 'topicBorderWidth', style.borderWidth,
         value => change('borderWidth', value ? Number(value) : undefined), { withDefault: true });
-      surfaceColors(drawer, '主题边框颜色', style.borderColor, value => change('borderColor', value || undefined));
+      surfaceColors(drawer, t("card.topicBorderColor"), style.borderColor, value => change('borderColor', value || undefined));
     });
   }
 
@@ -828,9 +832,10 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     area.style.backgroundColor = hex;
     area.style.setProperty('--folio-swatch-ink', inkOn(hex));
     const code = element(area, 'button', 'folio-swatch-code', color || '—');
+    code.dataset.label = t("card.copied");
     code.type = 'button';
-    code.setAttribute('aria-label', '拷贝色码 ' + (color || ''));
-    code.title = '拷贝色码';
+    code.setAttribute('aria-label', t("card.copyCode") + (color || ''));
+    code.title = t("card.copyColorCode");
     armOnPress(code, () => copySwatch(code));
     const input = element(area, 'input', 'folio-swatch-input');
     input.type = 'color';
@@ -846,13 +851,13 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       code.textContent = live;
     });
     input.addEventListener('change', () => setSwatch({ color: input.value }));
-    swatchButton(area, 'folio-swatch-pick', '更换颜色', [
+    swatchButton(area, 'folio-swatch-pick', t("card.changeColor"), [
       'm2 22 1-1h3l9-9', 'M3 21v-3l9-9', 'm15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z',
     ], () => pickSwatch());
     const bar = element(body, 'div', 'folio-swatch-bar');
     const label = element(bar, 'div', 'folio-swatch-name', shown);
     label.title = shown;
-    swatchButton(bar, 'folio-swatch-shuffle', '随机颜色', [
+    swatchButton(bar, 'folio-swatch-shuffle', t("card.randomColor"), [
       'M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22', 'm18 2 4 4-4 4',
       'M2 6h1.9c1.5 0 2.9.9 3.6 2.2', 'M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8', 'm18 14 4 4-4 4',
     ], () => shuffleSwatch());
@@ -863,16 +868,16 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const current = swatchData(node);
     const form = element(drawer, 'form', 'folio-swatch-form');
     const colorRow = element(form, 'label', 'folio-card-field');
-    element(colorRow, 'span', null, '颜色');
+    element(colorRow, 'span', null, t("card.color"));
     const controls = element(colorRow, 'span', 'folio-swatch-inputs');
     const color = control(element(controls, 'input', 'folio-swatch-hex'));
     color.type = 'text';
-    color.setAttribute('aria-label', '色卡颜色');
+    color.setAttribute('aria-label', t("card.swatchColor"));
     color.placeholder = '#RRGGBB';
     color.value = current.color;
     const picker = control(element(controls, 'input', 'folio-card-custom-color'));
     picker.type = 'color';
-    picker.setAttribute('aria-label', '选择色卡颜色');
+    picker.setAttribute('aria-label', t("card.chooseSwatchColor"));
     const syncPicker = () => {
       const hex = swatchColor(color.value);
       if (hex.length === 7) picker.value = hex;
@@ -888,16 +893,16 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       color.setCustomValidity('');
     });
     const nameRow = element(form, 'label', 'folio-card-field');
-    element(nameRow, 'span', null, '名称');
+    element(nameRow, 'span', null, t("card.name"));
     const name = control(element(nameRow, 'input', 'folio-swatch-name-input'));
     name.type = 'text';
-    name.setAttribute('aria-label', '色卡名称');
+    name.setAttribute('aria-label', t("card.swatchName"));
     name.value = current.name;
     name.placeholder = nearestColorName(current.color || '#888888');
     // Traditional colours, one hue family per row: a click applies at once.
     const grid = element(form, 'div', 'folio-swatch-picks');
     grid.setAttribute('role', 'group');
-    grid.setAttribute('aria-label', '传统色');
+    grid.setAttribute('aria-label', t("card.traditionalColors"));
     for (const row of PICKS) for (const pick of row) {
       const chip = control(element(grid, 'button', 'folio-swatch-chip'));
       chip.type = 'button';
@@ -909,18 +914,18 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         if (setSwatch({ color: pick.hex })) closeTools(true);
       });
     }
-    const shuffle = control(element(form, 'button', 'folio-swatch-random', '随机传统色'));
+    const shuffle = control(element(form, 'button', 'folio-swatch-random', t("card.randomTraditionalColor")));
     shuffle.type = 'button';
     shuffle.addEventListener('click', () => {
       if (shuffleSwatch()) closeTools(true);
     });
-    const save = element(form, 'button', 'folio-popover-apply', '保存');
+    const save = element(form, 'button', 'folio-popover-apply', t("card.save"));
     save.type = 'submit';
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const changedColor = color.value !== current.color;
       if (changedColor && !swatchColor(color.value)) {
-        color.setCustomValidity('请输入 #RGB 或 #RRGGBB 十六进制颜色。');
+        color.setCustomValidity(t("card.hexHelp"));
         color.reportValidity();
         return;
       }
@@ -951,14 +956,14 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   function styleRibbon(drawer: HTMLElement, type: "color"|"font"|"border") {
     const columnInk = type === 'font' && cardKind(node) === 'column';
     const key = type === 'font' ? 'fontColor' : 'borderColor';
-    const value = type === 'color' ? cardTone(node)?.hex || (node.color && '原有配色') : string(node.folio?.[key]);
+    const value = type === 'color' ? cardTone(node)?.hex || (node.color && t("card.originalPalette")) : string(node.folio?.[key]);
     const patchFor: (color?:string)=>Partial<CanvasNode> = color => type === 'color' ? cardColorPatch(node, color, color ? VERSION : undefined)
       : { folio: { ...node.folio, [key]: color } };
     const ribbon = colorRibbon(drawer, type, {
       background: surfaceHex(card),
       current: value,
-      label: { color: '卡片背景', font: '字体颜色', border: '边框颜色' }[type],
-      reset: { color: '跟随主题', font: '自动字色', border: '自动边框' }[type],
+      label: { color: t("card.cardBackground"), font: t("card.fontColor"), border: t("card.borderColor") }[type],
+      reset: { color: t("card.followTheme"), font: t("card.automaticTextColor"), border: t("card.automaticBorder") }[type],
       choose: color => {
         if (columnInk) return patchFolio({ fontColor: color });
         if (type !== 'color' && !color && !node.folio?.[key]) return true;
@@ -1009,7 +1014,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     anchor.setAttribute('aria-expanded', 'true');
     const header = element(panel, 'div', 'folio-popover-header');
     element(header, 'strong', null, label);
-    button(header, '×', () => closeTools(true), 'folio-popover-close', '关闭设置');
+    button(header, '×', () => closeTools(true), 'folio-popover-close', t("card.closeSettings"));
     const drawer = element(panel, 'div', 'folio-popover-body');
     const initialFocus = render(drawer);
     // The panel is placed beside its anchor once. Choices inside it can resize the card (a
@@ -1098,7 +1103,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const id = selectedTopic || mm.root.id;
     const topic = findTopic(mm.root, id)?.topic || summaryOfTopic(mm, id)?.topic;
     if (!topic) return false;
-    return showTools('topic', '主题操作', anchor, (drawer) => topicActions(drawer, mm, topic));
+    return showTools('topic', t("card.topicActions"), anchor, (drawer) => topicActions(drawer, mm, topic));
   }
 
   function getTools(): ToolCommand[] {
@@ -1108,40 +1113,40 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (kind === 'mindmap') {
       const mm = readMindmap(node.folio);
       if (mm) toolsForCard.push(
-        { label: '脑图设置', icon: 'network', popup: true, run: (anchor) => showTools('mindmap', '脑图设置', anchor, (drawer) => mapSettings(drawer, mm)) },
-        { label: '主题操作', icon: 'git-branch', popup: true, run: openTopicTools },
-        ...(selectedTopic ? [{ label: '主题样式', icon: 'palette', popup: true, run: openTopicStyle }] : []),
+        { label: t("card.mindMapSettings"), icon: 'network', popup: true, run: (anchor) => showTools('mindmap', t("card.mindMapSettings"), anchor, (drawer) => mapSettings(drawer, mm)) },
+        { action: "topicActions", label: t("card.topicActions"), icon: 'git-branch', popup: true, run: openTopicTools },
+        ...(selectedTopic ? [{ label: t("card.topicStyle"), icon: 'palette', popup: true, run: openTopicStyle }] : []),
       );
     } else if (kind === 'swatch') {
       toolsForCard.push(
-        { label: '编辑色卡', icon: 'palette', popup: true, run: (anchor) => showTools('swatch', '编辑色卡', anchor, swatchSettings) },
-        { label: '更换颜色', icon: 'pipette', run: () => pickSwatch() },
-        { label: '随机颜色', icon: 'shuffle', run: () => shuffleSwatch() },
-        { label: '拷贝色码', icon: 'copy', run: () => copySwatch(card?.querySelector('.folio-swatch-code')) },
+        { action: "editColorSwatch", label: t("card.editColorSwatch"), icon: 'palette', popup: true, run: (anchor) => showTools('swatch', t("card.editColorSwatch"), anchor, swatchSettings) },
+        { label: t("card.changeColor"), icon: 'pipette', run: () => pickSwatch() },
+        { label: t("card.randomColor"), icon: 'shuffle', run: () => shuffleSwatch() },
+        { label: t("card.copyColorCode"), icon: 'copy', run: () => copySwatch(card?.querySelector('.folio-swatch-code')) },
       );
     } else if (kind === 'table') {
       toolsForCard.push(...(table?.getTools() || []));
     } else if (kind === 'drawing') {
-      toolsForCard.push({ label: '继续画', icon: 'pen-line', run: () => ctx.keepDrawing?.() });
+      toolsForCard.push({ label: t("card.continueDrawing"), icon: 'pen-line', run: () => ctx.keepDrawing?.() });
     } else if (kind === 'kanban') {
-      toolsForCard.push({ label: '添加列', icon: 'columns-3', run: () => (card?.querySelector('.folio-kb-addcol') as HTMLButtonElement)?.click() });
+      toolsForCard.push({ label: t("card.addColumn"), icon: 'columns-3', run: () => (card?.querySelector('.folio-kb-addcol') as HTMLButtonElement)?.click() });
     } else if (kind === 'calendar') {
       const view = widgetUI().view;
       const month = node.folio?.mode !== 'week';
       const locked = node.folio?.locked === true;
       toolsForCard.push(
-        { label: '回到今天', icon: 'calendar-check', run: () => view((folio) => { delete folio.anchor; }) },
-        { label: month ? '切换为周视图' : '切换为月视图', icon: month ? 'calendar-range' : 'calendar-days',
+        { label: t("card.goToToday"), icon: 'calendar-check', run: () => view((folio) => { delete folio.anchor; }) },
+        { label: month ? t("card.switchToWeekView") : t("card.switchToMonthView"), icon: month ? 'calendar-range' : 'calendar-days',
           run: () => view((folio) => { if (month) folio.mode = 'week'; else delete folio.mode; }) },
-        { label: locked ? '解除锁定' : '锁定翻页', icon: locked ? 'lock' : 'lock-open', pressed: locked,
+        { label: locked ? t("card.unlockNavigation") : t("card.lockNavigation"), icon: locked ? 'lock' : 'lock-open', pressed: locked,
           run: () => view((folio) => { if (locked) delete folio.locked; else folio.locked = true; }) },
       );
     } else if (EDITABLE.has(kind) || REFERENCE_TYPES.has(kind)) {
       if (node.type === 'text' && CONVERTIBLE_TEXT.has(kind)) {
         toolsForCard.push({
-          label: '文本类型', icon: 'repeat', popup: true,
-          run: (anchor) => showTools('type', '文本类型', anchor, (drawer) => {
-            for (const [next, label] of TEXT_KINDS) {
+          label: t("card.textType"), icon: 'repeat', popup: true,
+          run: (anchor) => showTools('type', t("card.textType"), anchor, (drawer) => {
+            for (const [next, label] of TEXT_KINDS()) {
               const option = button(drawer, label, () => {
                 const fields = textKindPatch(node, next);
                 if (!fields || patch(fields)) closeTools(true);
@@ -1152,23 +1157,23 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         });
       }
       if (editTarget) {
-        const editLabel = kind === 'file' ? '更改文件' : REFERENCE_TYPES.has(kind) ? '更改网址'
-          : ['group', 'column'].includes(kind) ? '编辑标题' : '编辑内容';
-        // 更改文件 opens the system's file dialog; double-click still edits the path as text.
+        const editLabel = kind === 'file' ? t("card.changeFile") : REFERENCE_TYPES.has(kind) ? t("card.changeUrl")
+          : ['group', 'column'].includes(kind) ? t("card.editTitle") : t("card.editContent");
+        // Change file opens the system's file dialog; double-click still edits the path as text.
         if (kind === 'file' && ctx.replaceFile) toolsForCard.push({ label: editLabel, icon: 'file-up', run: () => ctx.replaceFile?.() });
         else toolsForCard.push({ label: editLabel, icon: 'pencil', run: edit });
         if (kind === 'file' && isImagePath(node.file)) {
-          toolsForCard.push({ label: '图片', icon: 'image', popup: true, run: (anchor) => showTools('image', '图片', anchor, imageSettings) });
-          if (media.image) toolsForCard.push({ label: '裁剪', icon: 'crop', run: () => ctx.startCrop?.() });
+          toolsForCard.push({ label: t("card.image"), icon: 'image', popup: true, run: (anchor) => showTools('image', t("card.image"), anchor, imageSettings) });
+          if (media.image) toolsForCard.push({ label: t("card.crop"), icon: 'crop', run: () => ctx.startCrop?.() });
           if (node.folio?.showName === false) toolsForCard.push({
-            label: '打开图片', icon: 'external-link', run: () => navigateFile(ctx, string(node.file), string(node.subpath), false),
+            label: t("card.openImage"), icon: 'external-link', run: () => navigateFile(ctx, string(node.file), string(node.subpath), false),
           });
         }
         if (kind === 'file' && media.desc) {
-          toolsForCard.push({ label: string(node.folio?.caption) ? '编辑说明' : '添加说明', icon: 'captions', run: editDescription });
-          toolsForCard.push({ label: '信息', icon: 'info', popup: true, run: (anchor) => showTools('info', '信息', anchor, infoSettings) });
+          toolsForCard.push({ label: string(node.folio?.caption) ? t("card.editCaption") : t("card.addCaption"), icon: 'captions', run: editDescription });
+          toolsForCard.push({ label: t("card.information"), icon: 'info', popup: true, run: (anchor) => showTools('info', t("card.information"), anchor, infoSettings) });
         }
-        if (kind === 'column') toolsForCard.push({ label: '编辑容器正文', icon: 'align-left', run: editColumnBody });
+        if (kind === 'column') toolsForCard.push({ label: t("card.editContainerBody"), icon: 'align-left', run: editColumnBody });
       }
     }
     // The shared look of every card, in one order on every toolbar (the board puts these in the
@@ -1187,9 +1192,9 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       label, icon, popup: true, part: 'style', run: (anchor: HTMLButtonElement) => showTools(type, label, anchor, (drawer) =>
         appearanceSettings(drawer, node, kind, type, patchColor, patchFolio, changeLook, () => styleRibbon(drawer, type))),
     });
-    if (TEXT_STYLE_KINDS.has(kind)) toolsForCard.push(appearance('font', '字体与文字颜色', 'fc-style-font'));
-    if (kind !== 'mindmap') toolsForCard.push(appearance('color', '卡片颜色', 'paintbrush'));
-    toolsForCard.push(appearance('border', '边框', 'fc-style-edge'));
+    if (TEXT_STYLE_KINDS.has(kind)) toolsForCard.push(appearance('font', t("card.fontAndTextColor"), 'fc-style-font'));
+    if (kind !== 'mindmap') toolsForCard.push(appearance('color', t("card.cardColor"), 'paintbrush'));
+    toolsForCard.push(appearance('border', t("card.border"), 'fc-style-edge'));
     return toolsForCard;
   }
 
@@ -1198,7 +1203,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     card.dataset.selected = String(Boolean(ctx.selected));
     const kind = cardKind(node);
     if ((kind === 'group' || kind === 'column') && editTarget?.firstChild && !node.label && !editor) {
-      editTarget.firstChild.textContent = ctx.selected ? LABELS[kind] : '';
+      editTarget.firstChild.textContent = ctx.selected ? LABELS()[kind] : '';
     }
     if (kind === 'mindmap') paintTopics();
   }
@@ -1212,8 +1217,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const grip = control(element(card, 'button', 'folio-para-grip'));
     grip.type = 'button';
     grip.hidden = true;
-    grip.setAttribute('aria-label', '拖动段落');
-    grip.title = '拖动段落：在卡片内调整顺序，拖到画布上成为新卡片，拖到另一张文本上并入';
+    grip.setAttribute('aria-label', t("card.dragParagraph"));
+    grip.title = t("card.dragHint");
     ctx.icon?.(grip, 'grip-vertical');
     let current = -1;
     let dragging = false;
@@ -1273,7 +1278,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         if (!ghost) {
           if (Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
           ghost = element(doc.body, 'div', 'folio-para-ghost');
-          element(ghost, 'span', 'folio-para-ghost-text', taken.block.split('\n')[0].replace(/^\s*(?:#{1,6}\s+|[-*+]\s+(?:\[.\]\s+)?|>\s*)/, '').slice(0, 48) || '段落');
+          element(ghost, 'span', 'folio-para-ghost-text', taken.block.split('\n')[0].replace(/^\s*(?:#{1,6}\s+|[-*+]\s+(?:\[.\]\s+)?|>\s*)/, '').slice(0, 48) || t("card.paragraph"));
           element(ghost, 'span', 'folio-para-ghost-hint');
           line = element(doc.body, 'div', 'folio-para-drop-line');
         }
@@ -1296,11 +1301,11 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
           const y = before && after ? (before.bottom + after.top) / 2 : before ? before.bottom + 3 : after.top - 3;
           Object.assign(line.style, { left: `${box.left + 6}px`, top: `${y - 1}px`, width: `${Math.max(8, box.width - 12)}px` });
           line.hidden = to === from || to === from + 1;
-          hint.textContent = '调整顺序';
+          hint.textContent = t("card.reorder");
         } else {
           to = -1;
           line.hidden = true;
-          hint.textContent = ctx.paragraphHint?.(e) === 'merge' ? '并入文本' : '新卡片';
+          hint.textContent = ctx.paragraphHint?.(e) === 'merge' ? t("card.mergeIntoNote") : t("card.newCard");
         }
       };
       trackCardDrag(doc, interactionSignal(), move, (e) => {
@@ -1382,7 +1387,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     applyAppearance(card, node, kind);
     cardBorder(card, node, kind);
     const body = element(card, 'div', 'folio-card-body');
-    if (CONVERTIBLE_TEXT.has(kind) && node.folio?.textAlign && TEXT_ALIGNMENT.some(([align]) => align === node.folio?.textAlign)) {
+    if (CONVERTIBLE_TEXT.has(kind) && node.folio?.textAlign && TEXT_ALIGNMENT().some(([align]) => align === node.folio?.textAlign)) {
       body.style.textAlign = node.folio.textAlign;
     }
     editTarget = null;
@@ -1410,7 +1415,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         if (selectedTopic && !topicRects.has(selectedTopic)) selectedTopic = mm.root.id;
         for (const id of pickedTopics) if (!topicRects.has(id)) pickedTopics.delete(id);
       } else {
-        element(body, 'div', 'folio-card-muted', '无法读取此思维导图。');
+        element(body, 'div', 'folio-card-muted', t("card.couldnTReadThisMindMap"));
         if (node.text) element(body, 'div', 'folio-card-fallback', node.text);
       }
     } else if (kind === 'table') {
@@ -1472,7 +1477,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       editTarget = renderText(body, node, ctx, kind);
       if (editTarget && node.type === 'text' && CONVERTIBLE_TEXT.has(kind)) mountParagraphGrip(body);
     } else {
-      element(body, 'div', 'folio-card-muted', `未支持的卡片类型 · ${string(kind) || '未知'}`);
+      element(body, 'div', 'folio-card-muted', t("card.unsupported", { kind: string(kind) || t("card.unknown") }));
       const fallback = string(node.text) || string(node.label) || string(node.file) || string(node.url);
       if (fallback) element(body, 'div', 'folio-card-fallback', fallback);
     }
@@ -1499,7 +1504,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (live) control(live.dom);
     const input: EditorInput = (live || control(element(pane, options.singleLine ? 'input' : 'textarea', 'folio-card-editor')) as EditorInput);
     if (options.singleLine) (input as HTMLInputElement).type = 'text';
-    if (options.reference) (input as HTMLInputElement | HTMLTextAreaElement).placeholder = options.reference === 'file' ? '资料/笔记.md#标题' : 'https://example.com';
+    if (options.reference) (input as HTMLInputElement | HTMLTextAreaElement).placeholder = options.reference === 'file' ? t("card.examplePath") : 'https://example.com';
     if (!live) input.value = source;
     input.setAttribute('aria-label', label);
     const active: ActiveEditor = { input, source, save, options, live, target, fitted };
@@ -1544,7 +1549,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       const panel = control(element(portal, 'div', 'folio-card-popover'));
       panel.dataset.tool = 'inline-color';
       panel.setAttribute('role', 'dialog');
-      panel.setAttribute('aria-label', anchor.getAttribute('aria-label') || (role === 'inline' ? '选区字色' : '选区高亮'));
+      panel.setAttribute('aria-label', anchor.getAttribute('aria-label') || (role === 'inline' ? t("card.selectionTextColor") : t("card.selectionHighlight")));
       anchor.setAttribute('aria-expanded', 'true');
       inkMenu = { panel, anchor, from, to };
       panel.addEventListener('pointerdown', event => event.preventDefault());
@@ -1557,15 +1562,15 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         }
       });
       const body = element(panel, 'div', 'folio-popover-body');
-      if (!range) element(body, 'span', null, '请选择同一行内的文字，避开 HTML 标签。');
+      if (!range) element(body, 'span', null, t("card.selectionHelp"));
       else {
         const bg = surfaceHex(card);
         const foreground = range.inline || surfaceHex(card, 'color');
         const highlight = role === 'highlight';
         colorRibbon(body, role, {
           background: !highlight && range.highlight || bg, foreground,
-          current: range[role], label: highlight ? '选区高亮' : '选区字色',
-          reset: highlight ? '清除高亮' : '跟随正文',
+          current: range[role], label: highlight ? t("card.selectionHighlight") : t("card.selectionTextColor"),
+          reset: highlight ? t("card.clearHighlight") : t("card.useBodyTextColor"),
           preview(value) {
             if (!value) { delete pane.dataset.previewInk; return; }
             pane.dataset.previewInk = 'true';
@@ -1649,10 +1654,10 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       }
       const query = match[2].toLowerCase();
       commandStart = end - query.length - 1;
-      commands = SLASH_COMMANDS.filter(([action, title, , keys]) => `${action} ${title} ${keys}`.includes(query));
+      commands = SLASH_COMMANDS().filter(([action, title, , keys]) => `${action} ${title} ${keys}`.toLowerCase().includes(query));
       if (!slash) {
         slash = control(element(portal, 'div', 'folio-slash-menu'));
-        slash.setAttribute('aria-label', '创建内容');
+        slash.setAttribute('aria-label', t("card.createContent"));
         slash.setAttribute('role', 'group');
         showFloating(slash);
       }
@@ -1665,14 +1670,14 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         entry.addEventListener('pointerdown', (e) => e.preventDefault());
         entry.addEventListener('pointerenter', () => selectCommand(index));
       }
-      if (!commands.length) element(slash, 'div', 'folio-slash-empty', '没有匹配的命令');
+      if (!commands.length) element(slash, 'div', 'folio-slash-empty', t("card.noMatchingCommands"));
       selectCommand(0);
       reposition();
     };
     if (toolbar) {
       toolbar.setAttribute('role', 'toolbar');
-      toolbar.setAttribute('aria-label', 'Markdown 格式');
-      for (const [action, fallback, title, key, icon] of AUTHORING) {
+      toolbar.setAttribute('aria-label', t("card.markdownFormatting"));
+      for (const [action, fallback, title, key, icon] of AUTHORING()) {
         const command = button(toolbar, '', () => { hideSlash(); run(action); }, null, title);
         ctx.icon?.(command, icon);
         if (!command.querySelector('svg')) command.textContent = fallback;
@@ -1682,7 +1687,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         command.dataset.key = `⌘ ${key}`;
         command.setAttribute('aria-keyshortcuts', `Control+${key} Meta+${key}`);
       }
-      for (const [role, label, icon] of ([['inline', '选区字色', 'fc-style-font'], ['highlight', '选区高亮', 'highlighter']] as const)) {
+      for (const [role, label, icon] of ([['inline', t("card.selectionTextColor"), 'fc-style-font'], ['highlight', t("card.selectionHighlight"), 'highlighter']] as const)) {
         const anchor = button(toolbar, '', () => openInk(anchor, role), 'folio-ink-command', label);
         ctx.icon?.(anchor, icon);
         if (!anchor.querySelector('svg')) anchor.textContent = role === 'inline' ? 'A' : '▰';
@@ -1701,14 +1706,14 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       input.addEventListener('scroll', reposition);
     }
     if (options.reference) {
-      const apply = button(pane, '应用', () => finishFromInput(true), 'folio-reference-save');
+      const apply = button(pane, t("card.apply"), () => finishFromInput(true), 'folio-reference-save');
       apply.addEventListener('pointerdown', (event) => event.preventDefault());
       input.addEventListener('input', () => (input as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(''));
     }
 
     function finishFromInput(doSave: boolean) {
       if (doSave && options.reference && input.value !== source && !referenceFields(options.reference, input.value)) {
-        (input as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(options.reference === 'file' ? '请输入相对于当前库的文件路径。' : '请输入 HTTP 或 HTTPS 地址。');
+        (input as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(options.reference === 'file' ? t("card.enterAFilePathRelativeTo") : t("card.enterAnHttpOrHttpsUrl"));
         (input as HTMLInputElement | HTMLTextAreaElement).reportValidity();
         input.focus({ preventScroll: true });
         return;
@@ -1746,7 +1751,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         event.stopPropagation();
         if (!event.repeat) {
           finish();
-          changeTopic(options.topicId, topicCommand, '新主题', { editNew: true });
+          changeTopic(options.topicId, topicCommand, t("card.newTopic"), { editNew: true });
         }
         return;
       }
@@ -1912,7 +1917,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const original = node.folio?.descriptionHeight;
     let measured = 0;
     let saved = false;
-    const started = startEditor(columnBody, string(node.folio?.description), '编辑容器正文', (description) => {
+    const started = startEditor(columnBody, string(node.folio?.description), t("card.editContainerBody"), (description) => {
       saved = true;
       const text = description.trim() ? description : undefined;
       const folio = { ...node.folio, description: text };
@@ -1943,8 +1948,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const kind = cardKind(node);
     if (table) return table.edit();
     if (kind === 'swatch') {
-      const anchor = ctx.toolAnchor?.('编辑色卡') || card;
-      return showTools('swatch', '编辑色卡', anchor, swatchSettings);
+      const anchor = ctx.toolAnchor?.("editColorSwatch") || card;
+      return showTools('swatch', t("card.editColorSwatch"), anchor, swatchSettings);
     }
     if (kind === 'mindmap') {
       const mm = readMindmap(node.folio);
@@ -1955,14 +1960,14 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (REFERENCE_TYPES.has(kind)) {
       if (!editTarget) return false;
       const source = kind === 'file' ? `${string(node.file)}${string(node.subpath)}` : string(node.url);
-      return startEditor(editTarget, source, kind === 'file' ? '文件路径' : '网址', (value) => {
+      return startEditor(editTarget, source, kind === 'file' ? t("card.filePath") : t("card.url"), (value) => {
         const fields = referencePatch(node, kind, value);
         if (fields) patch(fields);
       }, { singleLine: true, reference: kind });
     }
     if (!EDITABLE.has(kind) || !editTarget) return false;
     const field = kind === 'group' || kind === 'column' ? 'label' : 'text';
-    return startEditor(editTarget, string(node[field]), `编辑${LABELS[kind]}`,
+    return startEditor(editTarget, string(node[field]), t("card.edit", { kind: LABELS()[kind] }),
       (text, formatted) => patch({
         [field]: text,
         ...(kind === 'text' && formatted && !node.folio?.markdown ? { folio: { ...node.folio, markdown: true } } : {}),
@@ -2052,7 +2057,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (action === 'board') focusBoard();
     else if (action === 'actions') {
       selectTopic(id);
-      const anchor = ctx.toolAnchor?.('主题操作') || topicRects.get(id)?.el;
+      const anchor = ctx.toolAnchor?.("topicActions") || topicRects.get(id)?.el;
       if (anchor) openTopicTools(anchor);
     }
     else if (action === 'edit') editTopic(id);
@@ -2067,7 +2072,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       if (many.length > 1) deleteTopics(many);
       else changeTopic(id, action, undefined, { focus: true });
     }
-    else if (!event.repeat) changeTopic(id, action, '新主题', { editNew: true });
+    else if (!event.repeat) changeTopic(id, action, t("card.newTopic"), { editNew: true });
   }
 
   host.addEventListener('click', onClick);
@@ -2102,7 +2107,17 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       previewPaint(color ? { ...node, ...cardColorPatch(node, color, VERSION) } : node);
     },
     closeTools,
-    isEditing: () => Boolean(editor) || table?.isEditing(),
+    isEditing: () => Boolean(editor || widgetState.editing || table?.isEditing()),
+    selectionState: () => ({ topics: topicSelection(), cells: table?.getSelection() }),
+    restoreSelection(state: { topics: string[], cells?: ReturnType<NonNullable<typeof table>["getSelection"]> }) {
+      if (state.cells) table?.setSelection(state.cells.anchor, state.cells.focus);
+      if (state.topics.length) {
+        selectedTopic = state.topics[0];
+        pickedTopics = new Set(state.topics.slice(1));
+        paintTopics();
+        ctx.onToolsChange?.();
+      }
+    },
     repositionEditor: () => { editor?.reposition?.(); table?.reposition?.(); },
     update(next: CanvasNode, selected: boolean = ctx.selected) {
       const changed = ['type', 'text', 'color', 'folio', 'file', 'url', 'label', 'background', 'backgroundStyle', 'subpath']

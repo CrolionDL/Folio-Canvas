@@ -1,18 +1,18 @@
+import { t } from "../../i18n/index.ts";
 import { trackCardDrag } from "../drag.ts";
 import type { CalendarDayStyle, CalendarNote, CanvasNode } from "../../types/canvas.ts";
 import type { CalendarItem, CalendarUi } from "../../types/card.ts";
 import {
-  calendarItems, cleanDay, DAY_FIELDS, IMPORTANCE, isISO, monthLabel, moveTaskDate, noteId, notesOf,
+  calendarFormat, weekdayLabels, calendarItems, cleanDay, DAY_FIELDS, IMPORTANCE, isISO, monthLabel, moveTaskDate, noteId, notesOf,
   plain, readCalendar, setOrRemove, stepAnchor, todayISO, toggleTaskLine, visibleDays, weekday,
   weekLabel, withDone, withField,
 } from "./model.ts";
 
 // ── card UI ─────────────────────────────────────────────────────
 
-const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
-const IMPORTANCE_LABELS: Record<string,string> = { "": "无", low: "低", medium: "中", high: "高" };
+const IMPORTANCE_LABELS = (): Record<string,string> => ({ "": t("widget.none"), low: t("widget.low"), medium: t("widget.medium"), high: t("widget.high") });
 const COLOR_CHOICES = ["", "1", "2", "3", "4", "5", "6"];
-const COLOR_NAMES = ["无颜色", "红", "橙", "黄", "绿", "青", "紫"];
+const COLOR_NAMES = () => [t("widget.noColor"), t("widget.red"), t("widget.orange"), t("widget.yellow"), t("widget.green"), t("widget.teal"), t("widget.purple")];
 
 /**
  * Draws a calendar card into `body`. Besides the kanban toolkit (see kanban/view.ts), `ui` offers
@@ -20,7 +20,7 @@ const COLOR_NAMES = ["无颜色", "红", "橙", "黄", "绿", "青", "紫"];
  * `nodes()`, `patchNode(id, fields)`, `reveal(id)`, `presetColor(c)` and `optionStrip`.
  */
 function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
-  const data = readCalendar(node.folio);
+  const data = readCalendar(node.folio, node.text);
   const doc = body.ownerDocument;
   const today = todayISO();
   const anchor = data.anchor || today;
@@ -32,12 +32,12 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   title.addEventListener("dblclick", (event) => {
     if (!ui.selected()) return;
     event.stopPropagation();
-    inlineInput(title, typeof node.folio?.title === "string" ? node.folio.title : "", "日历标题", (value) =>
+    inlineInput(title, data.title, t("widget.calendarTitle"), (value) =>
       ui.change((folio) => { if (value) folio.title = value; else delete folio.title; }));
   });
   const period = ui.el(head, "button", "folio-cal-period", mode === "month" ? monthLabel(anchor) : weekLabel(anchor));
   period.type = "button";
-  period.title = locked ? "已锁定翻页" : "跳到某月";
+  period.title = locked ? t("widget.navigationLocked") : t("widget.jumpToAMonth");
   period.disabled = locked;
   ui.armOnPress(period, () => jumpMonth(period));
   ui.el(head, "div", "folio-cal-spacer");
@@ -53,18 +53,18 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     ui.armOnPress(button, run);
     return button;
   };
-  navButton(mode === "month" ? "上个月" : "上一周", "chevron-left", null,
+  navButton(mode === "month" ? t("widget.previousMonth") : t("widget.previousWeek"), "chevron-left", null,
     () => ui.view((folio) => { folio.anchor = stepAnchor(anchor, mode, -1); }), locked);
-  navButton("今天", null, "今天", () => ui.view((folio) => { delete folio.anchor; }), locked);
-  navButton(mode === "month" ? "下个月" : "下一周", "chevron-right", null,
+  navButton(t("widget.today"), null, t("widget.today"), () => ui.view((folio) => { delete folio.anchor; }), locked);
+  navButton(mode === "month" ? t("widget.nextMonth") : t("widget.nextWeek"), "chevron-right", null,
     () => ui.view((folio) => { folio.anchor = stepAnchor(anchor, mode, 1); }), locked);
-  const lock = navButton(locked ? "解除锁定" : "锁定翻页", locked ? "lock" : "lock-open", null,
+  const lock = navButton(locked ? t("widget.unlockNavigation") : t("widget.lockNavigation"), locked ? "lock" : "lock-open", null,
     () => ui.view((folio) => { if (locked) delete folio.locked; else folio.locked = true; }));
   lock.setAttribute("aria-pressed", String(locked));
   const segment = ui.el(head, "div", "folio-cal-seg");
   segment.setAttribute("role", "group");
-  segment.setAttribute("aria-label", "视图");
-  for (const [value, label] of [["month", "月"], ["week", "周"]]) {
+  segment.setAttribute("aria-label", t("widget.view"));
+  for (const [value, label] of [["month", t("widget.month")], ["week", t("widget.week")]]) {
     const option = ui.el(segment, "button", "folio-cal-segbtn", label);
     option.type = "button";
     option.setAttribute("aria-pressed", String(mode === value));
@@ -74,7 +74,8 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   }
 
   const names = ui.el(body, "div", "folio-cal-weekdays");
-  WEEKDAYS.forEach((name, i) => ui.el(names, "div", i >= 5 ? "folio-cal-wd is-weekend" : "folio-cal-wd", name));
+  const month = calendarFormat({ month: "short" });
+  weekdayLabels().forEach((name, i) => ui.el(names, "div", i >= 5 ? "folio-cal-wd is-weekend" : "folio-cal-wd", name));
   const grid = ui.el(body, "div", "folio-cal-grid");
   grid.dataset.mode = mode;
   const byDay: Map<string, CalendarItem[]> = new Map();
@@ -104,11 +105,11 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     }
     const top = ui.el(cell, "div", "folio-cal-top");
     ui.el(top, "span", "folio-cal-daynum", String(Number(date.slice(8))));
-    if (mode === "week") ui.el(top, "span", "folio-cal-daymonth", `${Number(date.slice(5, 7))}月`);
+    if (mode === "week") ui.el(top, "span", "folio-cal-daymonth", month.format(new Date(date)));
     const add = ui.el(top, "button", "folio-cal-add");
     add.type = "button";
-    add.setAttribute("aria-label", "添加记事");
-    add.title = "添加记事";
+    add.setAttribute("aria-label", t("widget.addEntry"));
+    add.title = t("widget.addEntry");
     ui.icon(add, "plus");
     ui.armOnPress(add, () => noteEditor(cell, { id: noteId(), date, text: "" }, true));
     cell.addEventListener("contextmenu", (event) => {
@@ -128,7 +129,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     const open = ui.state.openDay === date;
     const list = ui.el(cell, "div", "folio-cal-items");
     for (const item of items) chip(list, item);
-    const more = ui.el(list, "button", "folio-cal-more", "收起");
+    const more = ui.el(list, "button", "folio-cal-more", t("widget.collapse"));
     more.type = "button";
     more.hidden = !open;
     ui.armOnPress(more, () => {
@@ -149,7 +150,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     const paint = () => {
       chips.forEach((el, i) => { el.hidden = i >= shown; });
       more.hidden = shown >= count;
-      more.textContent = `还有 ${count - shown} 项`;
+      more.textContent = t("widget.more", { count: count - shown });
     };
     paint();
     if (!list.getClientRects().length || !list.clientHeight) return;
@@ -170,7 +171,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
       const box = ui.control(ui.el(el, "input", "task-list-item-checkbox folio-cal-check"));
       box.type = "checkbox";
       box.checked = item.done;
-      box.setAttribute("aria-label", item.done ? "标记为未完成" : "标记为完成");
+      box.setAttribute("aria-label", item.done ? t("widget.markAsIncomplete") : t("widget.markAsDone"));
       box.addEventListener("click", (event) => {
         event.stopPropagation();
         event.preventDefault();
@@ -179,7 +180,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
       });
     }
     ui.el(el, "span", "folio-cal-chip-label", item.label);
-    el.title = item.task ? `${item.label} · 来自其他卡片` : item.label;
+    el.title = item.task ? t("widget.task", { label: item.label }) : item.label;
     el.addEventListener("dblclick", (event) => {
       if (!ui.selected()) return;
       event.stopPropagation();
@@ -263,12 +264,12 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   }
 
   function jumpMonth(anchorEl: HTMLElement) {
-    ui.panel("calendar-month", "跳到月份", anchorEl, (drawer) => {
+    ui.panel("calendar-month", t("widget.jumpToMonth"), anchorEl, (drawer) => {
       const form = ui.el(drawer, "div", "folio-cal-form");
       const input = ui.control(ui.el(form, "input", "folio-cal-month-input"));
       input.type = "month";
       input.value = anchor.slice(0, 7);
-      input.setAttribute("aria-label", "月份");
+      input.setAttribute("aria-label", t("widget.monthPicker"));
       const go = () => {
         if (/^\d{4}-\d{2}$/.test(input.value)) {
           ui.closePanel();
@@ -309,8 +310,8 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
       const dot = ui.el(row, "button", "folio-cal-color");
       dot.type = "button";
       dot.dataset.value = value;
-      dot.setAttribute("aria-label", COLOR_NAMES[i]);
-      dot.title = COLOR_NAMES[i];
+      dot.setAttribute("aria-label", COLOR_NAMES()[i]);
+      dot.title = COLOR_NAMES()[i];
       dot.setAttribute("aria-pressed", String((current || "") === value));
       if (value) dot.style.setProperty("--folio-dot", ui.presetColor(value));
       else dot.classList.add("is-none");
@@ -325,9 +326,9 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
 
   function importanceStrip(drawer: HTMLElement, current: CalendarNote["importance"], set: (value:CalendarNote["importance"])=>void) {
     return ui.optionStrip(drawer, {
-      title: "重要度", value: current || "", compact: true,
+      title: t("widget.priority"), value: current || "", compact: true,
       options: ["", ...IMPORTANCE].map((value) => ({
-        value, label: `重要度：${IMPORTANCE_LABELS[value]}`, text: IMPORTANCE_LABELS[value],
+        value, label: t("widget.priorityValue", { label: IMPORTANCE_LABELS()[value] }), text: IMPORTANCE_LABELS()[value],
         art: (button) => {
           const dot = ui.el(button, "span", "folio-cal-imp-dot");
           dot.dataset.importance = value || "none";
@@ -339,19 +340,19 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
 
   function noteEditor(cell: HTMLElement|null, note: CalendarNote, isNew: boolean) {
     if (!cell) return;
-    ui.panel(`calendar-note-${note.id}`, isNew ? "添加记事" : "编辑记事", cell, (drawer) => {
+    ui.panel(`calendar-note-${note.id}`, isNew ? t("widget.addEntry") : t("widget.editEntry"), cell, (drawer) => {
       const draft = { ...note };
       const text = ui.control(ui.el(drawer, "textarea", "folio-cal-note-text"));
       text.rows = 3;
-      text.placeholder = "这一天有什么安排？";
+      text.placeholder = t("widget.whatSPlannedForToday");
       text.value = draft.text;
-      text.setAttribute("aria-label", "记事内容");
+      text.setAttribute("aria-label", t("widget.entryText"));
       const row = ui.el(drawer, "label", "folio-cal-field");
-      ui.el(row, "span", null, "日期");
+      ui.el(row, "span", null, t("widget.date"));
       const date = ui.control(ui.el(row, "input"));
       date.type = "date";
       date.value = draft.date;
-      colorRow(drawer, "颜色", draft.color, (value) => { draft.color = value; });
+      colorRow(drawer, t("widget.color"), draft.color, (value) => { draft.color = value; });
       importanceStrip(drawer, draft.importance, (value) => { draft.importance = value; });
       let doneBox: HTMLInputElement | null = null;
       if (!isNew) {
@@ -359,7 +360,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
         doneBox = ui.control(ui.el(done, "input"));
         doneBox.type = "checkbox";
         doneBox.checked = draft.done === true;
-        ui.el(done, "span", null, "已完成");
+        ui.el(done, "span", null, t("widget.done"));
       }
       const actions = ui.el(drawer, "div", "folio-cal-actions");
       const commit = () => {
@@ -380,7 +381,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
         });
       };
       if (!isNew) {
-        const remove = ui.el(actions, "button", "folio-cal-action is-danger", "删除");
+        const remove = ui.el(actions, "button", "folio-cal-action is-danger", t("widget.delete"));
         remove.type = "button";
         remove.addEventListener("click", () => {
           ui.closePanel();
@@ -388,10 +389,10 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
         });
       }
       ui.el(actions, "div", "folio-cal-spacer");
-      const cancel = ui.el(actions, "button", "folio-cal-action", "取消");
+      const cancel = ui.el(actions, "button", "folio-cal-action", t("widget.cancel"));
       cancel.type = "button";
       cancel.addEventListener("click", () => ui.closePanel());
-      const save = ui.el(actions, "button", "folio-cal-action mod-cta", isNew ? "添加" : "保存");
+      const save = ui.el(actions, "button", "folio-cal-action mod-cta", isNew ? t("widget.add") : t("widget.save"));
       save.type = "button";
       save.addEventListener("click", commit);
       text.addEventListener("keydown", (event) => {
@@ -417,14 +418,14 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   }
 
   function dayMenu(cell: HTMLElement, date: string, style: CalendarDayStyle) {
-    ui.panel(`calendar-day-${date}`, `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`, cell, (drawer) => {
-      const first = menuAction(drawer, "添加记事", "plus", () => noteEditor(grid.querySelector(`[data-date="${date}"]`), { id: noteId(), date, text: "" }, true));
-      colorRow(drawer, "日期颜色", style?.color, (value) => patchDay(date, (s) => { s.color = value; }));
+    ui.panel(`calendar-day-${date}`, calendarFormat({ month: "short", day: "numeric" }).format(new Date(date)), cell, (drawer) => {
+      const first = menuAction(drawer, t("widget.addEntry"), "plus", () => noteEditor(grid.querySelector(`[data-date="${date}"]`), { id: noteId(), date, text: "" }, true));
+      colorRow(drawer, t("widget.dayColor"), style?.color, (value) => patchDay(date, (s) => { s.color = value; }));
       importanceStrip(drawer, style?.importance, (value) => patchDay(date, (s) => { s.importance = value; }));
-      if (ui.pickImage) menuAction(drawer, style?.image ? "更换日期图片" : "日期图片", "image",
+      if (ui.pickImage) menuAction(drawer, style?.image ? t("widget.changeDayImage") : t("widget.dayImage"), "image",
         () => ui.pickImage?.((path) => patchDay(date, (s) => { s.image = path; })));
-      if (style?.image) menuAction(drawer, "移除日期图片", "x", () => patchDay(date, (s) => { delete s.image; }));
-      if (style && cleanDay(style)) menuAction(drawer, "清除日期样式", "eraser", () => patchDay(date, (s) => { for (const key of DAY_FIELDS) delete s[key]; }));
+      if (style?.image) menuAction(drawer, t("widget.removeDayImage"), "x", () => patchDay(date, (s) => { delete s.image; }));
+      if (style && cleanDay(style)) menuAction(drawer, t("widget.clearDayStyle"), "eraser", () => patchDay(date, (s) => { for (const key of DAY_FIELDS) delete s[key]; }));
       return first;
     });
   }
@@ -432,7 +433,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   function itemMenu(el: HTMLElement, item: CalendarItem) {
     ui.panel(`calendar-item-${item.key}`, item.label, el, (drawer) => {
       const row = ui.el(drawer, "label", "folio-cal-field");
-      ui.el(row, "span", null, "改到");
+      ui.el(row, "span", null, t("widget.moveTo"));
       const date = ui.control(ui.el(row, "input"));
       date.type = "date";
       date.value = item.date;
@@ -443,23 +444,23 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
       });
       if (item.note) {
         const note = item.note;
-        menuAction(drawer, "编辑…", "pencil", () => noteEditor(grid.querySelector(`[data-date="${note.date}"]`), note, false));
-        menuAction(drawer, note.done ? "标记为未完成" : "标记为完成", "check", () =>
+        menuAction(drawer, t("widget.edit"), "pencil", () => noteEditor(grid.querySelector(`[data-date="${note.date}"]`), note, false));
+        menuAction(drawer, note.done ? t("widget.markAsIncomplete") : t("widget.markAsDone"), "check", () =>
           ui.change((folio) => { folio.notes = notesOf(folio).map((n) => (n.id === note.id ? withDone(n, !note.done) : n)); }));
-        colorRow(drawer, "颜色", note.color, (value) =>
+        colorRow(drawer, t("widget.color"), note.color, (value) =>
           ui.change((folio) => { folio.notes = notesOf(folio).map((n) => (n.id === note.id ? withField(n, "color", value) : n)); }));
         importanceStrip(drawer, note.importance, (value) =>
           ui.change((folio) => { folio.notes = notesOf(folio).map((n) => (n.id === note.id ? withField(n, "importance", value) : n)); }));
-        menuAction(drawer, "删除记事", "trash-2", () => {
+        menuAction(drawer, t("widget.deleteEntry"), "trash-2", () => {
           ui.state.openDay = note.date;
           ui.change((folio) => { folio.notes = notesOf(folio).filter((n) => n.id !== note.id); });
         }, true);
       } else if (item.task) {
-        menuAction(drawer, item.done ? "标记为未完成" : "标记为完成", "check", () => {
+        menuAction(drawer, item.done ? t("widget.markAsIncomplete") : t("widget.markAsDone"), "check", () => {
           const source = ui.nodes().find((n) => n.id === item.task.nodeId);
           if (source) ui.patchNode(source.id, { text: toggleTaskLine(source.text, item.task.line) });
         });
-        menuAction(drawer, "显示所在卡片", "arrow-up-right", () => ui.reveal(item.task.nodeId));
+        menuAction(drawer, t("widget.showSourceCard"), "arrow-up-right", () => ui.reveal(item.task.nodeId));
       }
       return date;
     });

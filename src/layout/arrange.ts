@@ -7,8 +7,6 @@ import type { Point } from "../types/canvas.ts";
 type ArrangeBox = { id: string, x: number, y: number, w: number, h: number };
 type ArrangeCard = { file?: string, text?: string, label?: string, url?: string };
 
-const collator = new Intl.Collator("zh", { numeric: true, sensitivity: "base" });
-
 /** The name a card sorts by: a file's name, else the first line of its text, label or link. */
 function nameOf(node: ArrangeCard) {
   if (typeof node.file === "string" && node.file) return (node.file.split("/").pop() as string).toLowerCase();
@@ -24,8 +22,12 @@ function folderOf(node: ArrangeCard) {
   return cut < 0 ? "" : node.file.slice(0, cut);
 }
 
-const compareNames = (a: ArrangeCard, b: ArrangeCard) => collator.compare(nameOf(a), nameOf(b));
-const comparePaths = (a: ArrangeCard, b: ArrangeCard) => collator.compare(folderOf(a), folderOf(b)) || compareNames(a, b);
+function comparators(locale: string) {
+  const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
+  const compareNames = (a: ArrangeCard, b: ArrangeCard) => collator.compare(nameOf(a), nameOf(b));
+  const comparePaths = (a: ArrangeCard, b: ArrangeCard) => collator.compare(folderOf(a), folderOf(b)) || compareNames(a, b);
+  return { compareNames, comparePaths };
+}
 
 /** Rows left to right, wrapping past `limit`; boxes keep their order. Rows are top-aligned. */
 function shelf(boxes: ArrangeBox[], limit: number, gap: number, origin: Point): { placement: Map<string, Point>, width: number, height: number } {
@@ -133,4 +135,4 @@ function pushTogether(boxes: ArrangeBox[], direction: string, gap: number): Map<
   return placement;
 }
 
-export { comparePaths, compareNames, folderOf, nameOf, packToAspect, pushTogether, shuffle, stack };
+export { comparators, folderOf, nameOf, packToAspect, pushTogether, shuffle, stack };

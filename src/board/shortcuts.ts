@@ -1,46 +1,55 @@
+import { t, type MessageKey } from "../i18n/index.ts";
 import type { Modifier } from "obsidian";
 // Board shortcuts the settings can change: each command has a default key combination, written
 // as "Mod+Alt+N" (Mod is Cmd on macOS, Ctrl elsewhere). An empty string turns a command's key off.
 // Undo, redo, select all, arrows, Delete, Enter, Escape and Space stay fixed.
 
-type ShortcutCommand = { id: string, group: string, label: string, key: string };
+const groupNames = { tools: "board.tools", editing: "board.editingAndView", arrange: "board.arrange" } as const;
+
+function shortcut(id: string, groupId: keyof typeof groupNames, label: MessageKey, key: string) {
+  return {
+    id, groupId, key,
+    get group() { return t(groupNames[groupId]); },
+    get label() { return t(label); },
+  };
+}
 
 import { Platform } from "obsidian";
 
-const shortcutCommands: ShortcutCommand[] = [
-  { id: "tool-select", group: "工具", label: "选择", key: "V" },
-  { id: "tool-note", group: "工具", label: "文本", key: "T" },
-  { id: "tool-text", group: "工具", label: "无框文字", key: "" },
-  { id: "tool-sticky", group: "工具", label: "便签", key: "S" },
-  { id: "tool-callout", group: "工具", label: "提示框", key: "C" },
-  { id: "tool-table", group: "工具", label: "表格", key: "R" },
-  { id: "tool-mindmap", group: "工具", label: "脑图", key: "M" },
-  { id: "tool-kanban", group: "工具", label: "看板", key: "K" },
-  { id: "tool-calendar", group: "工具", label: "日历", key: "D" },
-  { id: "tool-column", group: "工具", label: "容器", key: "U" },
-  { id: "tool-swatch", group: "工具", label: "色卡", key: "I" },
-  { id: "tool-group", group: "工具", label: "群组", key: "G" },
-  { id: "tool-connect", group: "工具", label: "连线", key: "L" },
-  { id: "tool-pen", group: "工具", label: "画笔", key: "P" },
-  { id: "duplicate", group: "编辑与视图", label: "建副本", key: "Mod+D" },
-  { id: "group", group: "编辑与视图", label: "建组", key: "Mod+G" },
-  { id: "ungroup", group: "编辑与视图", label: "解组", key: "Mod+Shift+G" },
-  { id: "search", group: "编辑与视图", label: "搜索画布", key: "Mod+F" },
-  { id: "zoom-in", group: "编辑与视图", label: "放大", key: "Mod+=" },
-  { id: "zoom-out", group: "编辑与视图", label: "缩小", key: "Mod+-" },
-  { id: "zoom-reset", group: "编辑与视图", label: "缩放至 100%", key: "Mod+0" },
-  { id: "fit", group: "编辑与视图", label: "适应画布", key: "Shift+1" },
-  { id: "fit-selection", group: "编辑与视图", label: "缩放到选区", key: "Shift+2" },
-  { id: "fit-content", group: "编辑与视图", label: "卡片适应内容大小", key: "Mod+Alt+F" },
-  { id: "by-name", group: "排列", label: "按名称排列", key: "Mod+Alt+N" },
-  { id: "by-added", group: "排列", label: "按加入顺序排列", key: "Mod+Alt+A" },
-  { id: "by-path", group: "排列", label: "按路径排列", key: "Mod+Alt+D" },
-  { id: "random", group: "排列", label: "随机排列", key: "Mod+Alt+R" },
-  { id: "stack", group: "排列", label: "堆叠", key: "Mod+Alt+S" },
-  { id: "push-left", group: "排列", label: "向左推齐", key: "Mod+ArrowLeft" },
-  { id: "push-right", group: "排列", label: "向右推齐", key: "Mod+ArrowRight" },
-  { id: "push-up", group: "排列", label: "向上推齐", key: "Mod+ArrowUp" },
-  { id: "push-down", group: "排列", label: "向下推齐", key: "Mod+ArrowDown" },
+const shortcutCommands = [
+  shortcut("tool-select", "tools", "board.select", "V"),
+  shortcut("tool-note", "tools", "board.note", "T"),
+  shortcut("tool-text", "tools", "board.text", ""),
+  shortcut("tool-sticky", "tools", "board.stickyNote", "S"),
+  shortcut("tool-callout", "tools", "board.callout", "C"),
+  shortcut("tool-table", "tools", "board.table", "R"),
+  shortcut("tool-mindmap", "tools", "board.mindMap", "M"),
+  shortcut("tool-kanban", "tools", "board.kanban", "K"),
+  shortcut("tool-calendar", "tools", "board.calendar", "D"),
+  shortcut("tool-column", "tools", "board.container", "U"),
+  shortcut("tool-swatch", "tools", "board.colorSwatch", "I"),
+  shortcut("tool-group", "tools", "board.group", "G"),
+  shortcut("tool-connect", "tools", "board.connection", "L"),
+  shortcut("tool-pen", "tools", "board.pen", "P"),
+  shortcut("duplicate", "editing", "board.duplicate", "Mod+D"),
+  shortcut("group", "editing", "board.createGroup", "Mod+G"),
+  shortcut("ungroup", "editing", "board.ungroup", "Mod+Shift+G"),
+  shortcut("search", "editing", "board.searchCanvas", "Mod+F"),
+  shortcut("zoom-in", "editing", "board.zoomIn", "Mod+="),
+  shortcut("zoom-out", "editing", "board.zoomOut", "Mod+-"),
+  shortcut("zoom-reset", "editing", "board.zoomTo100", "Mod+0"),
+  shortcut("fit", "editing", "board.fitCanvas", "Shift+1"),
+  shortcut("fit-selection", "editing", "board.fitSelection", "Shift+2"),
+  shortcut("fit-content", "editing", "board.fitCardsToContent", "Mod+Alt+F"),
+  shortcut("by-name", "arrange", "board.arrangeByName", "Mod+Alt+N"),
+  shortcut("by-added", "arrange", "board.arrangeByOrderAdded", "Mod+Alt+A"),
+  shortcut("by-path", "arrange", "board.arrangeByPath", "Mod+Alt+D"),
+  shortcut("random", "arrange", "board.shuffle", "Mod+Alt+R"),
+  shortcut("stack", "arrange", "board.stack", "Mod+Alt+S"),
+  shortcut("push-left", "arrange", "board.pushLeft", "Mod+ArrowLeft"),
+  shortcut("push-right", "arrange", "board.pushRight", "Mod+ArrowRight"),
+  shortcut("push-up", "arrange", "board.pushUp", "Mod+ArrowUp"),
+  shortcut("push-down", "arrange", "board.pushDown", "Mod+ArrowDown"),
 ];
 
 const MODIFIERS: readonly string[] = ["Mod", "Alt", "Shift"];

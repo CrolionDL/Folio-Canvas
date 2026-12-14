@@ -56,10 +56,10 @@ test("invalid or future versions block editing, history, fragments and paste", (
   for (const schemaVersion of [0, -1, null, false, "1", 1.5, {}, [], 2, 100]) {
     const source = JSON.stringify({ folio: { schemaVersion }, nodes: [card] });
     const doc = new CanvasDocument(source);
-    assert.match(doc.issue, /版本/);
-    assert.throws(() => doc.edit(d => { d.nodes = []; }), /版本/);
-    assert.throws(() => doc.fragment(new Set(["a"])), /版本/);
-    assert.throws(() => Board.prototype.insertFragment.call(Object.create(Board.prototype), source), /版本/);
+    assert.equal(doc.issue.code, typeof schemaVersion === "number" && schemaVersion >= 2 ? "issue.versionNewer" : "issue.versionInvalid");
+    assert.throws(() => doc.edit(d => { d.nodes = []; }), { message: doc.issue.code });
+    assert.throws(() => doc.fragment(new Set(["a"])), { message: doc.issue.code });
+    assert.throws(() => Board.prototype.insertFragment.call(Object.create(Board.prototype), source), { message: doc.issue.code });
     assert.equal(doc.history(), false);
     assert.equal(doc.source, source);
   }
@@ -143,7 +143,8 @@ test("a v1 document never rewrites through unsupported or duplicate version valu
     assert.equal(doc.undoStack.length, 0);
   }
   const duplicate = new CanvasDocument('{"folio":{"schemaVersion":2,"schemaVersion":1}}');
-  assert.match(duplicate.issue, /重复字段/);
+  assert.equal(duplicate.issue.code, "issue.duplicate");
+  assert.deepEqual(duplicate.issue.params, { key: "schemaVersion" });
 });
 
 test("adding free lines and edge extensions marks only the private edit", () => {

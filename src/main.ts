@@ -1,5 +1,6 @@
 import { renameGuard } from "./plugin/rename-guard.ts";
-import { normalizePath, Notice, Plugin, TFile, TFolder } from "obsidian";
+import { getLanguage, normalizePath, Notice, Plugin, TFile, TFolder } from "obsidian";
+import { resolveLanguage, setLanguage, t } from "./i18n/index.ts";
 import { readPreferences, SETTINGS_VERSION } from "./plugin/preferences.ts";
 import { emptyCanvas } from "./core/schema.ts";
 import { CanvasDocument } from "./core/document.ts";
@@ -21,8 +22,11 @@ export default class FolioCanvas extends Plugin {
   private readonly opening = new Map<TFile, Promise<void>>();
   private stopped = false;
   private stopRouting?: () => void;
+  private settingTab?: FolioSettingTab;
+  private ribbon?: HTMLElement;
+  private commandsAdded = false;
 
-  /** Creates an empty canvas ("新画布", numbered if taken) in `folder` or the new-file folder, and opens it. */
+  /** Creates an empty canvas ("Untitled canvas" in the interface language, numbered if taken) in `folder` or the new-file folder, and opens it. */
   async newBoard(folder: TFolder|null = null) {
     const parent = folder || this.app.fileManager.getNewFileParent(
       this.app.workspace.getActiveFile()?.path ?? "",
@@ -31,7 +35,7 @@ export default class FolioCanvas extends Plugin {
     let i = 0,
       p;
     do {
-      p = normalizePath(dir + "新画布" + (i ? " " + i : "") + ".canvas");
+      p = normalizePath(dir + t("file.newBoardName") + (i ? " " + i : "") + ".canvas");
       i++;
     } while (this.app.vault.getAbstractFileByPath(p));
     const file = await this.app.vault.create(p, emptyCanvas());
@@ -42,7 +46,8 @@ export default class FolioCanvas extends Plugin {
     const { settings, writable } = readPreferences(await this.loadData());
     this.settings = settings;
     this.settingsWritable = writable;
-    if (!writable) new Notice("设置格式无效或版本不受支持。已使用默认设置，本次更改不会写入磁盘。");
+    setLanguage(resolveLanguage(settings.language, getLanguage()));
+    if (!writable) new Notice(t("notice.settingsUnreadable"));
     this.registerView(TYPE, (leaf) => new CanvasView(leaf, this));
     this.register(() => {
       this.stopped = true;
@@ -50,24 +55,11 @@ export default class FolioCanvas extends Plugin {
       this.stopRouting = undefined;
     });
     this.syncRouting();
-    this.addSettingTab(new FolioSettingTab(this.app, this));
-    this.addCommand({
-      id: "open-board",
-      name: "打开当前画布",
-      checkCallback: (checking) => {
-        const f = this.app.workspace.getActiveFile();
-        if (!f || f.extension !== "canvas") return false;
-        if (!checking) void this.openBoard(f);
-        return true;
-      },
-    });
-    this.addCommand({
-      id: "new-board",
-      name: "新建结构化画布",
-      callback: () => this.newBoard(),
-    });
+    this.settingTab = new FolioSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
+    this.addCommands();
     // Ribbon: open the active canvas in Folio, or start a new one.
-    this.addRibbonIcon("layout-dashboard", "Folio Canvas：打开当前画布或新建", () => {
+    this.ribbon = this.addRibbonIcon("layout-dashboard", t("ribbon.openOrCreate"), () => {
       const f = this.app.workspace.getActiveFile();
       if (f?.extension === "canvas") void this.openBoard(f);
       else void this.newBoard();
@@ -77,14 +69,14 @@ export default class FolioCanvas extends Plugin {
         if (file instanceof TFile && file.extension === "canvas")
           menu.addItem((i) =>
             i
-              .setTitle("用 Folio Canvas 打开")
+              .setTitle(t("fileMenu.openWithFolio"))
               .setIcon("layout-dashboard")
               .onClick(() => this.openBoard(file)),
           );
         if (file instanceof TFolder)
           menu.addItem((i) =>
             i
-              .setTitle("新建 Folio 画布")
+              .setTitle(t("fileMenu.newBoard"))
               .setIcon("layout-dashboard")
               .onClick(() => this.newBoard(file)),
           );
@@ -130,9 +122,41 @@ export default class FolioCanvas extends Plugin {
         const resolve = (name: string) => names.get(name);
         renames = renames
           .then(() => this.updateReferences(oldPath, path, { folder, resolve }))
-          .catch((e: Error) => new Notice("画布引用更新失败：" + e.message));
+          .catch((e: Error) => new Notice(t("notice.relinkFailed", { message: e.message })));
       }),
     );
+  }
+  /** The palette commands, named in the interface language. Called again to rename them. */
+  private addCommands() {
+    if (this.commandsAdded) for (const id of ["open-board", "new-board"]) this.removeCommand(id);
+    this.commandsAdded = true;
+    this.addCommand({
+      id: "open-board",
+      name: t("command.openBoard"),
+      checkCallback: (checking) => {
+        const f = this.app.workspace.getActiveFile();
+        if (!f || f.extension !== "canvas") return false;
+        if (!checking) void this.openBoard(f);
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "new-board",
+      name: t("command.newBoard"),
+      callback: () => this.newBoard(),
+    });
+  }
+  /**
+   * Puts the language the preference resolves to into effect at once: commands, the ribbon tooltip
+   * and the settings tab are renamed; open boards redraw once editing ends. File menus are
+   * built when they open, so they follow by themselves.
+   */
+  private applyLanguage() {
+    setLanguage(resolveLanguage(this.settings.language, getLanguage()));
+    this.addCommands();
+    this.ribbon?.setAttribute("aria-label", t("ribbon.openOrCreate"));
+    this.settingTab?.update();
+    for (const view of this.views()) view.redrawLanguage();
   }
   /** Saves the shared preferences and applies them to every open board but `except`. */
   savePreferences(except?: CanvasView) {
@@ -145,6 +169,7 @@ export default class FolioCanvas extends Plugin {
   setPreference<K extends keyof Preferences>(key: K, value: Preferences[K]) {
     this.settings[key] = value;
     if (key === "folders") this.syncRouting();
+    if (key === "language") this.applyLanguage();
     this.savePreferences();
   }
   views() {
@@ -161,7 +186,7 @@ export default class FolioCanvas extends Plugin {
       try {
         this.stopRouting = installCanvasRouting(this.app, TYPE, () => this.settings.folders);
       } catch {
-        new Notice("无法启用文件夹自动打开。请在文件列表右键选择「用 Folio Canvas 打开」。");
+        new Notice(t("notice.folderRoutingFailed"));
       }
     }
   }
@@ -205,7 +230,7 @@ export default class FolioCanvas extends Plugin {
         }
       }
       if (attempt >= 30 || Date.now() >= deadline) {
-        new Notice("画布暂时无法打开，请稍后重试。");
+        new Notice(t("notice.openFailed"));
         return;
       }
       await new Promise<void>(resolve => window.setTimeout(resolve, 16));

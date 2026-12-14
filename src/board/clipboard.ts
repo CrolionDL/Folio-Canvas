@@ -1,3 +1,5 @@
+import { DocumentIssue } from "../core/document.ts";
+import { t } from "../i18n/index.ts";
 import { versionIssue } from "../core/schema.ts";
 import { Notice } from "obsidian";
 import { gridFromClipboard, tableFromGrid } from "../cards/table/model.ts";
@@ -42,7 +44,7 @@ export function clip(board: Board, type: string, e: ClipboardEvent, at?: Point) 
     try {
       board.insertFragment(bundle, at);
     } catch (error) {
-      new Notice((error as Error).message);
+      new Notice(error instanceof DocumentIssue ? t(error.code, error.params) : (error as Error).message);
     }
     e.preventDefault();
     return;
@@ -72,7 +74,7 @@ export function clip(board: Board, type: string, e: ClipboardEvent, at?: Point) 
 
 export function insertBundle(board: Board, payload: CanvasData, at?: Point) {
   const issue = versionIssue(payload);
-  if (issue) throw Error(issue);
+  if (issue) throw new DocumentIssue(issue);
   if (!Array.isArray(payload.nodes) || !payload.nodes.length) return;
   const bounds = at && extent(payload.nodes);
   const offset = bounds ? {
@@ -83,7 +85,7 @@ export function insertBundle(board: Board, payload: CanvasData, at?: Point) {
   const ids = new Map(nodes.map((n) => [n.id, uid()]));
   const mappedId = (id: string) => {
     const next = ids.get(id);
-    if (!next) throw Error("粘贴的画布包含失联端点");
+    if (!next) throw Error(t("board.brokenPaste"));
     return next;
   };
   const existing = new Map(board.nodes.map((node) => [node.id, node]));

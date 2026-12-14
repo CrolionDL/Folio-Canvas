@@ -1,3 +1,4 @@
+import { t } from "../../i18n/index.ts";
 import { trackCardDrag } from "../drag.ts";
 import type { CanvasNode } from "../../types/canvas.ts";
 import type { CardUi } from "../../types/card.ts";
@@ -28,9 +29,9 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
   columns.forEach((column, ci) => {
     const col = ui.el(board, "section", "folio-kb-col");
     col.dataset.col = String(ci);
-    col.setAttribute("aria-label", column.title || "未命名");
+    col.setAttribute("aria-label", column.title || t("widget.untitled"));
     const head = ui.el(col, "header", "folio-kb-head");
-    const title = ui.el(head, "div", "folio-kb-title", column.title || "未命名");
+    const title = ui.el(head, "div", "folio-kb-title", column.title || t("widget.untitled"));
     if (!column.title) title.classList.add("is-untitled");
     title.addEventListener("dblclick", (event) => {
       if (!ui.selected()) return;
@@ -40,8 +41,8 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
     ui.el(head, "span", "folio-kb-count", String(column.items.length));
     const more = ui.el(head, "button", "folio-kb-more");
     more.type = "button";
-    more.setAttribute("aria-label", "列操作");
-    more.title = "列操作";
+    more.setAttribute("aria-label", t("widget.columnActions"));
+    more.title = t("widget.columnActions");
     ui.icon(more, "more-horizontal");
     ui.armOnPress(more, () => columnMenu(more, ci, column, columns.length));
 
@@ -55,7 +56,7 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
         const box = ui.control(ui.el(entry, "input", "task-list-item-checkbox folio-kb-check"));
         box.type = "checkbox";
         box.checked = item.done;
-        box.setAttribute("aria-label", item.done ? "标记为未完成" : "标记为完成");
+        box.setAttribute("aria-label", item.done ? t("widget.markAsIncomplete") : t("widget.markAsDone"));
         entry.classList.toggle("is-done", item.done);
         box.addEventListener("click", (event) => {
           event.stopPropagation();
@@ -66,11 +67,14 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
       const label = ui.el(entry, "div", "folio-kb-text");
       // Continuation lines are indented under their bullet in the source; render them flush.
       if (item.text.trim()) ui.markdown(label, item.text.replace(/\n[ \t]+/g, "\n"));
-      else label.classList.add("is-empty");
+      else {
+        label.dataset.label = t("widget.emptyCard");
+        label.classList.add("is-empty");
+      }
       const remove = ui.el(entry, "button", "folio-kb-remove");
       remove.type = "button";
-      remove.setAttribute("aria-label", "删除卡片");
-      remove.title = "删除卡片";
+      remove.setAttribute("aria-label", t("widget.deleteCard"));
+      remove.title = t("widget.deleteCard");
       ui.icon(remove, "x");
       ui.armOnPress(remove, () => save(removeItem(text, ci, ii)));
       entry.addEventListener("dblclick", (event) => {
@@ -83,7 +87,7 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
     const add = ui.el(col, "button", "folio-kb-add");
     add.type = "button";
     ui.icon(add, "plus");
-    ui.el(add, "span", null, "添加卡片");
+    ui.el(add, "span", null, t("widget.addCard"));
     ui.armOnPress(add, () => {
       const draft = ui.el(list, "div", "folio-kb-item is-draft");
       const label = ui.el(draft, "div", "folio-kb-text");
@@ -97,10 +101,10 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
   const addColumnButton = ui.el(board, "button", "folio-kb-addcol");
   addColumnButton.type = "button";
   ui.icon(addColumnButton, "plus");
-  ui.el(addColumnButton, "span", null, "添加列");
+  ui.el(addColumnButton, "span", null, t("widget.addColumn"));
   ui.armOnPress(addColumnButton, () => {
     ui.state.renameColumn = columns.length;
-    save(addColumn(text, "新列"));
+    save(addColumn(text, t("widget.newColumn")));
   });
 
   // Columns cut off by the card's edge fade out there, so the cut reads as "more this way".
@@ -129,7 +133,7 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
     input.className = "folio-kb-input";
     input.value = value;
     input.rows = 1;
-    input.setAttribute("aria-label", "卡片内容");
+    input.setAttribute("aria-label", t("widget.cardContent"));
     label.replaceWith(input);
     entry.classList.add("is-editing");
     ui.state.editing = true;
@@ -171,7 +175,7 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
     input.type = "text";
     input.className = "folio-kb-title-input";
     input.value = value;
-    input.setAttribute("aria-label", "列名");
+    input.setAttribute("aria-label", t("widget.columnName"));
     title.replaceWith(input);
     ui.state.editing = true;
     let finished = false;
@@ -195,7 +199,7 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
   }
 
   function columnMenu(anchor: HTMLElement, ci: number, column: KanbanColumn, count: number) {
-    ui.panel(`kanban-column-${ci}`, column.title || "列操作", anchor, (drawer) => {
+    ui.panel(`kanban-column-${ci}`, column.title || t("widget.columnActions"), anchor, (drawer) => {
       const action = (label: string, icon: string, run: () => void, danger: boolean = false) => {
         const choice = ui.el(drawer, "button", "folio-type-option folio-menu-option");
         choice.type = "button";
@@ -209,14 +213,14 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
         });
         return choice;
       };
-      const first = action("重命名", "pencil", () => {
+      const first = action(t("widget.rename"), "pencil", () => {
         const title = board.querySelector(`.folio-kb-col[data-col="${ci}"] .folio-kb-title`);
         if (title) editTitle(title, ci, column.title);
       });
-      if (column.head >= 0 && ci > 0 && columns[ci - 1].head >= 0) action("左移", "arrow-left", () => save(moveColumn(text, ci, -1)));
-      if (column.head >= 0 && ci < count - 1) action("右移", "arrow-right", () => save(moveColumn(text, ci, 1)));
-      if (column.items.some((item) => item.done)) action("清除已完成", "check-check", () => save(clearDone(text, ci)));
-      action("删除列", "trash-2", () => save(removeColumn(text, ci)), true);
+      if (column.head >= 0 && ci > 0 && columns[ci - 1].head >= 0) action(t("widget.moveLeft"), "arrow-left", () => save(moveColumn(text, ci, -1)));
+      if (column.head >= 0 && ci < count - 1) action(t("widget.moveRight"), "arrow-right", () => save(moveColumn(text, ci, 1)));
+      if (column.items.some((item) => item.done)) action(t("widget.clearCompletedCards"), "check-check", () => save(clearDone(text, ci)));
+      action(t("widget.deleteColumn"), "trash-2", () => save(removeColumn(text, ci)), true);
       return first;
     });
   }

@@ -1,4 +1,8 @@
+import type { LanguageSetting } from "../i18n/index.ts";
+
 export interface Preferences {
+  /** Interface language: "auto" follows Obsidian. */
+  language: LanguageSetting;
   grid: string;
   snap: boolean;
   gridSize: number;

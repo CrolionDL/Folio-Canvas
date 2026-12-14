@@ -161,7 +161,7 @@ Object.assign(icons, ({
     draw(s, "path", { d: "M5 7 V5 H15 V7 M10 5 V18 M8 18 H12" });
     draw(s, "path", { d: "M14.5 12.5 H20 M17.25 12.5 V19", "stroke-width": 1.3, opacity: 0.7 });
   },
-  // 卡片颜色: a painter's palette, its wells in different strengths.
+  // Card color: a painter's palette, its wells in different strengths.
   paintbrush: (s) => {
     draw(s, "path", { d: "M12 3.5 A8.5 8.5 0 1 0 12 20.5 C13.6 20.5 14 19.3 13.4 18.2 C12.7 16.9 13.6 15.5 15.1 15.5 H17 A3.5 3.5 0 0 0 20.5 12 C20.5 7.3 16.7 3.5 12 3.5 Z",
       fill: "var(--fc-tool-paint, none)", "fill-opacity": .75 });
@@ -454,7 +454,7 @@ icons["table-2"] = icons["fc-table"];
 icons["more-horizontal"] = icons["fc-more"];
 icons.pen = icons["fc-pen"];
 icons.search = icons["fc-search"];
-// 背景: a board whose lower half is a wash of colour, its grid dotted over the top.
+// Background: a board whose lower half is a wash of colour, its grid dotted over the top.
 icons["fc-background"] = (s) => {
   draw(s, "rect", { x: 3.5, y: 4.5, width: 17, height: 15, rx: 3 });
   draw(s, "path", { d: "M3.5 12.5 C7 10.5 9.5 14.5 13 12.5 C15.8 10.9 18 11.4 20.5 12.5 V16.5 A3 3 0 0 1 17.5 19.5 H6.5 A3 3 0 0 1 3.5 16.5 Z", ...TINT });

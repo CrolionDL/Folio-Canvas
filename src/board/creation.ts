@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { newSwatchFields } from "../cards/appearance.ts";
 import { newCalendarFields } from "../cards/calendar/model.ts";
 import { newKanbanText } from "../cards/kanban/model.ts";
@@ -16,13 +17,13 @@ export function cardFields(board: Board, kind: string | CardSeed): CardFields {
   if (kind === "kanban") return { width: 910, height: 380, type: "text", text: newKanbanText(), folio: { kind } satisfies CardData<"kanban"> };
   if (kind === "calendar") return { width: 640, height: 520, ...newCalendarFields() };
   let fields: CardSeed;
-  if (kind === "table") fields = tableFromGrid([["列一", "列二"], ["", ""]]);
+  if (kind === "table") fields = tableFromGrid([[t("board.firstColumn"), t("board.secondColumn")], ["", ""]]);
   else if (kind === "mindmap") fields = newMindmapFields();
   else if (kind === "swatch") fields = newSwatchFields();
   else if (kind === "group" || kind === "column") {
     fields = {
       type: "group",
-      label: kind === "group" ? "群组" : "容器",
+      label: kind === "group" ? t("board.group") : t("board.container"),
       ...(kind === "column" ? { folio: { kind: "column" } satisfies CardData<"column"> } : {}),
     };
   } else {
@@ -67,7 +68,7 @@ export function paintPlacePreview(board: Board, kind: string|Partial<CanvasNode>
   }
   const tag = el.createDiv({ cls: "fc-place-label" });
   toolIcon(tag, cardIcons[type]);
-  tag.createSpan({ text: label || "卡片" });
+  tag.createSpan({ text: label || t("board.card") });
 }
 
 /**
@@ -147,7 +148,7 @@ export function group(board: Board) {
     d.nodes.unshift({
       id,
       type: "group",
-      label: "群组",
+      label: t("board.group"),
       x: r.x - 24,
       y: r.y - 24,
       width: r.w + 48,

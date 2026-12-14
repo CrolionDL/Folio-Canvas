@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 /*
  * Animated GIFs. A playing GIF is the browser's own <img>, which costs nothing. A selected GIF that
  * moves gets a small bar to pause, step frame by frame and change speed. Paused, stepped or at another
@@ -109,7 +110,7 @@ class GifPlayer {
     const bar = doc.createElement("div");
     bar.className = "folio-gif-bar";
     bar.setAttribute("role", "toolbar");
-    bar.setAttribute("aria-label", "GIF 播放");
+    bar.setAttribute("aria-label", t("widget.gifPlayback"));
     const make = (label: string, icon: string, run: () => unknown): HTMLButtonElement => {
       const button = doc.createElement("button");
       button.type = "button";
@@ -125,13 +126,13 @@ class GifPlayer {
       bar.append(button);
       return button;
     };
-    make("上一帧", "chevron-left", () => this.step(-1));
-    this.playButton = make("暂停", "pause", () => (this.playing ? this.pause() : this.play()));
-    make("下一帧", "chevron-right", () => this.step(1));
+    make(t("widget.previousFrame"), "chevron-left", () => this.step(-1));
+    this.playButton = make(t("widget.pause"), "pause", () => (this.playing ? this.pause() : this.play()));
+    make(t("widget.nextFrame"), "chevron-right", () => this.step(1));
     this.counter = doc.createElement("span");
     this.counter.className = "folio-gif-count";
     bar.append(this.counter);
-    this.rateButton = make("播放速度", "", () => this.setRate(RATES[(RATES.indexOf(this.rate) + 1) % RATES.length]));
+    this.rateButton = make(t("widget.playbackSpeed"), "", () => this.setRate(RATES[(RATES.indexOf(this.rate) + 1) % RATES.length]));
     this.rateButton.classList.add("folio-gif-rate");
     this.ui.control?.(bar);
     this.host.append(bar);
@@ -141,15 +142,15 @@ class GifPlayer {
 
   paint(): void {
     if (!this.bar || !this.playButton || !this.counter || !this.rateButton) return;
-    const label = this.playing ? "暂停" : "播放";
+    const label = this.playing ? t("widget.pause") : t("widget.play");
     this.playButton.setAttribute("aria-label", label);
     this.playButton.title = label;
     this.playButton.replaceChildren();
     this.ui.icon?.(this.playButton, this.playing ? "pause" : "play");
     this.playButton.setAttribute("aria-pressed", String(!this.playing));
-    this.counter.textContent = this.index >= 0 ? `${this.index + 1} / ${this.count}` : `${this.count} 帧`;
+    this.counter.textContent = this.index >= 0 ? `${this.index + 1} / ${this.count}` : t("card.frameCount", { count: this.count });
     this.rateButton.textContent = rateLabel(this.rate);
-    this.rateButton.setAttribute("aria-label", `播放速度 ${rateLabel(this.rate)}`);
+    this.rateButton.setAttribute("aria-label", t("widget.speed", { speed: rateLabel(this.rate) }));
     this.bar.dataset.state = this.playing ? "playing" : "paused";
   }
 

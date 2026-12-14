@@ -5,7 +5,7 @@ import { draw, el, sheet, type SvgAttrs } from "./elements.ts";
 /** Draws one sample of an option into the option's button. */
 type ArtFn = (parent: HTMLElement) => void;
 const art = {
-  /** Samples for the 排列 panel: packs, sorts, a random scatter, a stack and the four pushes. */
+  /** Samples for the Arrange panel: packs, sorts, a random scatter, a stack and the four pushes. */
   arrange(kind: string): ArtFn {
     if (["row", "column", "grid"].includes(kind)) return art.pack(kind);
     return (parent) => {
@@ -300,7 +300,7 @@ const art = {
       if (kind === "lines") draw(s, "path", { d: "M8.2 3 V19 M13.8 3 V19 M3 8.2 H19 M3 13.8 H19", "stroke-width": 0.9, opacity: 0.8 });
     };
   },
-  /** The 边框连线点 setting: a card, and (on) a point on its edge with a line leaving it. */
+  /** The Connection points setting: a card, and (on) a point on its edge with a line leaving it. */
   emptyText(drop: boolean): ArtFn {
     return (parent) => {
       const s = sheet(parent, 22, 22);

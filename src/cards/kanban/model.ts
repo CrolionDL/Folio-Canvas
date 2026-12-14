@@ -1,3 +1,4 @@
+import { t } from "../../i18n/index.ts";
 /**
  * Kanban cards (`folio.kind: "kanban"`): the card's Markdown text is the
  * board. Each `## Column` heading starts a column and the list items under it are its cards
@@ -209,13 +210,13 @@ function clearDone(text: string, ci: number): string {
   return join(lines);
 }
 
-function newKanbanText(titles: string[] = ["待办", "进行中", "已完成"]): string {
+function newKanbanText(titles: string[] = [t("widget.toDo"), t("widget.inProgress"), t("widget.done")]): string {
   return titles.map((title) => `## ${title}`).join("\n\n");
 }
 
 /** What the card shows when it is drawn small: column names and card counts. */
 function kanbanSummary(text: string | null | undefined): string {
-  return parseKanban(text).columns.map((column) => `${column.title || "未命名"} ${column.items.length}`).join(" · ");
+  return parseKanban(text).columns.map((column) => `${column.title || t("widget.untitled")} ${column.items.length}`).join(" · ");
 }
 
 export {

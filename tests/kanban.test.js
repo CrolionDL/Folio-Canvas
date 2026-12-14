@@ -1,5 +1,6 @@
 'use strict';
 
+require("../src/i18n/index.ts").setLanguage("zh");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const kb = require('../src/cards/kanban/model.ts');

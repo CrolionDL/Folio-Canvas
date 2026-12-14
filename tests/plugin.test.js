@@ -159,14 +159,14 @@ test("native prompt cancels safely and stale confirmation cannot switch a replac
     {data:{edges:[{folio:{color:"red"}}]}}, {issue:"readonly", data:null}]) {
     view.session = {doc};
     view.requestNative();
-    buttons.get("取消").onclick();
+    buttons.get("Cancel").onclick();
     view.requestNative();
     view.session = {doc};
-    buttons.get("继续打开").onclick();
+    buttons.get("Continue").onclick();
     assert.equal(calls, 0);
   }
   view.requestNative();
-  buttons.get("继续打开").onclick();
+  buttons.get("Continue").onclick();
   assert.equal(calls, 1);
   view.session = {doc:{data:{nodes:[],edges:[]}}};
   view.requestNative();

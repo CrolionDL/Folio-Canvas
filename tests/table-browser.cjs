@@ -8,6 +8,9 @@ const { bundleSources } = require("./bundle-src.cjs");
 const root = path.resolve(__dirname, "..");
 
 function exerciseTable() {
+  const language = document.documentElement.lang;
+  window.folioModules.i18n.setLanguage(language);
+  const ui = (zh, en) => language === "en" ? en : zh;
   const { renderTable } = window.folioModules.editor;
   const { measureTable } = window.folioModules.surface;
   const { tableFromGrid, parseMarkdownTable } = window.folioModules.model;
@@ -198,7 +201,7 @@ function exerciseTable() {
     mount();
     passed.push("TSV/HTML copy and one-step undo for expanded paste");
 
-    menu("全选");
+    menu(ui("全选", "Select all"));
     const replace = clipboard(shell(), "paste", "wrong\tcontent",
       "<table><tr><th>New</th><th>Value</th></tr><tr><td>Item</td><td>5</td></tr></table>");
     check(replace.handled, "multi-cell HTML paste was not handled");
@@ -231,16 +234,16 @@ function exerciseTable() {
     pointer(cell(1, 0), "pointerup", { shiftKey: true });
     check(range().length > 0, "Shift drag did not select a cell range");
     choose(1, 1);
-    menu("插入行");
-    menu("插入列");
+    menu(ui("插入行", "Insert row"));
+    menu(ui("插入列", "Insert column"));
     equal(grid(), [["New", "Value", ""], ["Item", "5", ""], ["", "", ""]], "insert row or column action failed");
     choose(1, 1);
     choose(2, 2, { shiftKey: true });
-    menu("删除选中行");
+    menu(ui("删除选中行", "Delete selected rows"));
     equal(grid(), [["New", "Value", ""], ["", "", ""]], "batch row removal did not preserve a body row");
     choose(0, 1);
     choose(1, 2, { shiftKey: true });
-    menu("删除选中列");
+    menu(ui("删除选中列", "Delete selected columns"));
     equal(grid(), [["New"], [""]], "batch column removal did not use the selected extent");
     passed.push("selection teardown, pointer selection versus card drag, and menu insert/delete");
 
@@ -265,7 +268,9 @@ const html = '<!doctype html><meta charset="utf-8"><style>' +
   fs.readFileSync(path.join(root, "src", "table.css"), "utf8") +
   '#card { transform: scale(1.25); transform-origin: left top; }</style>' +
   '<div id="card"></div><pre id="result"></pre><script>' +
-  bundleSources({ editor: "./cards/table/editor.ts", surface: "./cards/table/surface.ts", model: "./cards/table/model.ts", document: "./core/document.ts" }) +
+  bundleSources({ i18n: "./i18n/index.ts", editor: "./cards/table/editor.ts", surface: "./cards/table/surface.ts", model: "./cards/table/model.ts", document: "./core/document.ts" }) +
   "window.tableModule = window.folioModules.table;\nwindow.documentModule = window.folioModules.document;" +
   "\n(" + exerciseTable.toString() + ")();</script>";
-runBrowser(html, "table");
+for (const language of process.argv.includes("--both") ? ["zh", "en"] : [process.argv.includes("--en") ? "en" : "zh"]) {
+  runBrowser(html.replace("<!doctype html>", '<!doctype html><html lang="' + language + '">'), "table " + language);
+}

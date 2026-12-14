@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { Notice } from "obsidian";
 import { isBlankText } from "../cards/appearance.ts";
 import { renderCard } from "../cards/render.ts";
@@ -166,7 +167,7 @@ class Board {
     this.stage.tabIndex = 0;
     this.toolbar = this.stage.createDiv({ cls: "fc-tools" });
     this.toolbar.setAttribute("role", "toolbar");
-    this.toolbar.setAttribute("aria-label", "画布工具");
+    this.toolbar.setAttribute("aria-label", t("board.canvasTools"));
     this.toolbar.setAttribute("aria-orientation", "vertical");
     this.world = this.stage.createDiv({ cls: "fc-world" });
     this.edgeLayer = svg(this.dom, "svg", {
@@ -198,12 +199,12 @@ class Board {
     // add text at the end. Both keep their size on screen at any zoom; neither changes the container.
     this.columnHint = this.world.createDiv({ cls: "fc-column-hint" });
     this.columnHint.hidden = true;
-    this.columnPlus = this.world.createEl("button", { cls: "fc-column-plus", attr: { type: "button", "aria-label": "在此处添加文字", "data-canvas-control": "true" } });
+    this.columnPlus = this.world.createEl("button", { cls: "fc-column-plus", attr: { type: "button", "aria-label": t("board.addTextHere"), "data-canvas-control": "true" } });
     toolIcon(this.columnPlus, "plus");
     this.columnPlus.hidden = true;
     this.columnTab = this.world.createEl("button", { cls: "fc-column-add-tab", attr: { type: "button", "data-canvas-control": "true" } });
     toolIcon(this.columnTab, "plus");
-    this.columnTab.createSpan({ text: "添加文字" });
+    this.columnTab.createSpan({ text: t("board.addText") });
     this.columnTab.hidden = true;
     for (const button of [this.columnPlus, this.columnTab]) {
       button.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); });
@@ -239,7 +240,7 @@ class Board {
     this.placePreview.hidden = true;
     this.contextToolbar = this.stage.createDiv({ cls: "fc-context-tools" });
     this.contextToolbar.setAttribute("role", "toolbar");
-    this.contextToolbar.setAttribute("aria-label", "选区工具");
+    this.contextToolbar.setAttribute("aria-label", t("board.selectionTools"));
     this.contextToolbar.hidden = true;
     const tools = this.mountToolbar();
     this.creationButtons = tools.creationButtons;
@@ -517,7 +518,7 @@ class Board {
     if (tool === "connect") return this.setConnectionMode(!this.connecting);
     if (tool === "group" && this.selected.size) return this.group();
     const anchor = tool === "group" ? this.groupButton : this.creationButtons.get(tool);
-    if (anchor) this.startPlacement(tool, toolLabels[tool], anchor);
+    if (anchor) this.startPlacement(tool, toolLabels()[tool], anchor);
   }
   bindTool(button: HTMLButtonElement, options: ToolCommand) {
     return toolbarModule.bindTool(this, button, options);
@@ -575,10 +576,10 @@ class Board {
     this.updateSearch();
     this.center(n.x + n.width / 2, n.y + n.height / 2);
   }
-  toolAnchor(label: string) {
+  toolAnchor(action: string) {
     if (this.contextToolbar.hidden) return null;
     return [...this.contextToolbar.querySelectorAll("button")]
-      .find((button) => button.getAttribute("aria-label") === label) || null;
+      .find((button) => button.dataset.action === action) || null;
   }
   renderContext() {
     return toolbarModule.renderContext(this);
@@ -829,6 +830,7 @@ class Board {
       let item = this.items.get(n.id);
       if (!item) {
         const el = this.world.createDiv({ cls: "fc-frame" });
+        el.dataset.label = t("board.releaseToMergeIntoNote");
         el.dataset.id = n.id;
         const body = el.createDiv({ cls: "fc-card" });
         this.mountResizeHandles(el, n.id);
@@ -960,13 +962,13 @@ class Board {
           keepDrawing: () => this.keepDrawing(n.id),
           replaceFile: () => this.replaceFile(n.id),
           viewImage: (image) => this.viewImage(n.id, image),
-          toolAnchor: (label) => this.selected.size === 1 && this.selected.has(n.id)
-            ? this.toolAnchor(label) : null,
+          toolAnchor: (action) => this.selected.size === 1 && this.selected.has(n.id)
+            ? this.toolAnchor(action) : null,
         };
         try {
           item.ctrl = renderCard(item.body, item.node, ctx);
         } catch (error) {
-          item.body.textContent = "暂以只读方式保留此卡片";
+          item.body.textContent = t("board.thisCardIsTemporarilyReadOnly");
           console.error("Folio Canvas card", error);
         }
       }
@@ -1149,7 +1151,7 @@ class Board {
     this.paintPlacePreview(kind, label);
     anchor?.setAttribute("aria-pressed", "true");
     this.stage.classList.add("is-placing");
-    this.status.textContent = label + " · 点击放置，Esc 取消";
+    this.status.textContent = label + t("board.placement");
     if (!drag) this.stage.focus({ preventScroll: true });
   }
   paintPlacePreview(kind: string|Partial<CanvasNode>, label: string) {
@@ -1191,7 +1193,7 @@ class Board {
     const width = Math.max(8, slot.column.width - 24);
     Object.assign(this.columnHint.style, { left: slot.column.x + 12 + "px", top: slot.y + "px", width: width + "px" });
     Object.assign(this.columnPlus.style, { left: slot.column.x + slot.column.width / 2 + "px", top: slot.y + "px" });
-    this.columnPlus.setAttribute("aria-label", slot.body ? "添加正文" : "在此处添加文字");
+    this.columnPlus.setAttribute("aria-label", slot.body ? t("board.addBodyText") : t("board.addTextHere"));
     this.columnPlusSlot = slot;
     this.columnHint.hidden = this.columnPlus.hidden = false;
   }
@@ -1264,7 +1266,7 @@ class Board {
     this.clearConnectionPreview();
     if (active) this.closeToolMenus();
     this.stage.classList.toggle("is-connecting", active);
-    this.status.textContent = active ? (start ? "选择终点卡片" : "选择起点卡片") : "";
+    this.status.textContent = active ? (start ? t("board.selectEndCard") : t("board.selectStartCard")) : "";
     this.connectButton.setAttribute("aria-pressed", String(active));
     this.positionContext();
   }
@@ -1300,17 +1302,17 @@ class Board {
   setPenMode(active: boolean) {
     return drawing.setPenMode(this, active);
   }
-  /** Pen mode drawing into one drawing card ("继续画"), even when it was resized. */
+  /** Pen mode drawing into one drawing card ("Continue drawing"), even when it was resized. */
   keepDrawing(id: string) {
     const node = this.nodes.find((n) => n.id === id);
     if (node?.folio?.kind !== "drawing") return false;
     this.setPenMode(true);
     // Keep drawing means the pen, not the highlighter or eraser.
-    if (this.pen.mode !== "pen") (this.penDock.querySelector('[aria-label="钢笔"]') as HTMLButtonElement)?.click();
+    if (this.pen.mode !== "pen") (this.penDock.querySelector('[data-pen-mode="pen"]') as HTMLButtonElement)?.click();
     this.penTarget = id;
     this.penSketch = id;
     this.items.get(id)?.el.classList.add("is-pen-target");
-    this.status.textContent = "继续画在这张笔迹卡上 · Esc 退出";
+    this.status.textContent = t("board.continueDrawing");
     return true;
   }
   drawPointerDown(e: PointerEvent) {
@@ -1541,7 +1543,7 @@ class Board {
     try {
       await this.dom.defaultView.navigator.clipboard.writeText(packet);
     } catch {
-      new Notice("无法写入剪贴板，请使用系统复制快捷键。");
+      new Notice(t("board.copyFailed"));
       return;
     }
     if (cut && !this.life.signal.aborted) this.remove();
@@ -1553,7 +1555,7 @@ class Board {
     try {
       await this.dom.defaultView.navigator.clipboard.writeText(this.plainTextOf(nodes));
     } catch {
-      new Notice("无法写入剪贴板。");
+      new Notice(t("board.clipboardError"));
     }
   }
   /** Several cards to the top (or bottom) of the stack in one step, keeping their order among themselves. */
@@ -1587,7 +1589,7 @@ class Board {
   revealFile(file: import("obsidian").TFile) {
     const explorer = (this.view.app as ExplorerApp)?.internalPlugins?.getEnabledPluginById?.("file-explorer");
     if (explorer?.revealInFolder) explorer.revealInFolder(file);
-    else new Notice("文件列表未启用。");
+    else new Notice(t("board.fileExplorerIsDisabled"));
   }
   convertCard(id: string, to: string) {
     return menus.convertCard(this, id, to);
@@ -1607,8 +1609,8 @@ class Board {
   /** The creation tools in the order chosen in the settings; tools not listed keep their place after. */
   orderedTools() {
     const order = Array.isArray(this.prefs.toolOrder) ? this.prefs.toolOrder : [];
-    const rank = (kind: string) => { const i = order.indexOf(kind); return i < 0 ? order.length + creationTools.findIndex(([k]) => k === kind) : i; };
-    return [...creationTools].sort(([a], [b]) => rank(a) - rank(b));
+    const rank = (kind: string) => { const i = order.indexOf(kind); return i < 0 ? order.length + creationTools().findIndex(([k]) => k === kind) : i; };
+    return [...creationTools()].sort(([a], [b]) => rank(a) - rank(b));
   }
   toolHidden(kind: string) {
     return (Array.isArray(this.prefs.hiddenTools) ? this.prefs.hiddenTools : MORE_TOOLS).includes(kind);

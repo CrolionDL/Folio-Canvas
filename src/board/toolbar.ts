@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { type ShapeGeometry as Route } from "../layout/routing.ts";
 import type { Point } from "../types/canvas.ts";
 import type { PointerLike, ToolCommand } from "../types/card.ts";
@@ -67,7 +68,7 @@ export function mountToolbar(board: Board) {
   const create = board.toolbar.createDiv({ cls: "fc-tool-section fc-tools-create" });
   const structure = board.toolbar.createDiv({ cls: "fc-tool-section fc-tools-structure" });
   const creationButtons: Map<string, HTMLButtonElement> = new Map();
-  for (const [kind, label, icon] of creationTools) {
+  for (const [kind, label, icon] of creationTools()) {
     const picks = kind === "file" || kind === "link";
     const button = board.addTool(create, {
       label, icon, compact: true, run: (anchor, e) => {
@@ -89,25 +90,25 @@ export function mountToolbar(board: Board) {
     board.bind(button, "dragend", () => board.stopPlacement());
   }
   const penButton = board.addTool(structure, {
-    label: "画笔", icon: "fc-pen", compact: true, run: () => board.setPenMode(!board.penMode),
+    label: t("board.pen"), icon: "fc-pen", compact: true, run: () => board.setPenMode(!board.penMode),
   });
   penButton.setAttribute("aria-pressed", "false");
-  board.showToolKey(penButton, "画笔", "pen");
-  const groupButton = board.addTool(structure, { label: "群组", icon: "fc-group", compact: true, run: (anchor, e) => {
-    if (!board.selected.size && e?.detail) board.startPlacement("group", "群组", anchor);
+  board.showToolKey(penButton, t("board.pen"), "pen");
+  const groupButton = board.addTool(structure, { label: t("board.group"), icon: "fc-group", compact: true, run: (anchor, e) => {
+    if (!board.selected.size && e?.detail) board.startPlacement("group", t("board.group"), anchor);
     else board.group();
   } });
-  board.showToolKey(groupButton, "群组", "group");
+  board.showToolKey(groupButton, t("board.group"), "group");
   const connectButton = board.addTool(structure, {
-    label: "连线", icon: "fc-connect", compact: true, run: () => {
+    label: t("board.connection"), icon: "fc-connect", compact: true, run: () => {
       board.setConnectionMode(!board.connecting);
       board.stage.focus({ preventScroll: true });
     },
   });
   connectButton.setAttribute("aria-pressed", "false");
-  board.showToolKey(connectButton, "连线", "connect");
+  board.showToolKey(connectButton, t("board.connection"), "connect");
   const moreButton = board.addTool(structure, {
-    label: "更多", icon: "fc-more", popup: true, compact: true,
+    label: t("board.more"), icon: "fc-more", popup: true, compact: true,
     run: (anchor) => board.menu(anchor),
   });
   const corner = board.stage.createDiv({ cls: "fc-view-controls" });
@@ -116,19 +117,19 @@ export function mountToolbar(board: Board) {
   mapPanel.hidden = true;
   const viewTools = corner.createDiv({ cls: "fc-view-tools" });
   viewTools.setAttribute("role", "toolbar");
-  viewTools.setAttribute("aria-label", "视野工具");
+  viewTools.setAttribute("aria-label", t("board.viewControls"));
   // Zoom first, then fit, then the board's own views and history, each part set off by a rule.
   const part = () => viewTools.createDiv({ cls: "fc-view-group" });
   const zoom = part();
-  board.addTool(zoom, { label: "缩小", icon: "minus", compact: true, run: () => board.zoomBy(1 / 1.25) });
-  const zoomValue = (board.addTool(zoom, { label: "缩放至 100%", run: () => board.zoomBy(1 / board.camera.z) })
+  board.addTool(zoom, { label: t("board.zoomOut"), icon: "minus", compact: true, run: () => board.zoomBy(1 / 1.25) });
+  const zoomValue = (board.addTool(zoom, { label: t("board.zoomTo100"), run: () => board.zoomBy(1 / board.camera.z) })
     .querySelector(".fc-tool-label") as HTMLSpanElement);
   zoomValue.classList.add("fc-zoom-value");
-  board.addTool(zoom, { label: "放大", icon: "plus", compact: true, run: () => board.zoomBy(1.25) });
-  board.addTool(part(), { label: "适应", icon: "fc-fit", compact: true, run: () => board.fit() });
+  board.addTool(zoom, { label: t("board.zoomIn"), icon: "plus", compact: true, run: () => board.zoomBy(1.25) });
+  board.addTool(part(), { label: t("board.fit"), icon: "fc-fit", compact: true, run: () => board.fit() });
   const views = part();
   const minimap = board.addTool(views, {
-    label: "缩略图", icon: "fc-minimap", compact: true, run: (anchor) => {
+    label: t("board.minimap"), icon: "fc-minimap", compact: true, run: (anchor) => {
       mapPanel.hidden = !mapPanel.hidden;
       anchor.setAttribute("aria-expanded", String(!mapPanel.hidden));
       if (!mapPanel.hidden) board.map.update();
@@ -136,17 +137,17 @@ export function mountToolbar(board: Board) {
   });
   minimap.setAttribute("aria-expanded", "false");
   minimap.setAttribute("aria-controls", mapPanel.id);
-  board.addTool(views, { label: "搜索画布", icon: "fc-search", compact: true, run: () => {
+  board.addTool(views, { label: t("board.searchCanvas"), icon: "fc-search", compact: true, run: () => {
     if (board.searchPanel.hidden) board.openSearch();
     else board.closeSearch();
   } });
   board.addTool(views, {
-    label: "背景", icon: "fc-background", compact: true, popup: true,
-    run: (anchor) => board.showPopover(anchor, "背景", (el) => board.gridMenu(el)),
+    label: t("board.background"), icon: "fc-background", compact: true, popup: true,
+    run: (anchor) => board.showPopover(anchor, t("board.background"), (el) => board.gridMenu(el)),
   });
   const history = part();
-  board.addTool(history, { label: "撤销", icon: "undo-2", compact: true, run: () => board.history(false) });
-  board.addTool(history, { label: "重做", icon: "redo-2", compact: true, run: () => board.history(true) });
+  board.addTool(history, { label: t("board.undo"), icon: "undo-2", compact: true, run: () => board.history(false) });
+  board.addTool(history, { label: t("board.redo"), icon: "redo-2", compact: true, run: () => board.history(true) });
   const search = board.mountSearch(corner, viewTools);
   const status = board.stage.createSpan({ cls: "fc-status" });
   status.setAttribute("role", "status");
@@ -188,7 +189,7 @@ export function runShortcut(board: Board, id: string) {
   if (id === "fit") return board.fit(), true;
   if (id === "fit-selection") return board.fitSelection(), true;
   if (id === "fit-content") return board.fitSelectedToContent();
-  if (arrangeCommands.some(([command]) => command === id)) {
+  if (arrangeCommands().some(([command]) => command === id)) {
     if (board.selectionRoots().length < 2) return false;
     board.arrangeBy(id);
     return true;
@@ -219,13 +220,13 @@ export function mountSearch(board: Board, corner: HTMLElement, viewTools: HTMLEl
   panel.hidden = true;
   corner.insertBefore(panel, viewTools);
   panel.setAttribute("role", "search");
-  const searchInput = panel.createEl("input", { type: "search", placeholder: "搜索画布" });
-  searchInput.setAttribute("aria-label", "搜索画布");
+  const searchInput = panel.createEl("input", { type: "search", placeholder: t("board.searchCanvas") });
+  searchInput.setAttribute("aria-label", t("board.searchCanvas"));
   const searchCounter = panel.createSpan({ cls: "fc-search-count" });
   searchCounter.setAttribute("role", "status");
-  board.addTool(panel, { label: "上一个匹配", icon: "chevron-up", compact: true, run: () => board.navigateSearch(-1) });
-  board.addTool(panel, { label: "下一个匹配", icon: "chevron-down", compact: true, run: () => board.navigateSearch(1) });
-  board.addTool(panel, { label: "关闭搜索", icon: "x", compact: true, run: () => board.closeSearch() });
+  board.addTool(panel, { label: t("board.previousMatch"), icon: "chevron-up", compact: true, run: () => board.navigateSearch(-1) });
+  board.addTool(panel, { label: t("board.nextMatch"), icon: "chevron-down", compact: true, run: () => board.navigateSearch(1) });
+  board.addTool(panel, { label: t("board.closeSearch"), icon: "x", compact: true, run: () => board.closeSearch() });
   board.bind(searchInput, "input", () => board.updateSearch(true));
   board.bind(panel, "keydown", e => {
     if (e.isComposing) return;
@@ -250,6 +251,7 @@ export function renderContext(board: Board) {
     const existing = new Map([...(group.children as HTMLCollectionOf<HTMLButtonElement>)].map((button) => [button.getAttribute("aria-label"), button]));
     commands.forEach((command, i) => {
       const button = existing.get(command.label) || board.addTool(group, { ...command, compact: true });
+      button.dataset.action = command.action ?? index + "-" + i;
       board.bindTool(button, command);
       if (group.children[i] !== button) group.insertBefore(button, group.children[i] || null);
       existing.delete(command.label);

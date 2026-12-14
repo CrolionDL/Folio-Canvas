@@ -1,3 +1,4 @@
+import { t } from "../../i18n/index.ts";
 import type { CanvasNode } from "../../types/canvas.ts";
 import { type FixedColumns, INLINE, readTable, type TableModel } from "./model.ts";
 
@@ -52,7 +53,7 @@ function tableSurface(host: HTMLElement, node: CanvasNode) {
   const shell = make("div", "fc-table-card");
   shell.dataset.fcTable = "true";
   shell.tabIndex = 0;
-  shell.setAttribute("aria-label", "表格卡片");
+  shell.setAttribute("aria-label", t("widget.tableCard"));
   const viewport = make("div", "fc-table-viewport");
   const table = make("table", "fc-table");
   viewport.append(table);

@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { Notice } from "obsidian";
 import { type ShapeGeometry as Route, nearestPort, routeEdges } from "../layout/routing.ts";
 import type { CanvasEdge, CanvasNode, Rect } from "../types/canvas.ts";
@@ -153,7 +154,7 @@ export function drawEdgeHandles(board: Board, e: CanvasEdge, r: Route) {
   grab.addEventListener("dblclick", (ev) => {
     ev.stopPropagation();
     ev.preventDefault();
-    board.showPopover(ev, "编辑标签", (el) => board.edgeLabelMenu(el, e));
+    board.showPopover(ev, t("board.editLabel"), (el) => board.edgeLabelMenu(el, e));
   });
   grab.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 0 || board.space) return;
@@ -270,7 +271,7 @@ export function bindEdgeEvents(board: Board) {
     ev.stopPropagation();
     ev.preventDefault();
     board.select([], e.id);
-    board.showPopover(ev, "编辑标签", el => board.edgeLabelMenu(el, e));
+    board.showPopover(ev, t("board.editLabel"), el => board.edgeLabelMenu(el, e));
   });
   board.edgeLayer.addEventListener("pointerdown", (ev) => {
     const e = edgeOf(ev);
@@ -282,7 +283,7 @@ export function bindEdgeEvents(board: Board) {
 }
 
 /**
- * The connection point of the 边框连线点 setting: with it on, a point shows on a selected card's
+ * The connection point of the Connection points setting: with it on, a point shows on a selected card's
  * edge while the pointer is in the band just outside that edge, and pressing there starts a line.
  * The border itself and the corners stay for resizing.
  */
@@ -359,7 +360,7 @@ export function hoverPortAt(board: Board, e: PointerEvent, pressing: boolean): P
 export function makeEdge(board: Board, from: Connection, to: Connection) {
   const duplicate = board.duplicateEdge(from, to);
   if (duplicate) {
-    new Notice("这两张卡片已经这样连接了");
+    new Notice(t("board.connectionExists"));
     return board.select([], duplicate.id);
   }
   const edge = board.connectionEdge(uid(), from, to);

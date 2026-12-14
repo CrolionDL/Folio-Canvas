@@ -6,6 +6,7 @@ Folio Canvas is a desktop-only Obsidian plugin (Obsidian 1.15.0 or later) writte
 
 | Folder | Contents |
 | --- | --- |
+| `src/i18n/` | English and Simplified Chinese messages, language resolution and formatting locale |
 | `src/core/` | Reading, validating and writing canvas files; save sessions and conflict copies; reference updates on rename |
 | `src/layout/` | Geometry, connection routing, groups, containers and arrangement |
 | `src/board/` | The canvas view: camera, selection, gestures, toolbar, menus, clipboard, minimap |
@@ -25,7 +26,11 @@ npm run check
 npm run test:browser
 ```
 
-`npm run check` is what the release workflow runs: type check, ESLint (including the Obsidian community rules), unit tests and a build. Two builds from the same source must produce byte-identical files. `npm run test:browser` drives the board and table in a local Chrome or Chromium; set `CHROME_BIN` to pick the browser. `fixtures/` holds synthetic canvases used by the tests.
+`npm run check` is what the release workflow runs: type check, ESLint (including the Obsidian community rules and sentence case for `src/i18n/en.ts`), a zero limit on Chinese literals outside `src/i18n/zh.ts` (`npm run lint:cjk` lists them by file), unit tests and a build. Two builds from the same source must produce byte-identical files. `npm run test:browser` runs the board and table suites in both languages in a local Chrome or Chromium. Each browser script defaults to Chinese and accepts `--en` or `--both`. The English board suite checks DOM text and labels with English-only fixtures. For a custom browser, set `CHROME_BIN` to pick the browser. `fixtures/` holds synthetic canvases used by the tests.
+
+### Interface strings
+
+Add matching keys to `src/i18n/en.ts` and `zh.ts`. Use `t(key, params)` at render time, with named placeholders such as `{count}` and functions for plurals. Keep identifiers, hex values and stored data independent of translated labels. Pass the locale into layout code and translate storage diagnostics in the view. Test a language switch with an open board and an active editor.
 
 ## Desktop checks
 
@@ -61,16 +66,18 @@ Opening and closing a file without edits must leave it byte-identical. Edits mus
 
 ## Releasing
 
+Use English for all GitHub release notes and any title text. Keep the release title as the version number. Write the annotated tag body in English because the release workflow uses it as the draft description.
+
 1. Set `version` in `manifest.json`, `package.json` and `package-lock.json`, and add `"<version>": "<minimum Obsidian version>"` to `versions.json`.
 2. Run the checks above, commit and push to `main`.
-3. Push an annotated tag named exactly the version (no `v`). The tag's first line is the version; the rest becomes the release notes:
+3. Push an annotated tag named exactly the version (no `v`). Put the version on the first line of the tag message, followed by a blank line and the English release notes. Preserve Markdown headings with `--cleanup=verbatim`.
 
    ```sh
-   git tag -a 0.4.1 -m "0.4.1" -m "- Fix …"
-   git push origin 0.4.1
+   git tag -a --cleanup=verbatim 0.5.0 -F /path/to/tag-message.md
+   git push origin refs/tags/0.5.0
    ```
 
-4. GitHub Actions checks the version, runs `npm run check`, builds with provenance attestation and creates a **draft** release. Review the files and notes on GitHub, then publish.
+4. GitHub Actions checks the version, runs `npm run check`, builds with provenance attestation and creates a **draft** release. Compare the English draft with the tag body. Verify the provenance of all three attachments and compare them byte for byte with the local build. After publishing, check the public title, notes and attachments.
 
 ## Acknowledgements
 

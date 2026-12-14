@@ -1,3 +1,4 @@
+import { t } from "../../i18n/index.ts";
 import { readMindmap } from "../../core/schema.ts";
 import type {
   CanvasNode, MindmapData, MindmapExtra, MindmapSummary, MindmapTopic,
@@ -74,7 +75,7 @@ const MAP_THEME_ACCENTS: Record<string,string> = {
   outline: '#687380', sky: '#409DCA', minimal: '#6E7882', mono: '#777777', navy: '#304B73', brace: '#6A6682',
 };
 // `left` and `up` are Folio additions; readers that do not know them may show them as `right`.
-const MAP_LAYOUTS: [NonNullable<MindmapData["layout"]>,string][] = [['right', '向右'], ['left', '向左'], ['both', '左右分布'], ['down', '向下'], ['up', '向上'], ['timeline', '时间轴'], ['list', '大纲']];
+const MAP_LAYOUTS = (): [NonNullable<MindmapData["layout"]>,string][] => [['right', t("widget.right")], ['left', t("widget.left")], ['both', t("widget.bothSides")], ['down', t("widget.down")], ['up', t("widget.up")], ['timeline', t("widget.timeline")], ['list', t("widget.outline")]];
 const MAP_THEMES = ['classic', 'vivid', ...Object.keys(MAP_THEME_ACCENTS)];
 const VIVID_BRANCHES = ['#C34755', '#C47C22', '#83A337', '#278878', '#4084B5', '#825FBA'];
 /**
@@ -83,7 +84,7 @@ const VIVID_BRANCHES = ['#C34755', '#C47C22', '#83A337', '#278878', '#4084B5', '
  * (see mapFill); `size` is the unscaled font size. Topic styles still override all of it.
  */
 const mapLevel = (look: Partial<MapLevel>): MapLevel => ({ fill: 'none', border: false, borderColor: 'branch', borderWidth: 1.5, shape: 'rounded', size: 14, bold: false, ...look });
-const CLASSIC_BRANCHES = CLASSIC.map(([, value]) => value);
+const CLASSIC_BRANCHES = CLASSIC().map(([, value]) => value);
 const MAP_THEME_STYLES: Record<string,{root:MapLevel,l1:MapLevel,l2:MapLevel,rootColor?:string,palette?:string[],line?:string,widths:number[]}> = {
   classic: {
     root: mapLevel({ fill: 'tint', border: true, borderWidth: 2, size: 18, bold: true }),
@@ -192,7 +193,7 @@ function newTopic(text: string, side?: MindmapTopic["side"]): MindmapTopic {
 }
 
 function newMindmapFields(): MindmapFields {
-  const root = newTopic('中心主题');
+  const root = newTopic(t("widget.centralTopic"));
   const mm: MindmapData = { root, layout: 'right', theme: 'classic', size: 'normal', align: false };
   const { bounds } = layoutMindmap(mm);
   const ox = Math.ceil(14 - bounds.left);
@@ -212,7 +213,7 @@ function mindmapFromOutline(text: string): MindmapFields {
     depth: (line.replace(/\t/g, '  ').match(/^ */) as RegExpMatchArray)[0].length,
     text: topicLines(line)[0] || line.trim(),
   }));
-  const root = newTopic((lines.shift()?.text || '中心主题').replace(/^#+\s*/, ''));
+  const root = newTopic((lines.shift()?.text || t("widget.centralTopic")).replace(/^#+\s*/, ''));
   const stack = [{ depth: -1, topic: root }];
   for (const line of lines) {
     while (stack.length > 1 && (stack.at(-1) as typeof stack[number]).depth >= line.depth) stack.pop();
@@ -325,7 +326,7 @@ function topicChange(mm: MindmapData, id: string, action: string, value?: TopicV
   return removed.size ? pruneExtras(next, removed, mm) : next;
 }
 
-// ── Boundaries (外框) and summaries (概要) ─────────────────────────
+// ── Boundaries (Boundary) and summaries (Summary) ─────────────────────────
 // Stored as { id, parent, from, to } over a run of sibling topics, where
 // parent '' stands for the whole map (a run of just the central topic). A summary also has a
 // topic of its own; a boundary may have a label, a dash ('solid' or 'dashed') and a fill ('none').
@@ -482,7 +483,7 @@ function addExtra(mm: MindmapData, ids: string|string[], kind: string) {
   }
   const entry: MindmapExtra & {topic?:MindmapTopic} = { id: topicId(), parent: parent ? parent.id : WHOLE_MAP, from: from.id, to: to.id };
   if (kind === 'summary') {
-    entry.topic = newTopic('概要');
+    entry.topic = newTopic(t("widget.summary"));
     return { mm: { ...mm, summaries: [...(mm.summaries || []), (entry as MindmapSummary)] }, id: entry.topic.id };
   }
   return { mm: { ...mm, boundaries: [...(mm.boundaries || []), entry] }, id: entry.id };

@@ -10,6 +10,7 @@ const root = path.resolve(__dirname, "..");
 function shimObsidian() {
   HTMLElement.prototype.createEl = function (tag, options = {}) {
     const el = this.ownerDocument.createElement(tag);
+    for (const [key, value] of Object.entries(options.attr || {})) el.setAttribute(key, value);
     if (options.cls) el.className = options.cls;
     if (options.text) el.textContent = options.text;
     if (options.type) el.type = options.type;
@@ -19,6 +20,8 @@ function shimObsidian() {
   };
   HTMLElement.prototype.createDiv = function (options) { return this.createEl("div", options); };
   HTMLElement.prototype.createSpan = function (options) { return this.createEl("span", options); };
+  HTMLElement.prototype.empty = function () { this.replaceChildren(); };
+  HTMLElement.prototype.addClass = function (name) { this.classList.add(name); };
   HTMLElement.prototype.setText = function (value) { this.textContent = value; };
 
   class Menu {
@@ -44,10 +47,13 @@ function shimObsidian() {
   const notices = [];
   class Notice { constructor(message) { notices.push(message); } }
   const Platform = { isMacOS: /Mac/.test(navigator.platform) };
-  return { Menu, Notice, notices, Platform, TFile: class {}, Modal: class {}, FuzzySuggestModal: class {} };
+  return { FileView: class {}, Menu, Notice, notices, Platform, TFile: class {}, Modal: class {}, FuzzySuggestModal: class {} };
 }
 
 async function exerciseBoard() {
+  const language = document.documentElement.lang;
+  window.folioModules.i18n.setLanguage(language);
+  const ui = (zh, en) => language === "en" ? en : zh;
   const { Board } = window.folioRequire("./board");
   const { FileSession } = window.folioRequire("./session");
   const { parseMarkdownTable } = window.folioRequire("./table");
@@ -140,7 +146,7 @@ async function exerciseBoard() {
   }
   /** A choice of the rail's 更多 menu. */
   function moreTool(title) {
-    active.host.querySelector('.fc-tools [aria-label="更多"]').click();
+    active.host.querySelector(`.fc-tools [aria-label="${ui("更多", "More")}"]`).click();
     const choice = [...active.host.ownerDocument.querySelectorAll(".fc-menu-choice")].find(el => el.textContent === title);
     check(choice, "no 更多 choice " + title);
     choice.click();
@@ -338,7 +344,7 @@ async function exerciseBoard() {
 
   await scenario("placement previews and centers cards, Escape cancels, and blank menus act at the clicked point", async () => {
     const { board, host, stage } = mount({ nodes: [], edges: [] });
-    const create = host.querySelector('.fc-tools [aria-label="文本"]');
+    const create = host.querySelector(`.fc-tools [aria-label="${ui("文本", "Note")}"]`);
     const clickTool = () => create.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true, cancelable: true }));
     clickTool();
     equal(board.nodes.length, 0, "pointer activation inserted before placement");
@@ -362,9 +368,9 @@ async function exerciseBoard() {
     equal(board.nodes.length, 2, "dragging a creation tool did not drop a card");
     const menuAt = blankStage();
     stage.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: menuAt.x, clientY: menuAt.y }));
-    const menu = host.querySelector('.fc-tool-popover[aria-label="画布菜单"]');
+    const menu = host.querySelector(`.fc-tool-popover[aria-label="${ui("画布菜单", "Canvas menu")}"]`);
     check(menu, "blank canvas has no context menu");
-    menu.querySelector('button[aria-label="新建文本"]').click();
+    menu.querySelector(`button[aria-label="${ui("新建文本", "Create Note")}"]`).click();
     equal(board.nodes.at(-1).folio.kind, "note", "blank menu did not create at the requested point");
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
       readText: async () => "Pasted on blank canvas",
@@ -435,9 +441,9 @@ async function exerciseBoard() {
     board.history(true);
     equal([frame("a").offsetWidth, frame("b").offsetWidth], [225, 180], "redo lost multi-resize dimensions");
     board.select(["a", "b"]);
-    hostBar("multiple").querySelector('[aria-label="批量改色"]').click();
+    hostBar("multiple").querySelector(`[aria-label="${ui("批量改色", "Change colors")}"]`).click();
     const batch = host.querySelector(".fc-tool-popover");
-    const cloud = batch.querySelector('.folio-ribbon-strip [aria-label="浅色 云灰"]');
+    const cloud = batch.querySelector(`.folio-ribbon-strip [aria-label="${ui("浅色 云灰", "Light colors Cloud gray")}"]`);
     const beforeColor = board.session.doc.source;
     cloud.dispatchEvent(new PointerEvent("pointerenter"));
     for (const id of ["a","b"]) equal(getComputedStyle(frame(id).querySelector(".folio-card")).backgroundColor,
@@ -445,20 +451,20 @@ async function exerciseBoard() {
     equal(board.session.doc.source, beforeColor, "batch hover changed the file");
     key("Escape", {}, batch);
     check(!host.querySelector(".folio-card[data-recipe]"), "batch preview outlived menu");
-    hostBar("multiple").querySelector('[aria-label="批量改色"]').click();
-    host.querySelector('.fc-tool-popover .folio-ribbon-strip [aria-label="浅色 云灰"]').click();
+    hostBar("multiple").querySelector(`[aria-label="${ui("批量改色", "Change colors")}"]`).click();
+    host.querySelector(`.fc-tool-popover .folio-ribbon-strip [aria-label="${ui("浅色 云灰", "Light colors Cloud gray")}"]`).click();
     check(board.nodes.every(n => n.folio.palette==="folio-v1" && n.color==="#F1F2F4"),"batch recipe");
     board.history(false);
     equal(board.session.doc.source,beforeColor,"one batch undo");
     board.closePopover();
     board.select(["a","b"]);
-    hostBar("multiple").querySelector('[aria-label="批量改色"]').click();
-    host.querySelector('.fc-tool-popover [aria-label="经典 绿"]').click();
+    hostBar("multiple").querySelector(`[aria-label="${ui("批量改色", "Change colors")}"]`).click();
+    host.querySelector(`.fc-tool-popover [aria-label="${ui("经典 绿", "Classic Green")}"]`).click();
     equal(board.nodes.map(n => [n.color, n.folio.palette]), [["4", "classic"], ["4", "classic"]], "batch palette did not apply");
     key("Escape");
     board.select(["a", "b"]);
-    hostBar("multiple").querySelector('[aria-label="排列"]').click();
-    host.querySelector('.fc-tool-popover button[aria-label="成列"]').click();
+    hostBar("multiple").querySelector(`[aria-label="${ui("排列", "Arrange")}"]`).click();
+    host.querySelector(`.fc-tool-popover button[aria-label="${ui("成列", "Column")}"]`).click();
     equal(findNode("a").x, findNode("b").x, "arranging cards in a column did not align them");
   });
 
@@ -474,7 +480,7 @@ async function exerciseBoard() {
       folio: { lines: [{ id: "broken", fromNode: "incoming", toNode: "missing", folio: { to: { x: 50, y: 40 } } }] },
     });
     check(clipboard("paste", { [clipboardType]: bundle }, stage).handled, "invalid paste fell through");
-    equal(notices.splice(0), ["粘贴的画布包含失联端点"], "missing endpoint was silently converted to a free end");
+    equal(notices.splice(0), [ui("粘贴的画布包含失联端点", "The pasted canvas contains a broken connection.")], "missing endpoint was silently converted to a free end");
     equal([session.doc.source, session.doc.undoStack.length, scheduled.length, selectedIds()],
       [raw, 0, 0, ["kept"]], "clipboard failure changed data, history, save queue or selection");
   });
@@ -486,7 +492,7 @@ async function exerciseBoard() {
     const future = JSON.stringify({ nodes: [note("incoming", 0, 0, "Future")], folio: { schemaVersion: 2 } });
     for (const type of [clipboardType, "text/plain"]) {
       check(clipboard("paste", { [type]: future }, stage).handled, "future paste fell through");
-      check(notices.splice(0).some(message => message.includes("升级")), "missing upgrade notice");
+      check(notices.splice(0).some(message => message.includes(ui("升级", "Update"))), "missing upgrade notice");
       equal([session.doc.source, session.doc.undoStack.length, scheduled.length, selectedIds()],
         [source, 0, 0, ["kept"]], "future paste changed data, history, save queue or selection");
     }
@@ -602,7 +608,7 @@ async function exerciseBoard() {
     equal(selectedIds(), ["note"], "pointer did not select note frame");
     equal(frame("note").querySelector(".folio-card").dataset.selected, "true", "note did not receive selected state");
     const bar = hostBar("single");
-    const trigger = bar.querySelector('button[aria-label="边框"]');
+    const trigger = bar.querySelector(`button[aria-label="${ui("边框", "Border")}"]`);
     check(trigger, "selected note has no border tool");
     trigger.click();
     const popup = document.querySelector(".folio-card-popover");
@@ -624,7 +630,7 @@ async function exerciseBoard() {
     input.setSelectionRange(0, 5);
     check(getComputedStyle(bar.querySelector(".fc-tool-label")).display === "none", "context bar shows labels");
     check(bar.hidden, "selection toolbar stayed open alongside the editor");
-    active.host.querySelector('.folio-author-tools button[aria-label="粗体"]').click();
+    active.host.querySelector(`.folio-author-tools button[aria-label="${ui("粗体", "Bold")}"]`).click();
     equal(input.value, "**alpha**\nbeta", "Markdown toolbar did not edit selected text");
     check(key("Enter", { metaKey: true }), "note did not consume editor commit shortcut");
     equal(findNode("note").text, "**alpha**\nbeta", "note edit was not committed");
@@ -650,29 +656,29 @@ async function exerciseBoard() {
       return document.querySelector(".folio-card-popover");
     };
     const chip = (el,name) => el.querySelector('.folio-ribbon-strip [aria-label="'+name+'"]');
-    let panel = open("卡片颜色");
+    let panel = open(ui("卡片颜色", "Card color"));
     equal(panel.querySelectorAll(".folio-ribbon-tabs button").length,7,"colour groups");
-    const blue = chip(panel,"浅色 雾蓝");
+    const blue = chip(panel,ui("浅色 雾蓝", "Light colors Mist blue"));
     blue.dispatchEvent(new PointerEvent("pointerenter"));
     equal(fill("p"),"rgb(233, 240, 247)","preview did not replace classic blend");
     equal([session.doc.source,session.doc.undoStack.length,scheduled.length],[raw,0,0],"preview reached disk or history");
     key("Escape",{},panel);
     equal(fill("p"),base,"Escape failed to restore legacy colour");
-    panel = open("卡片颜色");
+    panel = open(ui("卡片颜色", "Card color"));
     panel.querySelectorAll(".folio-ribbon-tabs button")[1].click();
-    chip(panel,"传统 胭脂").click();
+    chip(panel,ui("传统 胭脂", "Traditional Rouge")).click();
     equal([findNode("p").color,findNode("p").folio.palette,fill("p")],["#9D2933","folio-v1","rgb(157, 41, 51)"],"new solid colour");
     equal(fill("old"),old,"legacy hex reinterpreted");
     check(old!==fill("p"),"identical hex needs explicit recipe");
-    panel=open("字体与文字颜色");
+    panel=open(ui("字体与文字颜色", "Font and text color"));
     panel.querySelector('[data-appearance-field="fontFamily"] [data-value="serif"]').click();
-    chip(panel,"浅色 雾蓝").click();
+    chip(panel,ui("浅色 雾蓝", "Light colors Mist blue")).click();
     const ink=findNode("p").folio.fontColor;
-    panel=open("边框");
+    panel=open(ui("边框", "Border"));
     panel.querySelector('[data-appearance-field="border"] [data-value="dashed"]').click();
-    chip(panel,"浅色 烟粉").click();
+    chip(panel,ui("浅色 烟粉", "Light colors Dusty rose")).click();
     const edge=findNode("p").folio.borderColor;
-    panel=open("卡片颜色");
+    panel=open(ui("卡片颜色", "Card color"));
     check(panel.querySelector(".folio-ribbon-recent button"),"recent background absent");
     panel.querySelector(".folio-ribbon-reset").click();
     const n=findNode("p");
@@ -692,14 +698,14 @@ async function exerciseBoard() {
     input.setSelectionRange(0,5);input.dispatchEvent(new Event("select"));
     const pick = label => {
       host.querySelector('.folio-author-tools [aria-label="'+label+'"]').click();
-      return host.querySelector('.folio-ribbon-strip [aria-label="浅色 雾蓝"]');
+      return host.querySelector(`.folio-ribbon-strip [aria-label="${ui("浅色 雾蓝", "Light colors Mist blue")}"]`);
     };
-    pick("选区字色").dispatchEvent(new PointerEvent("pointerenter"));
+    pick(ui("选区字色", "Selection text color")).dispatchEvent(new PointerEvent("pointerenter"));
     key("Escape",{},input);
     check(input.isConnected && !host.querySelector(".folio-ribbon"),"Escape closed editor");
     equal(input.value,"alpha bravo","preview wrote markup");
-    pick("选区字色").click();
-    pick("选区高亮").click();
+    pick(ui("选区字色", "Selection text color")).click();
+    pick(ui("选区高亮", "Selection highlight")).click();
     equal(input.value.slice(input.selectionStart,input.selectionEnd),"alpha","selection lost");
     key("Enter",{metaKey:true},input);
     check(/^<span style="color:#[A-F0-9]{6};background-color:#[A-F0-9]{6};">alpha<\/span> bravo$/.test(findNode("p").text),"inline edits lost");
@@ -709,7 +715,7 @@ async function exerciseBoard() {
   await scenario("selection menus stay adjacent, and text editing offers a floating bar and slash commands", () => {
     const { host } = mount({ nodes: [note("text", 0, 0, "plain", { folio: { kind: "text" } })], edges: [] });
     selectAt(point(frame("text")));
-    for (const label of ["文本类型", "字体与文字颜色", "边框", "图层与尺寸"]) {
+    for (const label of [ui("文本类型", "Text type"), ui("字体与文字颜色", "Font and text color"), ui("边框", "Border"), ui("图层与尺寸", "Layers and dimensions")]) {
       const trigger = hostBar("single").querySelector('[aria-label="' + label + '"]');
       check(trigger, "missing command " + label);
       trigger.click();
@@ -732,7 +738,7 @@ async function exerciseBoard() {
     input.setSelectionRange(input.value.length, input.value.length);
     input.dispatchEvent(new Event("input", { bubbles: true }));
     const slash = host.querySelector(".folio-slash-menu");
-    equal([...slash.querySelectorAll("button")].map(el => el.textContent), ["待办列表"], "slash filter did not match action");
+    equal([...slash.querySelectorAll("button")].map(el => el.textContent), [ui("待办列表", "Task list")], "slash filter did not match action");
     const inputBox = input.getBoundingClientRect();
     const slashBox = slash.getBoundingClientRect();
     check(slashBox.top >= inputBox.top && slashBox.top < inputBox.top + 85, "slash menu was far from the clicked line");
@@ -742,13 +748,13 @@ async function exerciseBoard() {
     key("Enter", { metaKey: true });
     equal([findNode("text").text, findNode("text").folio.markdown], ["plain\n- [ ] ", true], "text formatting did not save");
     check(!host.querySelector(".folio-author-tools,.folio-slash-menu"), "editor popovers leaked after commit");
-    toolbar("脑图");
+    toolbar(ui("脑图", "Mind map"));
     const rail = [...host.querySelectorAll(".fc-tools button")].filter(el => !el.hidden).map(el => el.getAttribute("aria-label"));
-    equal(rail.slice(rail.indexOf("脑图"), rail.indexOf("脑图") + 4), ["脑图", "看板", "日历", "容器"], "container order is wrong");
-    check(!rail.includes("色卡"), "色卡 is still on the rail instead of in 更多");
-    check(host.querySelector('.fc-tools [aria-label="容器"] svg path'), "container is missing its divider icon");
-    host.querySelector('.fc-tools [aria-label="更多"]').click();
-    [...host.querySelectorAll(".fc-menu-choice")].find(el => el.textContent === "便签").click();
+    equal(rail.slice(rail.indexOf(ui("脑图", "Mind map")), rail.indexOf(ui("脑图", "Mind map")) + 4), [ui("脑图", "Mind map"), ui("看板", "Kanban"), ui("日历", "Calendar"), ui("容器", "Container")], "container order is wrong");
+    check(!rail.includes(ui("色卡", "Color swatch")), "色卡 is still on the rail instead of in 更多");
+    check(host.querySelector(`.fc-tools [aria-label="${ui("容器", "Container")}"] svg path`), "container is missing its divider icon");
+    host.querySelector(`.fc-tools [aria-label="${ui("更多", "More")}"]`).click();
+    [...host.querySelectorAll(".fc-menu-choice")].find(el => el.textContent === ui("便签", "Sticky note")).click();
     const sticky = frame(selectedIds()[0]).querySelector(".folio-card-sticky");
     check(getComputedStyle(sticky).boxShadow !== "none", "sticky note has no paper shadow");
     key("Enter");
@@ -756,7 +762,7 @@ async function exerciseBoard() {
     stickyInput.value = "、h2";
     stickyInput.setSelectionRange(3, 3);
     stickyInput.dispatchEvent(new CompositionEvent("compositionend"));
-    check(host.querySelector('.folio-slash-menu [aria-label="二级标题"]'), "sticky IME slash menu did not open");
+    check(host.querySelector(`.folio-slash-menu [aria-label="${ui("二级标题", "Heading 2")}"]`), "sticky IME slash menu did not open");
     key("Enter");
     equal(stickyInput.value, "## ", "sticky slash action did not edit text");
     key("Enter", { metaKey: true });
@@ -775,12 +781,12 @@ async function exerciseBoard() {
     const before=inks();
     const open=()=>{
       board.select(["col"]);
-      hostBar("single").querySelector('[aria-label="字体与文字颜色"]').click();
+      hostBar("single").querySelector(`[aria-label="${ui("字体与文字颜色", "Font and text color")}"]`).click();
       return document.querySelector(".folio-card-popover");
     };
     let panel=open();
     panel.querySelector(".folio-ribbon-tabs button").click();
-    const chip=panel.querySelector('.folio-ribbon-strip [aria-label="浅色 雾蓝"]');
+    const chip=panel.querySelector(`.folio-ribbon-strip [aria-label="${ui("浅色 雾蓝", "Light colors Mist blue")}"]`);
     chip.dispatchEvent(new PointerEvent("pointerenter"));
     equal(inks(),["rgb(53, 86, 111)","rgb(53, 86, 111)",before[2]],"preview scope");
     equal(session.doc.source,raw,"preview wrote to the document");
@@ -793,7 +799,7 @@ async function exerciseBoard() {
     board.history(false);
     equal(session.doc.source,raw,"undo lost the original child style");
     panel=open();
-    panel.querySelector('.folio-ribbon-strip [aria-label="浅色 雾蓝"]').click();
+    panel.querySelector(`.folio-ribbon-strip [aria-label="${ui("浅色 雾蓝", "Light colors Mist blue")}"]`).click();
     equal(findNode("first").folio.fontFamily,"mono","ink overwrote family");
     panel.querySelector('[data-appearance-field="fontFamily"] [data-value="serif"]').click();
     panel.querySelector('[data-appearance-field="fontSize"] [data-value="32"]').click();
@@ -876,19 +882,19 @@ async function exerciseBoard() {
     const choose = (menu, label) => [...menu.querySelectorAll("button.fc-context-choice")].find((b) => b.textContent.startsWith(label)).click();
 
     let menu = open("a");
-    check(menu?.getAttribute("aria-label") === "卡片菜单", "a card's right click did not open the card menu");
-    for (const label of ["缩放至此卡片", "适应内容大小", "复制", "剪切", "粘贴", "建副本", "复制为纯文本", "置于顶层", "置于底层", "新建相连卡片", "转换为表格", "转换为脑图", "删除卡片"])
+    check(menu?.getAttribute("aria-label") === ui("卡片菜单", "Card menu"), "a card's right click did not open the card menu");
+    for (const label of [ui("缩放至此卡片", "Zoom to card"), ui("适应内容大小", "Fit to content"), ui("复制", "Copy"), ui("剪切", "Cut"), ui("粘贴", "Paste"), ui("建副本", "Duplicate"), ui("复制为纯文本", "Copy as plain text"), ui("置于顶层", "Bring to front"), ui("置于底层", "Send to back"), ui("新建相连卡片", "Create connected card"), ui("转换为表格", "Convert to table"), ui("转换为脑图", "Convert to mind map"), ui("删除卡片", "Delete card")])
       check(labels(menu).includes(label), "the card menu lacks " + label + ": " + labels(menu).join(","));
-    check(!labels(menu).includes("移出容器"), "a free card offered to leave a container");
+    check(!labels(menu).includes(ui("移出容器", "Remove from container")), "a free card offered to leave a container");
     check(menu.querySelector(".fc-menu-key")?.textContent, "menu items show no shortcuts");
     // Layers: to the back, then the front, one step each.
     let depth = session.doc.undoStack.length;
-    choose(menu, "置于底层");
+    choose(menu, ui("置于底层", "Send to back"));
     equal(session.doc.data.nodes.filter((n) => n.type !== "group").map((n) => n.id)[0], "a", "置于底层 did not send the card back");
     equal(session.doc.undoStack.length, depth + 1, "置于底层 took more than one step");
     // A connected card: one step, a new card on the right joined by a line.
     depth = session.doc.undoStack.length;
-    choose(open("a"), "新建相连卡片");
+    choose(open("a"), ui("新建相连卡片", "Create connected card"));
     await tick();
     const made = selectedIds()[0];
     const card = findNode(made);
@@ -897,35 +903,35 @@ async function exerciseBoard() {
     key("Escape");
     await tick();
     // Conversions: text to a mind map (outline), tab-separated text to a table.
-    choose(open("a"), "转换为脑图");
+    choose(open("a"), ui("转换为脑图", "Convert to mind map"));
     const map = findNode("a");
     equal([map.folio.kind, map.folio.mm.root.text, map.folio.mm.root.children.map((t) => t.text)], ["mindmap", "Root", ["one", "two"]], "转换为脑图 did not follow the outline");
-    choose(open("b"), "转换为表格");
+    choose(open("b"), ui("转换为表格", "Convert to table"));
     equal([findNode("b").folio.kind, findNode("b").text.split("\n")[0].replace(/\s/g, "")], ["table", "|x|y|"], "转换为表格 did not split the tabs into cells");
-    choose(open("b"), "转换为文本");
+    choose(open("b"), ui("转换为文本", "Convert to note"));
     equal(findNode("b").folio.kind, "note", "转换为文本 did not turn the table back into text");
     // In a container (picked through it), the card can leave it.
     active.board.select(["inner"]);
     menu = open("inner");
-    choose(menu, "移出容器");
+    choose(menu, ui("移出容器", "Remove from container"));
     await tick();
     check(findNode("inner").x >= 260, "移出容器 left the card inside");
 
     // Several cards: arrangement opens its panel in place.
     active.board.select(["a", "b"]);
     menu = open("a");
-    equal(menu.getAttribute("aria-label"), "多选菜单", "a right click on a selection did not open the selection menu");
-    choose(menu, "对齐与排列");
-    check(host.querySelector('.fc-tool-popover[aria-label="排列"]'), "对齐与排列 did not open the arrange panel");
+    equal(menu.getAttribute("aria-label"), ui("多选菜单", "Selection menu"), "a right click on a selection did not open the selection menu");
+    choose(menu, ui("对齐与排列", "Align and arrange"));
+    check(host.querySelector(`.fc-tool-popover[aria-label="${ui("排列", "Arrange")}"]`), "对齐与排列 did not open the arrange panel");
     active.board.closePopover();
 
     // A line: reverse swaps its ends and keeps where its label sits.
     active.board.select([], "e");
     active.board.rightMenu({ clientX: 300, clientY: 300 });
     menu = host.querySelector(".fc-tool-popover.fc-context-menu");
-    equal(menu.getAttribute("aria-label"), "连线菜单", "a line's right click did not open the line menu");
+    equal(menu.getAttribute("aria-label"), ui("连线菜单", "Connection menu"), "a line's right click did not open the line menu");
     check(menu.querySelector('[aria-checked="true"]'), "the line menu does not mark the current path");
-    choose(menu, "反向");
+    choose(menu, ui("反向", "Reverse"));
     const edge = session.doc.data.edges.find((e) => e.id === "e");
     equal([edge.fromNode, edge.fromSide, edge.toNode, edge.toSide, edge.folio.labelT], ["b", "top", "a", "bottom", 0.75], "反向 did not swap the line's ends");
   });
@@ -971,7 +977,7 @@ async function exerciseBoard() {
     // Above the first card of a container without a body: the body.
     const top = point(frame("column"), .8, 50 / 300);
     at(top, "pointermove");
-    equal([hint.hidden, plus.hidden, plus.getAttribute("aria-label")], [false, false, "添加正文"], "space above the cards does not offer the body");
+    equal([hint.hidden, plus.hidden, plus.getAttribute("aria-label")], [false, false, ui("添加正文", "Add body text")], "space above the cards does not offer the body");
     // Below the last card: new text, which goes again when left empty, with its undo step.
     const below = point(frame("column"), .8, .9);
     at(below, "pointermove");
@@ -1037,7 +1043,7 @@ async function exerciseBoard() {
 
   await scenario("drawing tool previews strokes, saves vectors, highlights, and erases with undo", () => {
     const { board, host, session } = mount({ nodes: [], edges: [] });
-    toolbar("画笔");
+    toolbar(ui("画笔", "Pen"));
     const start = point(active.stage, .4, .4);
     const end = { x: start.x + 72, y: start.y + 29 };
     pointer("pointerdown", start);
@@ -1047,11 +1053,11 @@ async function exerciseBoard() {
     const [drawing] = session.doc.data.nodes;
     equal(drawing.folio.kind, "drawing", "stroke did not save as a drawing");
     check(drawing.text.includes("<svg") && frame(drawing.id).querySelector(".folio-card-drawing svg path"), "stroke did not render or retain SVG projection");
-    host.querySelector('[aria-label="荧光笔"]').click();
+    host.querySelector(`[aria-label="${ui("荧光笔", "Highlighter")}"]`).click();
     selectAt({ x: end.x, y: end.y + 50 });
     const highlight = session.doc.data.nodes.at(-1);
     check(highlight.folio.strokes[0].h, "highlighter did not persist its type");
-    host.querySelector('[aria-label="橡皮"]').click();
+    host.querySelector(`[aria-label="${ui("橡皮", "Eraser")}"]`).click();
     selectAt(start);
     check(!findNode(drawing.id) && findNode(highlight.id), "eraser affected the wrong stroke");
     key("Escape");
@@ -1061,7 +1067,7 @@ async function exerciseBoard() {
 
   await scenario("the pen's options stand in a column beside the toolbar, level with the pen", () => {
     const { board, host } = mount({ nodes: [], edges: [] });
-    toolbar("画笔");
+    toolbar(ui("画笔", "Pen"));
     const dock = host.querySelector(".fc-pen-dock");
     const d = dock.getBoundingClientRect(), rail = board.toolbar.getBoundingClientRect(), pen = board.penButton.getBoundingClientRect();
     check(!dock.hidden && d.height > d.width, "the pen dock is not a column");
@@ -1071,14 +1077,14 @@ async function exerciseBoard() {
     check(Math.abs(middle(d) - middle(pen)) < 2 || d.top <= stage.top + 9 || d.bottom >= stage.bottom - 9, "the pen dock is not level with the pen button");
     check(dock.querySelector(".fc-pen-ink-dot"), "the ink colour shows no dot");
     dock.querySelector(".fc-pen-ink").click();
-    const palette = host.querySelector('.fc-tool-popover[aria-label="笔迹颜色"]');
+    const palette = host.querySelector(`.fc-tool-popover[aria-label="${ui("笔迹颜色", "Ink color")}"]`);
     check(palette && palette.getBoundingClientRect().right <= d.left + 1, "the ink palette did not open beside the dock: " + JSON.stringify({ p: palette?.getBoundingClientRect(), d, host: host.getBoundingClientRect() }));
     board.closePopover();
     board.setPreference("toolbarSide", "bottom");
     const row = dock.getBoundingClientRect();
     check(dock.dataset.axis === "row" && row.width > row.height && row.bottom <= board.toolbar.getBoundingClientRect().top, "with the toolbar at the bottom the dock is not a row above it");
     board.setPreference("toolbarSide", "right");
-    toolbar("画笔");
+    toolbar(ui("画笔", "Pen"));
   });
 
   await scenario("pen strokes of one session join a nearby sketch", () => {
@@ -1089,7 +1095,7 @@ async function exerciseBoard() {
       pointer("pointermove", to);
       pointer("pointerup", to);
     };
-    toolbar("画笔");
+    toolbar(ui("画笔", "Pen"));
     const s = point(active.stage, .3, .3);
     draw(s, { x: s.x + 60, y: s.y + 10 });
     draw({ x: s.x + 10, y: s.y + 30 }, { x: s.x + 70, y: s.y + 40 });
@@ -1099,7 +1105,7 @@ async function exerciseBoard() {
     draw({ x: s.x + 420, y: s.y + 220 }, { x: s.x + 470, y: s.y + 230 });
     equal(drawings().length, 2, "a distant stroke joined the sketch");
     key("Escape");
-    toolbar("画笔");
+    toolbar(ui("画笔", "Pen"));
     draw({ x: s.x + 20, y: s.y + 20 }, { x: s.x + 40, y: s.y + 25 });
     equal(drawings().length, 3, "a new pen session joined an older sketch");
     key("Escape");
@@ -1114,7 +1120,7 @@ async function exerciseBoard() {
       pointer("pointermove", to);
       pointer("pointerup", to);
     };
-    toolbar("画笔");
+    toolbar(ui("画笔", "Pen"));
     const s = point(active.stage, .3, .3);
     draw(s, { x: s.x + 60, y: s.y + 10 });
     const path = frame(drawings()[0].id).querySelector(".folio-card-drawing svg path");
@@ -1124,7 +1130,7 @@ async function exerciseBoard() {
     const sketch = drawings()[0];
     board.commit(d => { const n = d.nodes.find(item => item.id === sketch.id); n.width *= 2; n.height *= 2; });
     board.select([sketch.id]);
-    hostBar("single").querySelector('[aria-label="继续画"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("继续画", "Continue drawing")}"]`).click();
     check(frame(sketch.id).classList.contains("is-pen-target"), "keep drawing did not mark its sketch");
     draw({ x: s.x + 400, y: s.y + 200 }, { x: s.x + 440, y: s.y + 210 });
     equal(drawings().length, 1, "keep drawing started a new card");
@@ -1147,7 +1153,7 @@ async function exerciseBoard() {
       for (let i = 0; i < 100 && !picture()?.naturalWidth; i++) await new Promise(resolve => setTimeout(resolve, 10));
       check(picture()?.naturalWidth === 200, "picture did not load");
       board.select(["p"]);
-      hostBar("single").querySelector('[aria-label="图片"]').click();
+      hostBar("single").querySelector(`[aria-label="${ui("图片", "Image")}"]`).click();
       const pick = (field, value) => {
         const option = host.querySelector(`.folio-card-popover [data-appearance-field="${field}"] [data-value="${value}"]`);
         check(option, "missing picture option " + field + "=" + value);
@@ -1177,13 +1183,13 @@ async function exerciseBoard() {
       drag("e", 100);
       equal([findNode("p").width, findNode("p").height], [200, 100], "picture did not keep its proportions");
       board.select(["p"]);
-      hostBar("single").querySelector('[aria-label="图片"]').click();
+      hostBar("single").querySelector(`[aria-label="${ui("图片", "Image")}"]`).click();
       pick("lockRatio", false);
       key("Escape");
       board.select(["p"]);
       drag("e", 50);
       equal([findNode("p").width, findNode("p").height], [250, 100], "unlocked picture still kept its proportions");
-      check(hostBar("single").querySelector('[aria-label="打开图片"]'), "bare picture has no open command");
+      check(hostBar("single").querySelector(`[aria-label="${ui("打开图片", "Open image")}"]`), "bare picture has no open command");
     } finally {
       delete window.testImages;
     }
@@ -1234,7 +1240,7 @@ async function exerciseBoard() {
       const blob = await new Promise(resolve => tall.toBlob(resolve, "image/png"));
       board.pickFile = async (accept) => { equal(accept, "image/*", "the dialog was not limited to pictures"); return new File([blob], "tall.png", { type: "image/png" }); };
       board.select(["p"]);
-      hostBar("single").querySelector('[aria-label="更改文件"]').click();
+      hostBar("single").querySelector(`[aria-label="${ui("更改文件", "Change file")}"]`).click();
       for (let i = 0; i < 100 && findNode("p").file === "Attachments/photo.png"; i++) await wait(10);
       const n = findNode("p");
       equal([n.file, n.width, n.height, n.folio.crop, n.folio.caption], ["Attachments/tall.png", 200, 430, undefined, "黄昏的剪影"], "the picture was not replaced in place");
@@ -1273,7 +1279,7 @@ async function exerciseBoard() {
       const z = board.camera.z;
       const crop = () => {
         board.select(["p"]);
-        hostBar("single").querySelector('[aria-label="裁剪"]').click();
+        hostBar("single").querySelector(`[aria-label="${ui("裁剪", "Crop")}"]`).click();
         check(stage.classList.contains("is-cropping") && host.querySelector(".fc-crop"), "crop mode did not start");
       };
       const pull = (side, dx, dy) => {
@@ -1299,7 +1305,7 @@ async function exerciseBoard() {
       equal([...box(), findNode("p").folio.crop], [0, 0, 200, 100, undefined], "Escape did not cancel the crop");
       // Flipped, the right half on screen is the picture's left half.
       board.select(["p"]);
-      hostBar("single").querySelector('[aria-label="图片"]').click();
+      hostBar("single").querySelector(`[aria-label="${ui("图片", "Image")}"]`).click();
       const flipH = host.querySelector('.folio-card-popover [data-appearance-field="flip"] [data-value="h"]');
       flipH.click();
       equal([findNode("p").folio.flipH, flipH.getAttribute("aria-pressed"), picture().style.transform], [true, "true", "scale(-1, 1)"], "flip did not apply");
@@ -1309,8 +1315,8 @@ async function exerciseBoard() {
       host.querySelector('.fc-crop-bar .fc-crop-action.mod-cta').click();
       equal([...box(), findNode("p").folio.crop], [100, 0, 100, 100, { x: 0, y: 0, w: 0.5, h: 1 }], "a flipped crop is not in the picture's own coordinates");
       crop();
-      [...host.querySelectorAll(".fc-crop-action")].find((b) => b.textContent === "还原").click();
-      [...host.querySelectorAll(".fc-crop-action")].find((b) => b.textContent === "完成").click();
+      [...host.querySelectorAll(".fc-crop-action")].find((b) => b.textContent === ui("还原", "Reset")).click();
+      [...host.querySelectorAll(".fc-crop-action")].find((b) => b.textContent === ui("完成", "Finish")).click();
       equal([...box(), findNode("p").folio.crop], [0, 0, 200, 100, undefined], "reset did not show the whole picture in place");
       crop();
       host.querySelector('.fc-crop-bar [data-appearance-field="cropRatio"] [data-value="1:1"]').click();
@@ -1318,7 +1324,7 @@ async function exerciseBoard() {
       equal([...box(), findNode("p").folio.crop], [50, 0, 100, 100, { x: 0.25, y: 0, w: 0.5, h: 1 }], "a square preset or a press elsewhere did not apply");
       // A link strip and a caption become part of the card, in the same undo step as the edit.
       board.select(["p"]);
-      hostBar("single").querySelector('[aria-label="图片"]').click();
+      hostBar("single").querySelector(`[aria-label="${ui("图片", "Image")}"]`).click();
       const link = host.querySelector(".folio-card-popover .folio-media-link-input");
       link.value = "example.com/a";
       link.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1333,7 +1339,7 @@ async function exerciseBoard() {
       equal([findNode("p").folio.link, findNode("p").folio.captionHeight, findNode("p").height], [undefined, undefined, 100], "undo needed two steps for the link");
       key("Escape");
       board.select(["p"]);
-      hostBar("single").querySelector('[aria-label="添加说明"]').click();
+      hostBar("single").querySelector(`[aria-label="${ui("添加说明", "Add caption")}"]`).click();
       const editor = frame("p").querySelector(".folio-media-desc .folio-card-editor");
       check(editor, "caption editor did not open in the card");
       editor.value = "海边的傍晚";
@@ -1346,9 +1352,9 @@ async function exerciseBoard() {
       equal([findNode("p").folio.caption, findNode("p").folio.captionHeight, findNode("p").height], ["海边的傍晚", descOuter, 100 + descOuter], "the card did not grow by the caption");
       // Details.
       board.select(["p"]);
-      hostBar("single").querySelector('[aria-label="信息"]').click();
+      hostBar("single").querySelector(`[aria-label="${ui("信息", "Information")}"]`).click();
       const info = host.querySelector(".folio-card-popover .folio-info").textContent;
-      for (const text of ["原始尺寸", "200 × 100 px", "2:1", "裁剪后", "100 × 100 px"]) check(info.includes(text), "details lack " + text + ": " + info);
+      for (const text of [ui("原始尺寸", "Original dimensions"), "200 × 100 px", "2:1", ui("裁剪后", "After cropping"), "100 × 100 px"]) check(info.includes(text), "details lack " + text + ": " + info);
       key("Escape");
       // GIF: a bar to pause, step and change speed; nothing is saved.
       const before = active.getDisk();
@@ -1357,22 +1363,22 @@ async function exerciseBoard() {
       check(bar, "the GIF got no player bar");
       board.select(["g"]);
       check(bar.offsetWidth > 0, "the bar does not show on a selected GIF");
-      check(bar.querySelector(".folio-gif-count").textContent === "2 帧", "frame count: " + bar.textContent);
-      bar.querySelector('[aria-label="暂停"]').click();
+      check(bar.querySelector(".folio-gif-count").textContent === ui("2 帧", "2 frames"), "frame count: " + bar.textContent);
+      bar.querySelector(`[aria-label="${ui("暂停", "Pause")}"]`).click();
       for (let i = 0; i < 100 && !/\d \/ 2/.test(bar.textContent); i++) await wait(10);
       equal(bar.dataset.state, "paused", "pause did not stop the GIF");
       const at = Number(bar.querySelector(".folio-gif-count").textContent.split(" / ")[0]);
-      bar.querySelector('[aria-label="下一帧"]').click();
+      bar.querySelector(`[aria-label="${ui("下一帧", "Next frame")}"]`).click();
       for (let i = 0; i < 100 && bar.querySelector(".folio-gif-count").textContent === `${at} / 2`; i++) await wait(10);
       equal(bar.querySelector(".folio-gif-count").textContent, `${at % 2 + 1} / 2`, "stepping did not move one frame");
       check(!frame("g").querySelector("canvas.folio-file-preview").hidden && frame("g").querySelector("img.folio-file-preview").hidden, "the frame is not drawn in the picture's place");
       bar.querySelector(".folio-gif-rate").click();
       equal(bar.querySelector(".folio-gif-rate").textContent, "2×", "speed did not change");
-      bar.querySelector('[aria-label="播放"]').click();
+      bar.querySelector(`[aria-label="${ui("播放", "Play")}"]`).click();
       equal(bar.dataset.state, "playing", "play did not resume");
       board.select(["g"]);
-      hostBar("single").querySelector('[aria-label="信息"]').click();
-      check(host.querySelector(".folio-card-popover .folio-info").textContent.includes("2 帧"), "GIF details lack the frame count");
+      hostBar("single").querySelector(`[aria-label="${ui("信息", "Information")}"]`).click();
+      check(host.querySelector(".folio-card-popover .folio-info").textContent.includes(ui("2 帧", "2 frames")), "GIF details lack the frame count");
       key("Escape");
       equal(active.getDisk(), before, "GIF playback changed the file");
     } finally {
@@ -1415,14 +1421,14 @@ async function exerciseBoard() {
     board.prefs.blankDrag = "select";
 
     const shownTools = () => Array.from(host.querySelectorAll(".fc-tools-create button"), (button) => button.hidden ? null : button.getAttribute("aria-label")).filter(Boolean);
-    equal(shownTools(), ["文本", "表格", "脑图", "看板", "日历", "容器"], "the default rail is not the six main tools");
+    equal(shownTools(), [ui("文本", "Note"), ui("表格", "Table"), ui("脑图", "Mind map"), ui("看板", "Kanban"), ui("日历", "Calendar"), ui("容器", "Container")], "the default rail is not the six main tools");
     // Hidden tools go to 更多, in the chosen order.
     board.prefs.hiddenTools = ["table", "swatch", "kanban"];
     board.prefs.toolOrder = ["swatch", "note", "kanban"];
     board.applyPreferences();
-    equal(shownTools(), ["文本", "脑图", "日历", "容器", "便签", "提示框", "待办清单", "库内笔记或附件", "网页链接"], "hidden creation tools still show");
-    host.querySelector('.fc-tools [aria-label="更多"]').click();
-    equal([...document.querySelectorAll(".fc-tool-popover .fc-menu-choice")].map((el) => el.textContent), ["色卡", "看板", "表格"], "更多 does not list the hidden tools in order");
+    equal(shownTools(), [ui("文本", "Note"), ui("脑图", "Mind map"), ui("日历", "Calendar"), ui("容器", "Container"), ui("便签", "Sticky note"), ui("提示框", "Callout"), ui("待办清单", "Checklist"), ui("库内笔记或附件", "Vault note or attachment"), ui("网页链接", "Web link")], "hidden creation tools still show");
+    host.querySelector(`.fc-tools [aria-label="${ui("更多", "More")}"]`).click();
+    equal([...document.querySelectorAll(".fc-tool-popover .fc-menu-choice")].map((el) => el.textContent), [ui("色卡", "Color swatch"), ui("看板", "Kanban"), ui("表格", "Table")], "更多 does not list the hidden tools in order");
     equal(getComputedStyle(document.querySelector(".fc-tool-popover")).getPropertyValue("--no-tooltip").trim(), "true", "the 更多 menu shows its name as a tooltip");
     key("Escape");
     board.prefs.hiddenTools = ["note", "table", "mindmap", "kanban", "calendar", "column", "sticky", "callout", "checklist", "swatch", "file", "link"];
@@ -1430,7 +1436,7 @@ async function exerciseBoard() {
     check(host.querySelector(".fc-tools-create").hidden, "an emptied creation section left a gap");
     board.prefs.hiddenTools = [];
     board.applyPreferences();
-    check(host.querySelector('.fc-tools [aria-label="更多"]').hidden, "更多 stayed with nothing in it");
+    check(host.querySelector(`.fc-tools [aria-label="${ui("更多", "More")}"]`).hidden, "更多 stayed with nothing in it");
     board.prefs.hiddenTools = null;
     board.prefs.toolOrder = [];
     board.prefs.doubleClick = "text";
@@ -1464,7 +1470,7 @@ async function exerciseBoard() {
     board.setPreference("gridSize", 20);
     board.camera = { x: 0, y: 0, z: 1 };
     board.transform();
-    toolbar("背景");
+    toolbar(ui("背景", "Background"));
     host.querySelector('.fc-tool-popover [data-appearance-field="grid"] [data-value="lines"]').click();
     host.querySelector('.fc-tool-popover [data-appearance-field="snap"] [data-value="true"]').click();
     equal([stage.dataset.grid, stage.dataset.snap], ["lines", "true"], "grid menu did not apply");
@@ -1496,7 +1502,7 @@ async function exerciseBoard() {
     board.add("note", { x: 307, y: 211 });
     const added = session.doc.data.nodes.at(-1);
     check(added.x % 20 === 0 && added.y % 20 === 0, "placement did not snap: " + added.x + "," + added.y);
-    toolbar("背景");
+    toolbar(ui("背景", "Background"));
     host.querySelector('.fc-tool-popover [data-appearance-field="snap"] [data-value="false"]').click();
     key("Escape");
     check(session.doc.source !== before, "snapped edits were not saved");
@@ -1546,7 +1552,7 @@ async function exerciseBoard() {
     pointer("pointermove", point(frame("b")));
     pointer("pointerup", point(frame("b")));
     equal(session.doc.data.edges.length, 1, "a duplicate connection was made");
-    equal(notices.splice(0), ["这两张卡片已经这样连接了"], "the refusal was not explained");
+    equal(notices.splice(0), [ui("这两张卡片已经这样连接了", "These cards are already connected this way.")], "the refusal was not explained");
     equal(board.activeEdge, edges[0].id, "the existing connection was not selected");
     // Released on empty canvas, the line keeps a free end there.
     board.select(["b"]);
@@ -1577,8 +1583,8 @@ async function exerciseBoard() {
     key("Escape");
     check(!board.penMode, "Escape did not stop the pen");
     check(!key("t", { metaKey: true }), "a modified letter was taken as a tool key");
-    const textTool = [...host.querySelectorAll(".fc-tool-button")].find((b) => b.getAttribute("aria-label") === "文本");
-    equal([textTool.getAttribute("aria-label"), textTool.dataset.key], ["文本", "T"], "the tooltip does not name the key");
+    const textTool = [...host.querySelectorAll(".fc-tool-button")].find((b) => b.getAttribute("aria-label") === ui("文本", "Note"));
+    equal([textTool.getAttribute("aria-label"), textTool.dataset.key], [ui("文本", "Note"), "T"], "the tooltip does not name the key");
   });
 
   await scenario("arranging sorts, stacks and pushes cards; settings shape new cards, edges, toolbar and keys", () => {
@@ -1587,20 +1593,20 @@ async function exerciseBoard() {
     });
     const pick = (label) => {
       board.select(["a", "b", "c"]);
-      hostBar("multiple").querySelector('[aria-label="排列"]').click();
+      hostBar("multiple").querySelector(`[aria-label="${ui("排列", "Arrange")}"]`).click();
       const button = host.querySelector('.fc-tool-popover button[aria-label="' + label + '"]');
       check(button, "the arrange panel has no " + label);
       button.click();
     };
     const reading = () => [...session.doc.data.nodes].sort((p, q) => p.y - q.y || p.x - q.x).map((n) => n.id);
-    pick("按名称");
+    pick(ui("按名称", "By name"));
     equal(reading(), ["a", "b", "c"], "cards were not packed by name");
     equal([Math.min(...session.doc.data.nodes.map((n) => n.x)), Math.min(...session.doc.data.nodes.map((n) => n.y))], [0, 0], "the pack moved off the selection's corner");
-    pick("按名称");
+    pick(ui("按名称", "By name"));
     equal(reading(), ["c", "b", "a"], "the same sort again did not reverse");
-    pick("向左推齐");
+    pick(ui("向左推齐", "Push left"));
     equal(Math.min(...session.doc.data.nodes.map((n) => n.x)), 0, "pushing left left the selection's edge");
-    pick("堆叠");
+    pick(ui("堆叠", "Stack"));
     const stacked = session.doc.data.nodes;
     equal(stacked.map((n) => n.id), ["c", "a", "b"], "a stack did not keep the layer order on top");
     equal(stacked.map((n) => [n.x - stacked[0].x, n.y - stacked[0].y]), [[0, 0], [24, 24], [48, 48]], "the stack is not fanned out");
@@ -1620,7 +1626,7 @@ async function exerciseBoard() {
     equal([tools.dataset.side, tools.dataset.size], ["bottom", "large"], "the toolbar did not move or resize");
     check(tools.offsetWidth > tools.offsetHeight, "a bottom toolbar is not horizontal");
     const order = [...tools.querySelectorAll(".fc-tools-create button")].map((b) => b.getAttribute("aria-label"));
-    equal(order.slice(0, 3), ["日历", "文本", "表格"], "the creation tools did not follow the chosen order");
+    equal(order.slice(0, 3), [ui("日历", "Calendar"), ui("文本", "Note"), ui("表格", "Table")], "the creation tools did not follow the chosen order");
     // A remapped key runs its command; the old key no longer does.
     board.setPreference("shortcuts", { "tool-note": "Y" });
     board.select([]);
@@ -1630,7 +1636,7 @@ async function exerciseBoard() {
     key("y");
     equal(board.placement?.kind, "note", "the new key did not arm the text tool");
     key("Escape");
-    const textTool = [...tools.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "文本");
+    const textTool = [...tools.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === ui("文本", "Note"));
     equal(textTool.dataset.key, "Y", "the tooltip kept the old key");
     check(!textTool.title, "a toolbar button still has a native title beside its tooltip");
     board.select(["a", "b", "c"]);
@@ -1694,40 +1700,40 @@ async function exerciseBoard() {
 
   await scenario("palettes and borders apply across table card and cell surfaces", () => {
     const { host } = mount({ nodes: [], edges: [] });
-    toolbar("表格");
+    toolbar(ui("表格", "Table"));
     const [id] = selectedIds();
     const initial = getComputedStyle(frame(id).querySelector(".folio-card")).backgroundColor;
-    hostBar("single").querySelector('[aria-label="卡片颜色"]').click();
-    host.querySelector('.folio-card-popover [aria-label="经典 紫"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("卡片颜色", "Card color")}"]`).click();
+    host.querySelector(`.folio-card-popover [aria-label="${ui("经典 紫", "Classic Violet")}"]`).click();
     equal([findNode(id).color, findNode(id).folio.palette], ["6", "classic"], "table color did not save");
     check(getComputedStyle(frame(id).querySelector(".folio-card")).backgroundColor !== initial, "table card fill did not render");
     equal(getComputedStyle(frame(id).querySelector('td')).backgroundColor, "rgba(0, 0, 0, 0)",
       "untinted cells cover the chosen table fill");
     key("Escape");
-    hostBar("single").querySelector('[aria-label="边框"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("边框", "Border")}"]`).click();
     const border = host.querySelector('[data-appearance-field="border"]');
     border.querySelector('[data-value="dashed"]').click();
     check(frame(id).querySelector(".folio-card-frame rect[stroke-dasharray]"), "table border did not render");
     key("Escape");
     selectAt(point(frame(id).querySelector('[data-row="1"][data-col="1"]')));
     frame(id).querySelector(".fc-table-more").click();
-    document.querySelector('.fc-table-menu [aria-label="经典 绿"]').click();
+    document.querySelector(`.fc-table-menu [aria-label="${ui("经典 绿", "Classic Green")}"]`).click();
     equal(findNode(id).folio.cellBg[1][1], "#45A66A", "cell palette replaced the card color or chose the wrong cell");
     equal(findNode(id).color, "6", "cell palette disturbed the card fill");
   });
 
   await scenario("table contextual tools respect the active range and open independent panels", () => {
     const { session } = mount({ nodes: [], edges: [] });
-    toolbar("表格");
+    toolbar(ui("表格", "Table"));
     const table = session.doc.data.nodes[0];
     const bar = hostBar("single");
-    bar.querySelector('[aria-label="行列"]').click();
-    const rows = document.querySelector('.fc-table-menu[aria-label="行列"]');
+    bar.querySelector(`[aria-label="${ui("行列", "Rows and columns")}"]`).click();
+    const rows = document.querySelector(`.fc-table-menu[aria-label="${ui("行列", "Rows and columns")}"]`);
     check(rows && !rows.querySelector('input[type="color"]'), "row tools opened an unrelated palette");
     const data = parseMarkdownTable(table.text).grid;
-    Array.from(rows.querySelectorAll("button")).find(el => el.textContent === "插入行").click();
+    Array.from(rows.querySelectorAll("button")).find(el => el.textContent === ui("插入行", "Insert row")).click();
     equal(parseMarkdownTable(findNode(table.id).text).grid.length, data.length + 1, "context row command did not add a row");
-    check(!hostBar("single").querySelector('[aria-label="格式"]'), "card toolbar still duplicates cell formatting");
+    check(!hostBar("single").querySelector(`[aria-label="${ui("格式", "Format")}"]`), "card toolbar still duplicates cell formatting");
     selectAt(blankStage());
     check(!document.querySelector(".fc-table-menu"), "deselection leaked a table popup");
   });
@@ -1748,17 +1754,17 @@ async function exerciseBoard() {
     press(shuffle());
     const after = findNode("s");
     check(after.folio.color !== "#4C8DAE", "random colour did not change the swatch");
-    check(!Object.hasOwn(after.folio, "name") && /^### 🎨 #[0-9A-F]{6}\n\S+$/.test(after.text), "automatic name was stored or the header broke: " + after.text);
+    check(!Object.hasOwn(after.folio, "name") && /^### 🎨 #[0-9A-F]{6}\n\S[^\r\n]*$/.test(after.text), "automatic name was stored or the header broke: " + after.text);
     equal(frame("s").querySelector(".folio-swatch-code").textContent, after.folio.color, "swatch code did not repaint");
   });
 
   await scenario("placement previews name the card type and draw its shape", () => {
     const { board } = mount({ nodes: [], edges: [] });
-    board.startPlacement("sticky", "便签");
+    board.startPlacement("sticky", ui("便签", "Sticky note"));
     const ghost = document.querySelector(".fc-place-preview");
     equal(ghost.dataset.kind, "sticky", "placement preview does not know its card type");
-    equal(ghost.querySelector(".fc-place-label").textContent, "便签", "placement preview has no type label");
-    board.startPlacement("table", "表格");
+    equal(ghost.querySelector(".fc-place-label").textContent, ui("便签", "Sticky note"), "placement preview has no type label");
+    board.startPlacement("table", ui("表格", "Table"));
     equal(ghost.querySelectorAll(".fc-place-cell").length, 6, "table placement preview has no cells");
     const stage = active.stage, r = stage.getBoundingClientRect();
     stage.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
@@ -1766,7 +1772,7 @@ async function exerciseBoard() {
     key("Escape", {}, stage);
     check(!board.placement, "Escape did not cancel placement");
     equal(ghost.getBoundingClientRect().width, 0, "placement preview stayed on the canvas after Escape");
-    check(document.querySelector('.fc-view-tools [aria-label="背景"] svg circle'), "the background tool lost its icon");
+    check(document.querySelector(`.fc-view-tools [aria-label="${ui("背景", "Background")}"] svg circle`), "the background tool lost its icon");
   });
 
   await scenario("selected cells get a floating format bar and cells render inline Markdown", () => {
@@ -1783,21 +1789,21 @@ async function exerciseBoard() {
     check(bar && !bar.hidden, "selecting a cell did not show the cell bar");
     const box = bar.getBoundingClientRect(), target = cell(1, 0).getBoundingClientRect();
     check(box.bottom <= target.top + 1, "cell bar does not sit above the selected cell");
-    barButton("粗体").click();
+    barButton(ui("粗体", "Bold")).click();
     equal(grid().grid[1][0], "**甲**", "bold did not wrap the cell");
     check(cell(1, 0).querySelector("strong"), "bold cell did not render bold");
-    equal(barButton("粗体").getAttribute("aria-pressed"), "true", "bold state is not shown");
-    barButton("粗体").click();
+    equal(barButton(ui("粗体", "Bold")).getAttribute("aria-pressed"), "true", "bold state is not shown");
+    barButton(ui("粗体", "Bold")).click();
     equal(grid().grid[1][0], "甲", "bold did not unwrap");
-    barButton("居中").click();
+    barButton(ui("居中", "Center")).click();
     equal(grid().align[0], "center", "alignment did not apply to the column");
-    equal(barButton("居中").getAttribute("aria-pressed"), "true", "alignment state is not shown");
-    barButton("放大字号").click();
+    equal(barButton(ui("居中", "Center")).getAttribute("aria-pressed"), "true", "alignment state is not shown");
+    barButton(ui("放大字号", "Increase font size")).click();
     equal(findNode("t").folio.fontSize, 14, "font step did not apply");
-    barButton("单元格底色").click();
-    const fill = document.querySelector('.fc-table-menu[aria-label="单元格底色"]');
-    check(fill && !fill.querySelector('[aria-label="插入行"]'), "fill menu did not open on its own");
-    fill.querySelector('[aria-label="经典 绿"]').click();
+    barButton(ui("单元格底色", "Cell background color")).click();
+    const fill = document.querySelector(`.fc-table-menu[aria-label="${ui("单元格底色", "Cell background color")}"]`);
+    check(fill && !fill.querySelector(`[aria-label="${ui("插入行", "Insert row")}"]`), "fill menu did not open on its own");
+    fill.querySelector(`[aria-label="${ui("经典 绿", "Classic Green")}"]`).click();
     equal(findNode("t").folio.cellBg[1][0], "#45A66A", "fill did not reach the selected cell");
     check(document.querySelector(".fc-cellbar"), "cell bar did not return after choosing a fill");
     selectAt(blankStage());
@@ -1806,13 +1812,13 @@ async function exerciseBoard() {
 
   await scenario("new swatch edits keep native Markdown readable; contextual actions follow selection", async () => {
     const { session, scheduled, getDisk } = mount({ nodes: [], edges: [] });
-    moreTool("色卡");
+    moreTool(ui("色卡", "Color swatch"));
     const swatch = session.doc.data.nodes[0];
     equal([swatch.type, swatch.folio.kind], ["text", "swatch"], "new swatch changed legacy storage type");
-    hostBar("single").querySelector('[aria-label="编辑色卡"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("编辑色卡", "Edit color swatch")}"]`).click();
     const form = document.querySelector('.folio-card-popover[data-tool="swatch"] form');
-    const name = form.querySelector('input[aria-label="色卡名称"]');
-    const color = form.querySelector('input[aria-label="色卡颜色"]');
+    const name = form.querySelector(`input[aria-label="${ui("色卡名称", "Swatch name")}"]`);
+    const color = form.querySelector(`input[aria-label="${ui("色卡颜色", "Swatch color")}"]`);
     name.value = "海蓝";
     color.value = "#316A8F";
     color.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1821,13 +1827,13 @@ async function exerciseBoard() {
     check(findNode(swatch.id).text.includes("海蓝") && findNode(swatch.id).text.includes("#316A8F"), "native Markdown projection is stale");
     await Promise.all(scheduled);
     equal(getDisk(), session.doc.source, "swatch did not reach disk");
-    hostBar("single").querySelector('[aria-label="建副本"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("建副本", "Duplicate")}"]`).click();
     equal(session.doc.data.nodes.length, 2, "duplicate did not duplicate this card");
     key("a", { metaKey: true }, active.stage);
     const multi = hostBar("multiple");
-    check(multi.querySelector('[aria-label="对齐"]') && multi.querySelector('[aria-label="群组"]'), "multi-select lacks layout tools");
-    check(!multi.querySelector('[aria-label="编辑色卡"]') && !document.querySelector(".folio-card-popover"), "old single-card actions survived selection change");
-    multi.querySelector('[aria-label="群组"]').click();
+    check(multi.querySelector(`[aria-label="${ui("对齐", "Align")}"]`) && multi.querySelector(`[aria-label="${ui("群组", "Group")}"]`), "multi-select lacks layout tools");
+    check(!multi.querySelector(`[aria-label="${ui("编辑色卡", "Edit color swatch")}"]`) && !document.querySelector(".folio-card-popover"), "old single-card actions survived selection change");
+    multi.querySelector(`[aria-label="${ui("群组", "Group")}"]`).click();
     check(session.doc.data.nodes.some(n => n.type === "group"), "context grouping did not create a group");
   });
 
@@ -1864,8 +1870,8 @@ async function exerciseBoard() {
         note("a", 0, 0, "A"), note("b", 245, 0, "B"), note("c", 495, 0, "C")], edges: [],
     });
     board.select(["a", "b"]);
-    toolbar("连线");
-    const button = host.querySelector('.fc-tools [aria-label="连线"]');
+    toolbar(ui("连线", "Connection"));
+    const button = host.querySelector(`.fc-tools [aria-label="${ui("连线", "Connection")}"]`);
     equal(button.getAttribute("aria-pressed"), "true", "connection mode did not activate");
     equal(session.doc.data.edges.length, 0, "the old selection created an edge");
     const pin = () => host.querySelector(".fc-connection-port[r]");
@@ -1894,11 +1900,11 @@ async function exerciseBoard() {
     equal([route.fromSide, route.toSide], ["left", "right"], "routing overrode deliberately selected sides");
     equal(button.getAttribute("aria-pressed"), "false", "connection mode stayed active after completion");
     check(!pin(), "connection point stayed visible after completion");
-    toolbar("连线");
+    toolbar(ui("连线", "Connection"));
     selectAt(point(frame("a")));
     key("Escape");
     equal(session.doc.data.edges.length, 1, "cancelling the connection added an edge");
-    toolbar("连线");
+    toolbar(ui("连线", "Connection"));
     const from = point(frame("a"));
     const to = point(frame("b"));
     pointer("pointerdown", from);
@@ -1911,7 +1917,7 @@ async function exerciseBoard() {
 
   await scenario("tables separate card and cell selection, with quick additions and a vertical menu", () => {
     const { board, session } = mount({ nodes: [], edges: [] });
-    toolbar("表格");
+    toolbar(ui("表格", "Table"));
     const [id] = selectedIds();
     const grid = () => parseMarkdownTable(findNode(id).text).grid;
     const table = frame(id);
@@ -1945,7 +1951,7 @@ async function exerciseBoard() {
 
   await scenario("resized table frames follow font changes, history and cancelled previews", () => {
     const { board, session } = mount({ nodes: [], edges: [] });
-    toolbar("表格");
+    toolbar(ui("表格", "Table"));
     const [id] = selectedIds();
     const size = () => [frame(id).offsetWidth, frame(id).offsetHeight];
     function checkFit(label) {
@@ -2001,7 +2007,7 @@ async function exerciseBoard() {
       equal(findNode(id).height, Math.max(48, table.offsetHeight + padding), "card kept excess vertical space");
       return findNode(id).height;
     }
-    toolbar("表格");
+    toolbar(ui("表格", "Table"));
     const height = fittedTable();
     equal(session.doc.undoStack.length, 1, "auto-fitting added a separate history entry");
     board.select([]);
@@ -2101,7 +2107,7 @@ async function exerciseBoard() {
     const note = host.querySelector(".folio-cal-note-text");
     check(note, "double-clicking a day opened no note editor");
     note.value = "选题会";
-    Array.from(host.querySelectorAll(".folio-cal-action")).find((b) => b.textContent === "添加").click();
+    Array.from(host.querySelectorAll(".folio-cal-action")).find((b) => b.textContent === ui("添加", "Add")).click();
     const notes = findNode("c").folio.notes;
     equal([notes.length, notes[0].date, notes[0].text], [1, today, "选题会"], "the note was not saved on its day");
     equal(findNode("c").text, "### 📅 排期\n- " + today + " 选题会", "the calendar's readable text mirror is wrong");
@@ -2114,7 +2120,7 @@ async function exerciseBoard() {
     document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, buttons: 0, clientX: b.x, clientY: b.y }));
     equal(findNode("c").folio.notes[0].date, next.dataset.date, "dragging a note did not move it to the other day");
     const anchor = findNode("c").folio.anchor;
-    host.querySelector('.folio-cal-btn[aria-label="下个月"]').click();
+    host.querySelector(`.folio-cal-btn[aria-label="${ui("下个月", "Next month")}"]`).click();
     check(findNode("c").folio.anchor && findNode("c").folio.anchor !== anchor, "paging did not move the calendar");
     board.history(false);
     equal(findNode("c").folio.notes[0].date, today, "paging took an undo step, or undo missed the note move");
@@ -2134,13 +2140,13 @@ async function exerciseBoard() {
     ], edges: [] });
     const labels = () => [...hostBar("single").querySelectorAll(".fc-tool-section")]
       .map((section) => [...section.querySelectorAll("button")].map((b) => b.getAttribute("aria-label")));
-    const tail = ["图层与尺寸", "建副本", "删除卡片"];
-    for (const [id, look] of [["n", ["字体与文字颜色", "卡片颜色", "边框", "连线"]], ["s", ["卡片颜色", "边框", "连线"]], ["g", ["字体与文字颜色", "卡片颜色", "边框", "连线"]]]) {
+    const tail = [ui("图层与尺寸", "Layers and dimensions"), ui("建副本", "Duplicate"), ui("删除卡片", "Delete card")];
+    for (const [id, look] of [["n", [ui("字体与文字颜色", "Font and text color"), ui("卡片颜色", "Card color"), ui("边框", "Border"), ui("连线", "Connection")]], ["s", [ui("卡片颜色", "Card color"), ui("边框", "Border"), ui("连线", "Connection")]], ["g", [ui("字体与文字颜色", "Font and text color"), ui("卡片颜色", "Card color"), ui("边框", "Border"), ui("连线", "Connection")]]]) {
       board.select([id]);
       const sections = labels();
       check([...hostBar("single").querySelectorAll("button")].every(button=>button.querySelector("svg.fc-icon")),
         "card toolbar fell back to a host glyph");
-      check(hostBar("single").querySelectorAll('[aria-label="卡片颜色"] svg circle').length===4,"missing palette wells");
+      check(hostBar("single").querySelectorAll(`[aria-label="${ui("卡片颜色", "Card color")}"] svg circle`).length===4,"missing palette wells");
       equal(sections.length, 3, "card " + id + " toolbar is not in three parts: " + JSON.stringify(sections));
       equal(sections[1], look, "card " + id + " shared look is out of order");
       equal(sections[2], tail, "card " + id + " ends differently");
@@ -2148,19 +2154,19 @@ async function exerciseBoard() {
     }
     // 文本 has two looks, chosen in 边框: a card, or frameless text (always Markdown).
     board.select(["n"]);
-    hostBar("single").querySelector('[aria-label="边框"]').click();
-    document.querySelector('.folio-card-popover button[aria-label="无框文字"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("边框", "Border")}"]`).click();
+    document.querySelector(`.folio-card-popover button[aria-label="${ui("无框文字", "Text")}"]`).click();
     equal([findNode("n").folio.kind, findNode("n").folio.markdown], ["text", true], "the frameless look was not applied");
     board.select([]);
     board.select(["n"]);
-    hostBar("single").querySelector('[aria-label="边框"]').click();
-    document.querySelector('.folio-card-popover button[aria-label="卡片"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("边框", "Border")}"]`).click();
+    document.querySelector(`.folio-card-popover button[aria-label="${ui("卡片", "Card")}"]`).click();
     equal(findNode("n").folio.kind, "note", "the card look was not applied");
     board.select([]);
     board.select(["n"]);
-    hostBar("single").querySelector('[aria-label="文本类型"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("文本类型", "Text type")}"]`).click();
     const types = [...document.querySelectorAll(".folio-card-popover .folio-type-option")].map((b) => b.textContent);
-    equal(types, ["文本", "便签", "提示框", "待办清单"], "文本类型 still lists two kinds of text");
+    equal(types, [ui("文本", "Note"), ui("便签", "Sticky note"), ui("提示框", "Callout"), ui("待办清单", "Checklist")], "文本类型 still lists two kinds of text");
   });
 
   await scenario("edge ends and bends preview while dragged, labels centre and slide, arrowheads match the line", () => {
@@ -2367,7 +2373,7 @@ async function exerciseBoard() {
       }], edges: [],
     });
     board.select(["map"]);
-    hostBar("single").querySelector('[aria-label="脑图设置"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("脑图设置", "Mind map settings")}"]`).click();
     const panel = host.querySelector('.folio-card-popover[data-tool="mindmap"]');
     const frameOf = () => frame("map").getBoundingClientRect().height;
     let resized = false;
@@ -2418,13 +2424,13 @@ async function exerciseBoard() {
     equal(getComputedStyle(frame("map")).outlineStyle, "none", "single mind map still has an outer frame");
     choose("child");
     equal(visible(), ["child"], "fold control did not follow the selected topic");
-    hostBar("single").querySelector('[aria-label="脑图设置"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("脑图设置", "Mind map settings")}"]`).click();
     const visual = host.querySelector('.folio-card-popover [data-map-field="layout"] [data-value="down"]');
     check(visual?.querySelector("svg path"), "map layout has no example");
     key("Escape");
-    hostBar("single").querySelector('[aria-label="主题样式"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("主题样式", "Topic style")}"]`).click();
     const styles = host.querySelector('.folio-card-popover[data-tool="topic-style"]');
-    styles.querySelector('fieldset:has(legend) [aria-label="经典 青"]').click();
+    styles.querySelector(`fieldset:has(legend) [aria-label="${ui("经典 青", "Classic Teal")}"]`).click();
     equal(findNode("map").folio.mm.root.children[0].style.fill, "#36A9AE", "style did not reach the selected topic");
     check(!findNode("map").folio.mm.root.style, "style escaped its target topic");
     key("Escape");
@@ -2530,7 +2536,7 @@ async function exerciseBoard() {
     const openPanel = (id) => {
       board.select(["map"]);
       topic(id).dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      hostBar("single").querySelector('[aria-label="主题操作"]').click();
+      hostBar("single").querySelector(`[aria-label="${ui("主题操作", "Topic actions")}"]`).click();
       const panel = host.querySelector('.folio-card-popover[data-tool="topic"]');
       check(panel, "topic panel did not open");
       return panel;
@@ -2595,14 +2601,14 @@ async function exerciseBoard() {
     click("a");
     click("c", { shiftKey: true });
     equal([board.selected.size, topicEl("a").dataset.active, topicEl("c").dataset.picked], [1, "true", "true"], "shift-click did not pick a second topic");
-    hostBar("single").querySelector('[aria-label="主题操作"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("主题操作", "Topic actions")}"]`).click();
     host.querySelector('.folio-card-popover[data-tool="topic"] [data-appearance-field="mapExtra"] [data-value="boundary"]').click();
     const [frameEntry] = mm().boundaries;
     equal([frameEntry.parent, frameEntry.from, frameEntry.to], ["root", "a", "c"], "boundary did not span the picked topics");
 
     // A summary takes subtopics with Tab; they sit past its brace.
     click("b");
-    hostBar("single").querySelector('[aria-label="主题操作"]').click();
+    hostBar("single").querySelector(`[aria-label="${ui("主题操作", "Topic actions")}"]`).click();
     host.querySelector('.folio-card-popover[data-tool="topic"] [data-appearance-field="mapExtra"] [data-value="summary"]').click();
     let editor = host.querySelector(".folio-card-editor");
     editor.value = "要点";
@@ -2993,13 +2999,13 @@ async function exerciseBoard() {
     const minimap = host.querySelector(".fc-minimap");
     const tools = host.querySelector(".fc-tools");
     const corner = host.querySelector(".fc-view-tools");
-    const toggle = corner.querySelector('[aria-label="缩略图"]');
+    const toggle = corner.querySelector(`[aria-label="${ui("缩略图", "Minimap")}"]`);
     equal(tools.getAttribute("aria-orientation"), "vertical", "board tools are not a vertical toolbar");
     check(tools.getBoundingClientRect().left > corner.getBoundingClientRect().right, "view and creation tools are in the wrong corners");
-    check(!tools.querySelector('[aria-label="适应"]') && corner.querySelector('[aria-label="适应"]'),
+    check(!tools.querySelector(`[aria-label="${ui("适应", "Fit")}"]`) && corner.querySelector(`[aria-label="${ui("适应", "Fit")}"]`),
       "fit command did not move with the view controls");
     check(!minimap.getBoundingClientRect().width, "minimap is visible by default");
-    toolbar("缩略图");
+    toolbar(ui("缩略图", "Minimap"));
     equal(toggle.getAttribute("aria-expanded"), "true", "minimap toggle did not expand");
     minimap.focus();
     check(document.activeElement === minimap, "minimap is not keyboard-focusable");
@@ -3017,12 +3023,12 @@ async function exerciseBoard() {
       "minimap keyboard move exceeded allowable content slack");
     equal(mapMarks(), originalMarks, "minimap rescaled node marks while panning");
     equal(session.doc.undoStack.length, 0, "minimap camera navigation changed board history");
-    toolbar("缩略图");
+    toolbar(ui("缩略图", "Minimap"));
     equal(toggle.getAttribute("aria-expanded"), "false", "minimap toggle did not collapse");
     check(!minimap.getBoundingClientRect().width, "minimap stayed visible after toggling");
-    toolbar("容器");
+    toolbar(ui("容器", "Container"));
     const container = session.doc.data.nodes.at(-1);
-    equal([container.label, container.folio.kind], ["容器", "column"], "container name or stored card type is wrong");
+    equal([container.label, container.folio.kind], [ui("容器", "Container"), "column"], "container name or stored card type is wrong");
   });
 
   await scenario("narrow canvas selection toolbar is screen-sized, clamped and follows all zooms", () => {
@@ -3037,7 +3043,7 @@ async function exerciseBoard() {
     check(!bar.hidden, "narrow panel has no toolbar");
     equal(getComputedStyle(bar.parentElement).transform, "none", "toolbar inherits camera scale");
     const height = bar.querySelector("button").getBoundingClientRect().height;
-    toolbar("放大");
+    toolbar(ui("放大", "Zoom in"));
     bar = hostBar("single");
     equal(bar.querySelector("button").getBoundingClientRect().height, height, "toolbar zoomed with world");
     const sr = stage.getBoundingClientRect();
@@ -3059,47 +3065,146 @@ async function exerciseBoard() {
     const choose = (label) => [...popup().querySelectorAll("button")]
       .find(el => el.getAttribute("aria-label") === label || el.textContent === label).click();
     board.select([], "e");
-    trigger("edge", "连线路径");
-    choose("折线");
+    trigger("edge", ui("连线路径", "Connection path"));
+    choose(ui("折线", "Elbow"));
     equal(session.doc.data.edges[0].folio.route, "elbow", "edge route not committed");
-    trigger("edge", "线条样式");
-    choose("虚线");
+    trigger("edge", ui("线条样式", "Line style"));
+    choose(ui("虚线", "Dashed"));
     check(session.doc.data.edges[0].folio.dash, "edge style not committed");
-    trigger("edge", "编辑标签");
+    trigger("edge", ui("编辑标签", "Edit label"));
     popup().querySelector("input").value = "进度";
     popup().querySelector("form").requestSubmit();
     equal(session.doc.data.edges[0].label, "进度", "edge label not committed");
 
     board.select(["a"]);
-    trigger("single", "图层与尺寸");
+    trigger("single", ui("图层与尺寸", "Layers and dimensions"));
     popup().querySelector("input").value = 152;
     popup().querySelector("form").requestSubmit();
     equal(findNode("a").width, 152, "single dimension was not updated");
     check(!popup(), "submitting dimension left a popup");
 
     board.select(["a", "b", "c"]);
-    trigger("multiple", "对齐");
-    choose("顶端对齐");
+    trigger("multiple", ui("对齐", "Align"));
+    choose(ui("顶端对齐", "Align top"));
     equal([findNode("a").y, findNode("b").y, findNode("c").y], [60, 60, 60], "top alignment failed");
-    trigger("multiple", "统一尺寸");
+    trigger("multiple", ui("统一尺寸", "Match dimensions"));
     popup().querySelector("input").value = 110;
     popup().querySelector("form").requestSubmit();
     equal([findNode("a").width, findNode("b").width, findNode("c").width], [110, 110, 110], "resize selected cards failed");
-    trigger("multiple", "分布");
-    choose("水平分布");
+    trigger("multiple", ui("分布", "Distribute"));
+    choose(ui("水平分布", "Distribute horizontally"));
     equal(findNode("b").x, 225, "horizontal distribution failed");
-    trigger("multiple", "建副本");
+    trigger("multiple", ui("建副本", "Duplicate"));
     equal(board.nodes.length, 6, "duplicate did not use selected cards");
     equal(session.doc.data.edges.length, 2, "duplicate lost selected internal edge");
-    moreTool("色卡");
+    moreTool(ui("色卡", "Color swatch"));
     equal(board.nodes.at(-1).folio.kind, "swatch", "swatch creation did not use compatible type");
+  });
+
+  await scenario("language changes preserve drafts, text selection, board selection and camera", async () => {
+    const { CanvasView } = window.folioModules.view;
+    const { board, session, host } = mount({ nodes: [note("draft", 0, 0, "Original")] });
+    const view = Object.assign(Object.create(CanvasView.prototype), board.view, { contentEl: host, board, session });
+    board.select(["draft"]);
+    board.items.get("draft").ctrl.edit();
+    const input = host.querySelector("textarea");
+    input.value = "Pending draft";
+    input.setSelectionRange(2, 7);
+    const camera = { ...board.camera };
+    const source = session.doc.source;
+    try {
+      window.folioModules.i18n.setLanguage(ui("en", "zh"));
+      view.redrawLanguage();
+      check(input.isConnected, "language change disposed the active editor");
+      equal([input.value, input.selectionStart, input.selectionEnd], ["Pending draft", 2, 7], "lost draft or selection");
+      equal(session.doc.source, source, "language change edited the file");
+      key("Escape", {}, input);
+      await new Promise(resolve => setTimeout(resolve, 200));
+      check(view.board !== board, "did not redraw after editor closed");
+      equal([...view.board.selected], ["draft"], "lost selection");
+      equal(view.board.camera, camera, "lost camera");
+      equal(view.board.toolbar.getAttribute("aria-label"), ui("Canvas tools", "画布工具"), "stale toolbar");
+      equal(session.doc.source, source, "redraw changed the source");
+    } finally {
+      active.board = view.board;
+      window.folioModules.i18n.setLanguage(language);
+    }
+  });
+
+  await scenario("language changes keep a table cell range and picked mind map topic", () => {
+    const { board, session, host } = mount({ nodes: [] });
+    const view = Object.assign(Object.create(window.folioModules.view.CanvasView.prototype), board.view, { contentEl: host, board, session });
+    try {
+      const table = board.add("table");
+      const cells = { anchor: { row: 1, col: 1 }, focus: { row: 0, col: 0 } };
+      board.items.get(table).ctrl.restoreSelection({ cells, topics: [] });
+      window.folioModules.i18n.setLanguage(ui("en", "zh"));
+      view.redrawLanguage();
+      equal(view.board.items.get(table).ctrl.selectionState().cells, cells, "lost cell selection");
+      const map = view.board.add("mindmap");
+      const topics = [findNode(map).folio.mm.root.id];
+      view.board.items.get(map).ctrl.focusMarqueeTopic(topics);
+      window.folioModules.i18n.setLanguage(language);
+      view.redrawLanguage();
+      equal(view.board.items.get(map).ctrl.selectionState().topics, topics, "lost topic selection");
+    } finally {
+      active.board = view.board;
+      window.folioModules.i18n.setLanguage(language);
+    }
+  });
+
+  if (language === "en") await scenario("English cards, menus and panels have no Chinese UI strings", () => {
+    // Synthetic English-only content makes every unexpected Chinese string a failure.
+    const { board, host, stage } = mount({ nodes: [], edges: [] });
+    const scan = (name) => {
+      const values = [];
+      for (const root of document.body.children) {
+        if (root.matches("script,style,#result")) continue;
+        values.push(root.textContent);
+        for (const el of [root, ...root.querySelectorAll("*")])
+          for (const attr of ["aria-label", "title", "placeholder", "data-label", "data-placeholder"])
+            if (el.hasAttribute(attr)) values.push(el.getAttribute(attr));
+      }
+      const bad = values.find(value => /[\u3400-\u9fff\uf900-\ufaff]/u.test(value));
+      check(!bad, name + ": " + bad);
+    };
+    for (const kind of ["note", "text", "sticky", "callout", "checklist", "table", "mindmap", "kanban",
+      "calendar", "column", "group", "swatch", { type: "file", file: "Note.md" }, { type: "link", url: "https://example.com" },
+      { type: "text", text: "", folio: { kind: "drawing", strokes: [] } }]) {
+      const id = board.add(kind, { x: board.nodes.length * 1100, y: 0 });
+      check(frame(id).querySelector(".folio-card"), "missing card " + JSON.stringify(kind));
+      scan(JSON.stringify(kind));
+      for (const button of [...board.contextToolbar.querySelectorAll('button[aria-haspopup]')]) {
+        if (!button.isConnected || button.disabled) continue;
+        button.click();
+        scan(button.getAttribute("aria-label"));
+        board.closeToolMenus();
+      }
+      frame(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      check(host.querySelector(".fc-tool-popover"), "missing context menu");
+      scan("card menu");
+      board.closeToolMenus();
+    }
+    board.select([]);
+    stage.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    scan("canvas menu");
+    board.closeToolMenus();
+    for (const title of ["More", "Background", "Search canvas", "Pen"]) {
+      toolbar(title);
+      scan(title);
+      key("Escape");
+    }
+    check(board.nodes.some(n => n.folio?.title === "Calendar"), "missing English calendar title");
+    check(board.nodes.some(n => n.text?.includes("## To do")), "missing English kanban");
+    check(board.nodes.some(n => n.text?.includes("Column 1")), "missing English table");
+    check(board.nodes.some(n => n.folio?.mm?.root.text === "Central topic"), "missing English root topic");
   });
 
   if (notices.length) errors.push("Unexpected Obsidian notices: " + notices.join(" | "));
   result.textContent = JSON.stringify({ passed, errors });
 }
 
-const modules = bundleSources({ board: "./board/board.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
+const modules = bundleSources({ i18n: "./i18n/index.ts", board: "./board/board.ts", view: "./plugin/canvas-view.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
 const css = ["board", "cards", "table"].map(name => fs.readFileSync(path.join(root, "src", name + ".css"), "utf8")).join("\n");
 const html = '<!doctype html><meta charset="utf-8"><style>' + css + `
 :root { --background-primary: #fff; --background-secondary: #f4f4f4; --background-modifier-border: #bec1cb;
@@ -3113,4 +3218,6 @@ ${modules}
 window.folioRequire = (name) => name === "obsidian" ? window.obsidianShim : window.folioModules[name.replace("./", "")];
 (${exerciseBoard.toString()})();
 </script>`;
-runBrowser(html, "board");
+for (const language of process.argv.includes("--both") ? ["zh", "en"] : [process.argv.includes("--en") ? "en" : "zh"]) {
+  runBrowser(html.replace("<!doctype html>", '<!doctype html><html lang="' + language + '">'), "board " + language);
+}

@@ -1,7 +1,8 @@
+import { t, type MessageKey } from "../i18n/index.ts";
 import type { CanvasNode } from "../types/canvas.ts";
 
 export type PaletteRecipe = { fill: string, accent: string, ink: string, body: string };
-type PaletteTone = { label: string, family: string, hex: string, day: PaletteRecipe, night: PaletteRecipe };
+type PaletteTone = { label: string, family: string, familyId: string, hex: string, day: PaletteRecipe, night: PaletteRecipe };
 type PaletteGroup = { name: string, tones: PaletteTone[] };
 type InlineRange = {
   from: number, to: number, text: string, inline: string | undefined, highlight: string | undefined,
@@ -41,30 +42,30 @@ function emphasisAround(text: string): string | undefined {
 // The canvas always stores a light-mode hex fallback. Only an explicit Folio
 // marker opts into the recipes below. Never infer a recipe from a legacy hex.
 const VERSION = 'folio-v1';
-const GROUPS: Array<[string, Array<[string, string, string?]>]> = [
-  ['浅色', [
-    ['画布白', 'FFFFFF E4E4E4 222222 222222'],
-    ['云灰', 'F1F2F4 CFD3DA 505865', '303339 515760 CBD2DE'],
-    ['烟粉', 'F8ECEC E1BFC2 80494F', '402E34 6E484F F3BDC2'],
-    ['杏桃', 'FAEFE4 E7C6AB 854E2F', '42332B 705444 F3C5A4'],
-    ['暖沙', 'F8F2E3 DFCEA2 705820', '3E3828 6B5F3D EBD495'],
-    ['鼠尾草', 'ECF3EE B0C9B8 3F5F4A', '293A32 465F52 B8DDC2'],
-    ['水青', 'E6F3F1 A8CFC9 305F5B', '253A3B 426664 ADDCD6'],
-    ['雾蓝', 'E9F0F7 AFC4D8 35566F', '293646 455E78 B4D3F1'],
-    ['灰紫', 'F1EEF7 C2B7D6 574A78', '353144 5B5270 D3C4EF'],
+const GROUPS: Array<[string, MessageKey, Array<[MessageKey, string, string?]>]> = [
+  ['light', "color.lightColors", [
+    ["color.canvasWhite", 'FFFFFF E4E4E4 222222 222222'],
+    ["color.cloudGray", 'F1F2F4 CFD3DA 505865', '303339 515760 CBD2DE'],
+    ["color.dustyRose", 'F8ECEC E1BFC2 80494F', '402E34 6E484F F3BDC2'],
+    ["color.apricot", 'FAEFE4 E7C6AB 854E2F', '42332B 705444 F3C5A4'],
+    ["color.warmSand", 'F8F2E3 DFCEA2 705820', '3E3828 6B5F3D EBD495'],
+    ["color.sage", 'ECF3EE B0C9B8 3F5F4A', '293A32 465F52 B8DDC2'],
+    ["color.seafoam", 'E6F3F1 A8CFC9 305F5B', '253A3B 426664 ADDCD6'],
+    ["color.mistBlue", 'E9F0F7 AFC4D8 35566F', '293646 455E78 B4D3F1'],
+    ["color.grayViolet", 'F1EEF7 C2B7D6 574A78', '353144 5B5270 D3C4EF'],
   ]],
-  ['传统', [['墨色','50616D'],['胭脂','9D2933'],['琥珀','CA6924'],['缃色','F0C239'],
-    ['松花绿','057748'],['铜绿','549688'],['花青','003472'],['酱紫','815476']]],
-  ['大地', [['亚麻','E9DECA'],['陶粉','E0B4A4'],['赤陶','C28164'],['麦穗','E2C17D'],
-    ['橄榄','B4B482'],['苔石','95AA96'],['岩蓝','97ACB8'],['栗棕','896351']]],
-  ['商务', [['瓷白','F5F7FA'],['银雾','E2E8F0'],['冷灰','C5D1DE'],['钢蓝','99B1C9'],
-    ['海港','6383A2'],['靛蓝','405F80'],['藏蓝','263F5E'],['深墨','19283D']]],
-  ['明快', [['石板','495267'],['西柚','F76F79'],['橘子','FF994D'],['柠檬','FFDC50'],
-    ['青柠','9DDF75'],['薄荷','48D6BA'],['晴空','68B6FF'],['葡萄','B495FA']]],
-  ['夜色', [['炭黑','282A30'],['莓酒','512D40'],['焙茶','503427'],['暗金','494126'],
-    ['松林','233F35'],['深潭','193F45'],['夜海','223552'],['暮紫','392F53']]],
-  ['状态', [['待办','E9EBEF'],['进行中','CDE4FF'],['待审','E3D7FC'],['完成','CCECD8'],
-    ['风险','FFE4A6'],['阻塞','F9CDD0'],['暂停','EEDACA'],['归档','D6DCE3']]],
+  ['traditional', "color.traditional", [["color.ink",'50616D'],["color.rouge",'9D2933'],["color.amber",'CA6924'],["color.silkYellow",'F0C239'],
+    ["color.pinePollenGreen",'057748'],["color.verdigris",'549688'],["color.indigoInk",'003472'],["color.plum",'815476']]],
+  ['earth', "color.earthTones", [["color.linen",'E9DECA'],["color.clayPink",'E0B4A4'],["color.terracotta",'C28164'],["color.wheat",'E2C17D'],
+    ["color.olive",'B4B482'],["color.mossStone",'95AA96'],["color.rockBlue",'97ACB8'],["color.chestnut",'896351']]],
+  ['business', "color.business", [["color.porcelain",'F5F7FA'],["color.silverMist",'E2E8F0'],["color.coolGray",'C5D1DE'],["color.steelBlue",'99B1C9'],
+    ["color.harbor",'6383A2'],["color.indigo",'405F80'],["color.navy",'263F5E'],["color.deepInk",'19283D']]],
+  ['bright', "color.brightColors", [["color.slate",'495267'],["color.grapefruit",'F76F79'],["color.tangerine",'FF994D'],["color.lemon",'FFDC50'],
+    ["color.lime",'9DDF75'],["color.mint",'48D6BA'],["color.clearSky",'68B6FF'],["color.grape",'B495FA']]],
+  ['night', "color.night", [["color.charcoal",'282A30'],["color.berryWine",'512D40'],["color.roastedTea",'503427'],["color.darkGold",'494126'],
+    ["color.pineForest",'233F35'],["color.deepPool",'193F45'],["color.nightSea",'223552'],["color.twilightPurple",'392F53']]],
+  ['status', "color.status", [["color.toDo",'E9EBEF'],["color.inProgress",'CDE4FF'],["color.inReview",'E3D7FC'],["color.done",'CCECD8'],
+    ["color.atRisk",'FFE4A6'],["color.blocked",'F9CDD0'],["color.paused",'EEDACA'],["color.archived",'D6DCE3']]],
 ];
 
 const channels = (hex: string): number[] => (hex.slice(1).match(/../g) || []).map(c => parseInt(c, 16));
@@ -94,18 +95,18 @@ function readable(bg: string, color: string, minimum: number = 4.6): string {
 
 function recipe(spec: string, family: string, dark: boolean = false): PaletteRecipe {
   const [fill, edge, heading, text] = spec.split(' ').map(v => '#' + v);
-  const traditional = family === '传统';
-  const ink = heading || (family === '夜色' ? mix(fill, '#FFFFFF', .78) : readable(fill, fill, 6));
+  const traditional = family === 'traditional';
+  const ink = heading || (family === 'night' ? mix(fill, '#FFFFFF', .78) : readable(fill, fill, 6));
   const body = text || (heading ? (dark ? '#E9EBED' : '#333840')
     : traditional ? readable(fill, contrast(fill, '#FFFBF0') >= 4.5 ? '#FFFBF0' : '#101216')
     : readable(fill, light(fill) > .23 ? '#25272B' : '#F4F5F7', 6));
   return { fill, accent: edge || mix(fill, ink, .22), ink, body };
 }
 
-const families: PaletteGroup[] = GROUPS.map(([name, entries]) => ({
-  name, tones: entries.map(([label, spec, night]) => {
-    const day = recipe(spec, name);
-    return { label, family: name, hex: day.fill, day, night: night ? recipe(night, name, true) : day };
+const families: PaletteGroup[] = GROUPS.map(([id, name, entries]) => ({
+  get name() { return t(name); }, tones: entries.map(([label, spec, night]) => {
+    const day = recipe(spec, id);
+    return { get label() { return t(label); }, get family() { return t(name); }, familyId: id, hex: day.fill, day, night: night ? recipe(night, id, true) : day };
   }),
 }));
 const tones: Map<string, PaletteTone> = new Map(families.flatMap(g => g.tones.map(t => [t.hex, t])));
@@ -118,12 +119,12 @@ function swatch(tone: PaletteTone, role: string, background: string, foreground:
   if (role === 'color') return seed;
   if (role === 'border') return readable(background, tone.day.accent, 2.2);
   if (role === 'highlight') {
-    const tint = tone.family === '浅色' ? mix(seed, tone.day.ink, .23) : seed;
+    const tint = tone.familyId === 'light' ? mix(seed, tone.day.ink, .23) : seed;
     let mark = mix(background, tint, .77);
     if (contrast(mark, background) < 1.18) mark = mix(mark, light(background) > .23 ? '#101216' : '#FFFFFF', .16);
     return foreground ? readable(foreground, mark) : mark;
   }
-  return readable(background, tone.family === '浅色' ? tone.day.ink : seed);
+  return readable(background, tone.familyId === 'light' ? tone.day.ink : seed);
 }
 
 // Only own the exact wrapper we emit. Existing Markdown, links and arbitrary

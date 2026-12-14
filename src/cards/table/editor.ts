@@ -1,3 +1,4 @@
+import { t } from "../../i18n/index.ts";
 import type { ViewWindow } from "../../types/host.ts";
 import { surfaceColors } from "../../ui/color-controls.ts";
 import { positionPopup, type PopupAnchor as MenuAnchor } from "../../ui/popup.ts";
@@ -24,15 +25,15 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
   const win = (doc.defaultView as ViewWindow);
   const { make, shell, viewport, table, initialFontSize, drawRows, measure } = tableSurface(host, node);
   const handle = make("div", "fc-table-drag");
-  handle.title = "拖动表格卡片";
+  handle.title = t("widget.dragTableCard");
   const menuButton = make("button", "fc-table-more");
   menuButton.type = "button";
   menuButton.textContent = "⋯";
-  menuButton.title = "表格选项";
-  menuButton.setAttribute("aria-label", "表格选项");
+  menuButton.title = t("widget.tableOptions");
+  menuButton.setAttribute("aria-label", t("widget.tableOptions"));
   menuButton.setAttribute("aria-expanded", "false");
-  const addRow = makeAdder("row", "在底部添加行", () => mutate(() => insertRow(model.grid.length)));
-  const addColumn = makeAdder("column", "在右侧添加列", () => mutate(() => insertColumn(model.align.length)));
+  const addRow = makeAdder("row", t("widget.addRowBelow"), () => mutate(() => insertRow(model.grid.length)));
+  const addColumn = makeAdder("column", t("widget.addColumnOnTheRight"), () => mutate(() => insertColumn(model.align.length)));
   shell.append(handle, addRow, addColumn, menuButton);
 
   let model = readTable(node);
@@ -192,7 +193,7 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     if (!cellBar) {
       cellBar = make("div", "fc-cellbar");
       cellBar.setAttribute("role", "toolbar");
-      cellBar.setAttribute("aria-label", "单元格格式");
+      cellBar.setAttribute("aria-label", t("widget.cellFormatting"));
       cellBar.addEventListener("pointerdown", event => event.stopPropagation());
       doc.body.append(cellBar);
     }
@@ -204,20 +205,20 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       return el;
     };
     const marks = group();
-    const bold = cellBarButton(marks, "粗体", "bold", () => toggleMark("**"), "B");
+    const bold = cellBarButton(marks, t("widget.bold"), "bold", () => toggleMark("**"), "B");
     bold.setAttribute("aria-pressed", String(hasMark("**")));
-    const italic = cellBarButton(marks, "斜体", "italic", () => toggleMark("*"), "I");
+    const italic = cellBarButton(marks, t("widget.italic"), "italic", () => toggleMark("*"), "I");
     italic.setAttribute("aria-pressed", String(hasMark("*")));
     const aligns = group();
     const columns = model.align.slice(range.left, range.right + 1).map(value => value || "left");
-    for (const [value, label] of [["left", "居左"], ["center", "居中"], ["right", "居右"]]) {
+    for (const [value, label] of [["left", t("widget.alignLeft")], ["center", t("widget.center")], ["right", t("widget.alignRight")]]) {
       const button = cellBarButton(aligns, label, "align-" + value,
         () => mutate(({ left, right }) => model.align.fill(value, left, right + 1)), label.slice(1));
       button.setAttribute("aria-pressed", String(columns.every(align => align === value)));
     }
     const fills = group();
     const current = model.background[active.row]?.[active.col];
-    const fill = cellBarButton(fills, "单元格底色", "paint-bucket", anchor => toggleCellMenu(anchor, "fill"), "底色");
+    const fill = cellBarButton(fills, t("widget.cellBackgroundColor"), "paint-bucket", anchor => toggleCellMenu(anchor, "fill"), t("widget.backgroundColor"));
     fill.classList.add("has-chip");
     const chip = make("span", "fc-cellbar-chip");
     if (current) chip.style.background = current;
@@ -229,14 +230,14 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       fontSize = Math.max(MIN_FONT, Math.min(MAX_FONT, fontSize + delta));
       hasFontSize = true;
     });
-    cellBarButton(size, "缩小字号", "minus", () => step(-1), "−");
+    cellBarButton(size, t("widget.decreaseFontSize"), "minus", () => step(-1), "−");
     const value = make("span", "fc-cellbar-value");
     value.textContent = String(fontSize);
-    value.title = "表格字号";
+    value.title = t("widget.tableFontSize");
     size.append(value);
-    cellBarButton(size, "放大字号", "plus", () => step(1), "+");
+    cellBarButton(size, t("widget.increaseFontSize"), "plus", () => step(1), "+");
     const more = group();
-    cellBarButton(more, "行列", "table-2", anchor => toggleCellMenu(anchor, "structure"), "行列");
+    cellBarButton(more, t("widget.rowsAndColumns"), "table-2", anchor => toggleCellMenu(anchor, "structure"), t("widget.rowsAndColumns"));
     positionCellBar();
   }
 
@@ -346,7 +347,7 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     input.rows = 1;
     input.cols = 1;
     input.spellcheck = false;
-    input.setAttribute("aria-label", "第 " + (point.row + 1) + " 行，第 " + (point.col + 1) + " 列");
+    input.setAttribute("aria-label", t("widget.cell", { row: point.row + 1, col: point.col + 1 }));
     input.value = model.grid[point.row][point.col];
     editor = { input, point };
     updateCellBar();
@@ -601,7 +602,7 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     const panel = make("div", "fc-table-menu");
     menu = panel;
     panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", { all: "表格选项", structure: "行列", format: "格式", fill: "单元格底色" }[section]);
+    panel.setAttribute("aria-label", { all: t("widget.tableOptions"), structure: t("widget.rowsAndColumns"), format: t("widget.format"), fill: t("widget.cellBackgroundColor") }[section]);
     panel.addEventListener("pointerdown", event => event.stopPropagation());
     panel.addEventListener("keydown", event => {
       event.stopPropagation();
@@ -626,32 +627,32 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     };
 
     if (section !== "format" && section !== "fill") {
-      action("选择行", () => selectRange({ ...allCells(), top: getRange().top, bottom: getRange().bottom }), "rows-2");
-      action("选择列", () => selectRange({ ...allCells(), left: getRange().left, right: getRange().right }), "columns-2");
-      action("全选", () => selectRange(allCells()), "scan");
+      action(t("widget.selectRow"), () => selectRange({ ...allCells(), top: getRange().top, bottom: getRange().bottom }), "rows-2");
+      action(t("widget.selectColumn"), () => selectRange({ ...allCells(), left: getRange().left, right: getRange().right }), "columns-2");
+      action(t("widget.selectAll"), () => selectRange(allCells()), "scan");
       divider();
-      action("插入行", () => mutate(range => insertRow(range.bottom + 1)), "plus");
-      action("插入列", () => mutate(range => insertColumn(range.right + 1)), "plus");
-      action("删除选中行", () => mutate(range => deleteRows(model, range.top, range.bottom)), "trash-2", true);
-      action("删除选中列", () => mutate(range => deleteColumns(model, range.left, range.right)), "trash-2", true);
+      action(t("widget.insertRow"), () => mutate(range => insertRow(range.bottom + 1)), "plus");
+      action(t("widget.insertColumn"), () => mutate(range => insertColumn(range.right + 1)), "plus");
+      action(t("widget.deleteSelectedRows"), () => mutate(range => deleteRows(model, range.top, range.bottom)), "trash-2", true);
+      action(t("widget.deleteSelectedColumns"), () => mutate(range => deleteColumns(model, range.left, range.right)), "trash-2", true);
     }
 
     if (section === "fill") {
       const updateColor: (color:string|null)=>void = color => mutate(({ top, bottom, left, right }) => {
         for (let row = top; row <= bottom; row++) model.background[row].fill(color, left, right + 1);
       });
-      surfaceColors(panel, "单元格底色", model.background[active.row][active.col], color => { closeMenu(); updateColor(color || null); }, {
-        empty: "跟随表格", customLabel: "单元格底色自定义颜色", defaultColor: "#ddd6fe",
+      surfaceColors(panel, t("widget.cellBackgroundColor"), model.background[active.row][active.col], color => { closeMenu(); updateColor(color || null); }, {
+        empty: t("widget.matchTable"), customLabel: t("widget.customCellBackgroundColor"), defaultColor: "#ddd6fe",
       });
     } else if (section !== "structure") {
       if (section === "all") divider();
-      for (const [value, label] of [["left", "居左"], ["center", "居中"], ["right", "居右"]]) {
+      for (const [value, label] of [["left", t("widget.alignLeft")], ["center", t("widget.center")], ["right", t("widget.alignRight")]]) {
         action(label, () => mutate(range => model.align.fill(value, range.left, range.right + 1)), "align-" + value);
       }
       divider();
 
       const fontLabel = make("label");
-      fontLabel.append("字号");
+      fontLabel.append(t("widget.fontSize"));
       const font = make("input");
       font.type = "number";
       font.min = String(MIN_FONT);
@@ -671,10 +672,10 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
         for (let row = top; row <= bottom; row++) model.background[row].fill(color, left, right + 1);
       });
       const currentColor = model.background[active.row][active.col];
-      surfaceColors(panel, "单元格底色", currentColor, color => updateColor(color || null), {
-        empty: "跟随表格", customLabel: "单元格底色自定义颜色", defaultColor: "#ddd6fe",
+      surfaceColors(panel, t("widget.cellBackgroundColor"), currentColor, color => updateColor(color || null), {
+        empty: t("widget.matchTable"), customLabel: t("widget.customCellBackgroundColor"), defaultColor: "#ddd6fe",
       });
-      action("清除底色", () => updateColor(null), "eraser");
+      action(t("widget.clearBackground"), () => updateColor(null), "eraser");
     }
 
     doc.body.append(panel);
@@ -747,12 +748,13 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
   draw();
   syncSelection();
   return {
+    getSelection: () => selection, setSelection,
     syncSelection, handleCopy, handlePaste, dispose, measure,
     closeTools: closeMenu,
     // Cell formatting lives in the floating cell bar; the card toolbar keeps card-level actions.
     getTools: () => [
-      { label: "编辑单元格", icon: "square-pen", run: () => { if (!editor) beginEdit(active); } },
-      { label: "行列", icon: "table-2", popup: true, run: (anchor: HTMLElement) => openFromToolbar(anchor, "structure") }
+      { label: t("widget.editCell"), icon: "square-pen", run: () => { if (!editor) beginEdit(active); } },
+      { label: t("widget.rowsAndColumns"), icon: "table-2", popup: true, run: (anchor: HTMLElement) => openFromToolbar(anchor, "structure") }
     ],
     reposition: positionCellBar,
     edit: () => { if (!editor) beginEdit(active); },

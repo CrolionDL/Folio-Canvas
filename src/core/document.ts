@@ -36,12 +36,26 @@ const token =
 
 const own = (object: object, key: string | number | symbol) => Object.prototype.hasOwnProperty.call(object, key);
 
+type IssueCode = Exclude<ReturnType<typeof versionIssue | typeof nodeIssue | typeof edgeIssue>, "">
+  | "issue.end" | "issue.duplicate" | "issue.root" | "issue.array" | "issue.id" | "issue.node"
+  | "issue.broken" | "issue.free" | "issue.syntax";
+
+export class DocumentIssue extends Error {
+  readonly code: IssueCode;
+  readonly params: Record<string, string>;
+  constructor(code: IssueCode, params: Record<string, string> = {}) {
+    super(code);
+    this.code = code;
+    this.params = params;
+  }
+}
+
 function indexJson(source: string): { value: CanvasData, tree: JsonSpan } {
   const value = (JSON.parse as (input: string) => CanvasData)(source);
   token.lastIndex = 0;
   function next(): JsonToken {
     const match = token.exec(source);
-    if (!match) throw Error("JSON 意外结束");
+    if (!match) throw new DocumentIssue("issue.end");
     const text = match[0].trimStart();
     return { text, start: token.lastIndex - text.length, end: token.lastIndex };
   }
@@ -56,7 +70,7 @@ function indexJson(source: string): { value: CanvasData, tree: JsonSpan } {
       let key: string | number = result.parts.size;
       if (object) {
         key = (JSON.parse as (input: string) => string)(item.text);
-        if (result.parts.has(key)) throw Error("JSON 中存在重复字段：" + key);
+        if (result.parts.has(key)) throw new DocumentIssue("issue.duplicate", { key });
         next();
         item = next();
       }
@@ -185,11 +199,11 @@ function rewrite(source: string, tree: JsonSpan, old: unknown, value: unknown,
  * (bad root, duplicate or missing IDs, broken edge endpoints). Returns "" when
  * the data is sound.
  */
-function inspect(data: CanvasData): string {
+function inspect(data: CanvasData): DocumentIssue | "" {
   if (!data || Array.isArray(data) || typeof data !== "object")
-    return "画布根节点不是对象";
+    return new DocumentIssue("issue.root");
   const version = versionIssue(data);
-  if (version) return version;
+  if (version) return new DocumentIssue(version);
   const ids = new Set();
   for (const [key, values] of ([
     ["nodes", data.nodes],
@@ -197,35 +211,35 @@ function inspect(data: CanvasData): string {
     ["folio.lines", data.folio?.lines],
   ] as Array<[string, Array<CanvasNode | CanvasEdge> | undefined]>)) {
     if (values === undefined) continue;
-    if (!Array.isArray(values)) return key + " 不是数组";
+    if (!Array.isArray(values)) return new DocumentIssue("issue.array", { key });
     for (const item of values) {
       if (!item || typeof item.id !== "string" || !item.id || ids.has(item.id))
-        return key + " 存在无效或重复 ID";
+        return new DocumentIssue("issue.id", { key });
       ids.add(item.id);
       if (
         key === "nodes" &&
         (typeof item.type !== "string" ||
           !["x", "y", "width", "height"].every((k) => Number.isFinite(item[k])))
       )
-        return "节点坐标或类型无效：" + item.id;
+        return new DocumentIssue("issue.node", { id: item.id });
     }
   }
   for (const node of data.nodes || []) {
     const issue = nodeIssue(node, data.folio?.schemaVersion !== undefined);
-    if (issue) return issue + "：" + node.id;
+    if (issue) return new DocumentIssue(issue, { id: node.id });
   }
   const nodes = new Set((data.nodes || []).map((n) => n.id));
   for (const edge of data.edges || []) {
     const issue = edgeIssue(edge, false);
-    if (issue) return issue + "：" + edge.id;
+    if (issue) return new DocumentIssue(issue, { id: edge.id });
     if (!nodes.has(edge.fromNode) || !nodes.has(edge.toNode))
-      return "连线端点不存在：" + edge.id;
+      return new DocumentIssue("issue.broken", { id: edge.id });
   }
   for (const edge of data.folio?.lines || []) {
     const issue = edgeIssue(edge, data.folio?.schemaVersion !== undefined);
-    if (issue) return issue + "：" + edge.id;
+    if (issue) return new DocumentIssue(issue, { id: edge.id });
     if ([edge.fromNode, edge.toNode].some((id) => id && !nodes.has(id)))
-      return "自由端连线引用失效：" + edge.id;
+      return new DocumentIssue("issue.free", { id: edge.id });
   }
   return "";
 }
@@ -235,7 +249,7 @@ class CanvasDocument {
   declare redoStack: string[];
   declare source: string;
   declare data: CanvasData;
-  declare issue: string;
+  declare issue: DocumentIssue | "";
   declare tree?: JsonSpan;
 
   constructor(source: string) {
@@ -253,7 +267,7 @@ class CanvasDocument {
       this.tree = indexed.tree;
       this.issue = inspect(this.data);
     } catch (error) {
-      this.issue = (error as Error).message;
+      this.issue = error instanceof DocumentIssue ? error : new DocumentIssue("issue.syntax", { message: (error as Error).message });
     }
   }
   /**
@@ -261,7 +275,7 @@ class CanvasDocument {
    * lines that stay fully inside `ids`, so pasting keeps foreign fields verbatim.
    */
   fragment(ids: Set<string>): string {
-    if (this.issue) throw Error(this.issue);
+    if (this.issue) throw this.issue;
     const pick = <T extends CanvasNode | CanvasEdge>(arr: T[] | undefined, tree: JsonSpan | undefined, include: (entry: T) => boolean | string): string[] =>
       (arr || []).flatMap((entry, index) => {
         if (!include(entry)) return [];
@@ -303,11 +317,11 @@ class CanvasDocument {
   }
   /** `base`: the source an undo returns to, when quiet edits (history: false) led up to this one. */
   edit(change: (data: CanvasData) => boolean | void, { history = true, base }: { history?: boolean, base?: string } = {}): boolean {
-    if (this.issue) throw Error(this.issue);
+    if (this.issue) throw this.issue;
     const next = structuredClone(this.data);
     if (change(next) === false) return false;
     const problem = inspect(next);
-    if (problem) throw Error(problem);
+    if (problem) throw problem;
     markExtensionEdit(this.data, next);
     const root = this.tree as JsonSpan;
     const body = rewrite(this.source, root, this.data, next, connectionRenderer(this.source, root, this.data, next));

@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { FuzzySuggestModal, TFolder } from "obsidian";
 
 /** Picks a vault folder by name. */
@@ -6,13 +7,13 @@ class FolderPicker extends FuzzySuggestModal<TFolder> {
   constructor(app: import("obsidian").App, choose: (folder:TFolder)=>void) {
     super(app);
     this.choose = choose;
-    this.setPlaceholder("选择文件夹");
+    this.setPlaceholder(t("settings.chooseAFolder"));
   }
   getItems() {
     return this.app.vault.getAllLoadedFiles().filter((f) => f instanceof TFolder);
   }
   getItemText(folder: TFolder) {
-    return folder.isRoot() ? "/（整个库）" : folder.path;
+    return folder.isRoot() ? t("settings.root") : folder.path;
   }
   onChooseItem(folder: TFolder) {
     this.choose(folder);

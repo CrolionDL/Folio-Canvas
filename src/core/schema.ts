@@ -10,15 +10,15 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export function versionIssue(data: CanvasData): string {
+export function versionIssue(data: CanvasData) {
   const root = data?.folio;
   if (root === undefined) return "";
-  if (!isObject(root)) return "folio 不是对象";
+  if (!isObject(root)) return "issue.folio";
   if (!Object.hasOwn(root, "schemaVersion")) return "";
   const version = root.schemaVersion;
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1)
-    return "画布扩展格式版本无效";
-  return version > SCHEMA_VERSION ? "画布扩展格式版本较新，请升级 Folio Canvas" : "";
+    return "issue.versionInvalid";
+  return version > SCHEMA_VERSION ? "issue.versionNewer" : "";
 }
 
 const kinds = {
@@ -49,44 +49,44 @@ export function readMindmap(folio: FolioNodeData | undefined): MindmapData | nul
   return folio.mm;
 }
 
-export function nodeIssue(node: CanvasNode, versioned: boolean): string {
+export function nodeIssue(node: CanvasNode, versioned: boolean) {
   const f = node.folio;
   if (f === undefined) return "";
-  if (!isObject(f)) return "节点 folio 不是对象";
-  if (f.kind !== undefined && typeof f.kind !== "string") return "卡片类型无效";
-  if (f.kind && Object.hasOwn(kinds, f.kind) && kinds[f.kind] !== node.type) return "卡片与节点类型不匹配";
-  if (f.groupExclusions !== undefined && (node.type !== "group" || !stringList(f.groupExclusions))) return "群组排除列表无效";
+  if (!isObject(f)) return "issue.nodeFolio";
+  if (f.kind !== undefined && typeof f.kind !== "string") return "issue.kind";
+  if (f.kind && Object.hasOwn(kinds, f.kind) && kinds[f.kind] !== node.type) return "issue.mismatch";
+  if (f.groupExclusions !== undefined && (node.type !== "group" || !stringList(f.groupExclusions))) return "issue.exclusions";
   if ((f.caption !== undefined && typeof f.caption !== "string") ||
-      (f.captionHeight !== undefined && !nonnegative(f.captionHeight))) return "图片说明无效";
-  if (versioned && f.kind === "mindmap" && !readMindmap(f)) return "脑图主题结构无效";
+      (f.captionHeight !== undefined && !nonnegative(f.captionHeight))) return "issue.caption";
+  if (versioned && f.kind === "mindmap" && !readMindmap(f)) return "issue.mindMap";
   if (versioned && f.kind === "drawing" && (!Array.isArray(f.strokes) ||
       f.strokes.some(stroke => !isObject(stroke) || !Array.isArray(stroke.p) ||
-        !stroke.p.every(Number.isFinite) || !Number.isFinite(stroke.s)))) return "手绘笔画无效";
+        !stroke.p.every(Number.isFinite) || !Number.isFinite(stroke.s)))) return "issue.stroke";
   if (f.kind === "table" && f.cellBg !== undefined &&
       (!Array.isArray(f.cellBg) || !f.cellBg.every(row => Array.isArray(row) && row.every(v => v === null || typeof v === "string"))))
-    return "表格颜色矩阵无效";
+    return "issue.matrix";
   if (f.kind === "calendar" && ((f.notes !== undefined && !Array.isArray(f.notes)) ||
-      (f.days !== undefined && !isObject(f.days)))) return "日历结构无效";
+      (f.days !== undefined && !isObject(f.days)))) return "issue.calendar";
   if (versioned && f.kind === "calendar") {
     const ids = new Set<string>();
     for (const note of f.notes ?? []) {
       if (!isObject(note) || typeof note.id !== "string" || !note.id || ids.has(note.id) ||
           typeof note.text !== "string" || typeof note.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(note.date))
-        return "日历记录无效";
+        return "issue.record";
       ids.add(note.id);
     }
-    if (Object.values(f.days ?? {}).some(day => !isObject(day))) return "日历日期样式无效";
+    if (Object.values(f.days ?? {}).some(day => !isObject(day))) return "issue.day";
   }
-  if (f.kind === "drawing" && f.strokes !== undefined && !Array.isArray(f.strokes)) return "笔画列表无效";
+  if (f.kind === "drawing" && f.strokes !== undefined && !Array.isArray(f.strokes)) return "issue.strokes";
   return "";
 }
 
-export function edgeIssue(edge: CanvasEdge, free: boolean): string {
-  if (edge.folio !== undefined && !isObject(edge.folio)) return "连线 folio 不是对象";
+export function edgeIssue(edge: CanvasEdge, free: boolean) {
+  if (edge.folio !== undefined && !isObject(edge.folio)) return "issue.edgeFolio";
   if (free) for (const end of ["from", "to"] as const) {
     if (edge[end === "from" ? "fromNode" : "toNode"]) continue;
     const point = edge.folio?.[end];
-    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return "自由端缺少有效坐标";
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return "issue.endpoint";
   }
   return "";
 }
@@ -101,10 +101,10 @@ function changedExtension(before: (CanvasNode | CanvasEdge)[], after: (CanvasNod
 
 export function markExtensionEdit(before: CanvasData, next: CanvasData) {
   if (before.folio?.schemaVersion !== undefined) {
-    if (next.folio?.schemaVersion !== before.folio.schemaVersion) throw Error("不能移除或更改画布格式版本");
+    if (next.folio?.schemaVersion !== before.folio.schemaVersion) throw Error("issue.versionChanged");
     return;
   }
-  if (next.folio?.schemaVersion !== undefined) throw Error("画布格式版本由文档层管理");
+  if (next.folio?.schemaVersion !== undefined) throw Error("issue.versionManaged");
   // Legacy private structures stay opaque. Do not certify a partial conversion.
   if (next.folio?.lines?.some(edge => edgeIssue(edge, true))) return;
   if (next.nodes?.some(n => {

@@ -1,4 +1,5 @@
 'use strict';
+require("../src/i18n/index.ts").setLanguage("zh");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { VERSION, families, tones, cardTone, swatch, contrast, inlineEdit, inlineRange } = require('../src/ui/palette.ts');
