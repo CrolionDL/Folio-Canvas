@@ -87,7 +87,11 @@ function tableSurface(host: HTMLElement, node: CanvasNode) {
         cell.dataset.fcCell = "";
         cell.dataset.row = String(rowIndex);
         cell.dataset.col = String(colIndex);
-        if (!rowIndex) cell.scope = "col";
+        if (!rowIndex) {
+          cell.scope = "col";
+          const width = node.folio?.tableColumnWidth;
+          if (!fixedColumns && typeof width === "number" && width >= 56 && width <= 640) cell.style.minWidth = width + "px";
+        }
         cell.style.textAlign = model.align[colIndex] || "left";
         cell.style.backgroundColor = model.background[rowIndex][colIndex] || "";
         const valueEl = make("span", "fc-table-value");

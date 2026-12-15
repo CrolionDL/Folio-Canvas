@@ -209,8 +209,11 @@ function calendarItems(node: CanvasNode, nodes: CanvasNode[] = []) {
     key: note.id, date: note.date, label: note.text || t("widget.untitled"), color: note.color,
     importance: note.importance, done: note.done === true, note,
   }));
-  for (const other of nodes) if (other.id !== node.id) items.push(...datedTasks(other));
-  return items.sort((a, b) => byDate(a, b) || a.label.localeCompare(b.label));
+  if (node.folio?.collectTasks !== false) {
+    for (const other of nodes) if (other.id !== node.id) items.push(...datedTasks(other));
+  }
+  const visible = node.folio?.showDone === false ? items.filter(item => !item.done) : items;
+  return visible.sort((a, b) => byDate(a, b) || a.label.localeCompare(b.label));
 }
 
 function notesOf(folio: FolioNodeData) {

@@ -160,3 +160,79 @@ test("adding free lines and edge extensions marks only the private edit", () => 
   assert.equal(doc.data.folio.schemaVersion, 1);
   assert.equal(new CanvasDocument(doc.source).issue, "");
 });
+
+test("card defaults keep only known appearance values and cannot inject node content", () => {
+  const input = { cardDefaults: {
+    note: { kind: "table", text: "bad", color: "#112233", border: "dashed", radius: 0, fontSize: 900, palette: "folio-v1" },
+    unknown: { shadow: "soft" }, image: { borderWidth: -1 }, drawing: { ink: "#334455" },
+  } };
+  const { settings } = readPreferences(input);
+  assert.deepEqual(settings.cardDefaults, {
+    note: { color: "#112233", border: "dashed", radius: 0, palette: "folio-v1" }, drawing: { ink: "#334455" },
+  });
+  assert.deepEqual(readPreferences({ fontSize: 20 }).settings.cardDefaults, {});
+  assert.deepEqual(readPreferences(settings).settings, settings);
+});
+
+test("new card defaults distinguish file types and preserve structured fields", () => {
+  const { styleNewCard, defaultGroups } = require("../src/cards/defaults.ts");
+  const { newSwatchFields } = require("../src/cards/appearance.ts");
+  const defaults = Object.fromEntries(defaultGroups.flat().map((kind, i) => [kind, { radius: i }]));
+  for (const [file, kind] of [["a.md", "file"], ["a.JPG", "image"], ["a.pdf", "attachment"]]) {
+    const node = styleNewCard({ type: "file", file, folio: { showName: false } }, defaults);
+    assert.deepEqual(node.folio, { showName: false, ...defaults[kind] });
+  }
+  const swatch = styleNewCard(newSwatchFields(), { swatch: { swatch: "#123456" } });
+  assert.equal(swatch.folio.color, "#123456");
+  assert.match(swatch.text, /#123456/);
+  for (const kind of defaultGroups.flat()) {
+    const node = styleNewCard({ folio: { kind, extra: 123 } }, defaults);
+    assert.deepEqual(node.folio, { kind, extra: 123, ...defaults[kind] });
+  }
+});
+
+test("structural defaults generate fresh cards and leave imported grids intact", () => {
+  const { cardFields } = require("../src/board/creation.ts");
+  const { readTable, tableFromGrid } = require("../src/cards/table/model.ts");
+  const prefs = readPreferences({cardDefaults:{
+    table:{initial:{rows:5,columns:3,alignment:"center",header:"#aaccee",body:"#ffffff",columnWidth:140}},
+    kanban:{initial:{lanes:["Review","Done"],columnWidth:200}},
+    calendar:{initial:{mode:"week",locked:true,collectTasks:false,showDone:false}},
+    mindmap:{initial:{theme:"vivid",layout:"down",size:"large",branches:4,align:true}},
+  }}).settings;
+  const make = seed => cardFields({prefs},seed);
+  const table = make("table");
+  const data = readTable(table);
+  assert.deepEqual([data.grid.length,data.grid[0].length,table.width],[5,3,432]);
+  assert.deepEqual(data.align,["center","center","center"]);
+  assert.deepEqual([data.background[0][2],data.background[4][1]],["#aaccee","#ffffff"]);
+  const grid = [["A","B"],["x","y"]];
+  assert.deepEqual(readTable(make(tableFromGrid(grid))).grid,grid);
+  assert.equal(make("kanban").text,"## Review\n\n## Done");
+  assert.equal(make("kanban").folio.laneWidth,200);
+  const calendar = make("calendar").folio;
+  assert.deepEqual([calendar.mode,calendar.locked,calendar.collectTasks,calendar.showDone,calendar.notes],["week",true,false,false,undefined]);
+  const mm = make("mindmap").folio.mm;
+  assert.deepEqual([mm.theme,mm.layout,mm.size,mm.align,mm.root.children.length],["vivid","down","large",true,4]);
+  assert.notEqual(mm.root.children[0].id,make("mindmap").folio.mm.root.children[0].id);
+});
+
+test("reference defaults respect file types and reject malformed structure options", () => {
+  const { cardFields } = require("../src/board/creation.ts");
+  const prefs = readPreferences({cardDefaults:{
+    table:{initial:{rows:0,columns:1000,header:"red"}},kanban:{initial:{lanes:["a\n- [x] fake"]}},
+    image:{initial:{showName:true,width:200,lockRatio:false}},
+    file:{initial:{noteView:"body",newTab:true,height:280}},
+    attachment:{initial:{attachmentViews:{pdf:false,audio:true}}},
+    link:{initial:{showTitle:false,showDomain:false,address:"none"}},
+  }}).settings;
+  assert.equal(prefs.cardDefaults.table,undefined);
+  assert.equal(prefs.cardDefaults.kanban,undefined);
+  const file = path => cardFields({prefs},{type:"file",file:path,width:400,height:300});
+  const image = file("preview.PNG");
+  assert.deepEqual([image.width,image.height,image.folio.showName,image.folio.lockRatio],[200,150,true,false]);
+  assert.deepEqual(file("test.md").folio,{noteView:"body",newTab:true});
+  assert.equal(file("x.PDF").folio.fileOnly,true);
+  assert.equal(file("audio.mp3").folio,undefined);
+  assert.equal(cardFields({prefs},{type:"link",url:"https://example.org"}).folio.address,"full");
+});

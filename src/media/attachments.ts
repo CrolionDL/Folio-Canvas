@@ -83,10 +83,12 @@ function attachmentName(file: DroppedFile, date: Date = new Date()): string {
 }
 
 /** Fit natural media dimensions into a sensible card. */
-function fitSize(kind: string, width: number | undefined, height: number | undefined): MediaSize {
+function fitSize(kind: string, width: number | undefined, height: number | undefined, bounds?: { width?: number; height?: number }): MediaSize {
   if (width === undefined || height === undefined || !(width > 0 && height > 0)) return { ...(DEFAULT_SIZE[kind] || DEFAULT_SIZE.other) };
   const max = kind === "image" ? 480 : 560;
-  const scale = Math.min(1, max / Math.max(width, height));
+  const scale = kind === "image" && (bounds?.width || bounds?.height)
+    ? Math.min(1, (bounds.width ?? Infinity) / width, (bounds.height ?? Infinity) / height)
+    : Math.min(1, max / Math.max(width, height));
   return {
     width: Math.max(40, Math.round(width * scale)),
     height: Math.max(30, Math.round(height * scale)),

@@ -62,6 +62,8 @@ export interface HistoryMark {
 
 /** What a card renderer may ask of the board it sits on. Optional members may be missing in tests. */
 export interface CardContext {
+  /** Synthetic content for inert settings previews. Never resolved through a vault. */
+  sampleFile?: { name: string; extension: string; content: string };
   app?: App;
   file?: TFile;
   selected: boolean;

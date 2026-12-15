@@ -1,3 +1,4 @@
+import { styleNewCard } from "../cards/defaults.ts";
 import { t } from "../i18n/index.ts";
 import { appendStroke, drawingText, nearDrawing, newDrawing, setStroke, strokesAt } from "../cards/drawing.ts";
 import { fitGroups } from "../layout/groups.ts";
@@ -149,7 +150,7 @@ export function drawPointerDown(board: Board, e: PointerEvent) {
       });
       return;
     }
-    const id = board.insertCard({ id: uid(), ...newDrawing(stroke) }, false);
+    const id = board.insertCard(styleNewCard({ id: uid(), ...newDrawing(stroke) }, board.prefs.cardDefaults), false);
     if (!highlight) board.penSketch = id;
   });
   paint(e);

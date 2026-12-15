@@ -585,7 +585,8 @@ async function exerciseBoard() {
   });
 
   await scenario("empty stage spreadsheet paste creates an editable native text table", async () => {
-    const { stage, session, scheduled, getDisk } = mount({ nodes: [], edges: [] });
+    const { board, stage, session, scheduled, getDisk } = mount({ nodes: [], edges: [] });
+    board.prefs.cardDefaults = {table:{initial:{rows:9,columns:5,columnWidth:160}}};
     selectAt(blankStage());
     equal(document.activeElement, stage, "blank stage did not take keyboard focus");
     check(clipboard("paste", { "text/plain": "Item\tStatus\r\nAlpha\tOpen" }).handled,
@@ -1390,6 +1391,260 @@ async function exerciseBoard() {
     } finally {
       delete window.testImages;
     }
+  });
+
+  await scenario("settings keep accessible names without host hover labels across redraws", async () => {
+    const pane = document.body.createDiv({cls:"fc-settings"});
+    const nav = pane.createDiv();
+    const root = pane.createDiv();
+    const external = document.body.createEl("button",{attr:{"aria-label":"Canvas tool"}});
+    const editor = window.folioModules.cardSettings.cardEditor(root,{settings:{cardDefaults:{},fontSize:16,canvasTheme:"system"}},()=>{});
+    const observer = window.folioModules.settingNames.watchSettingNames(pane,nav);
+    const name = el => document.getElementById(el.getAttribute("aria-labelledby"))?.textContent;
+    try {
+      check(!root.querySelector("[aria-label],[title]"),"initial settings tooltip");
+      check(name(root.querySelector(".folio-bookmark")),"color name lost");
+      root.querySelector('.fc-kind-row [data-value="table"]').click();
+      await Promise.resolve();
+      check(!root.querySelector("[aria-label],[title]"),"table redraw tooltip");
+      const cell = root.querySelector('.fc-matrix [data-row="4"][data-col="3"]');
+      equal(name(cell),"4 × 3","matrix name");
+      cell.setAttribute("aria-label","Changed");
+      await Promise.resolve();
+      equal(name(cell),"Changed","changed accessible name");
+      equal(external.getAttribute("aria-label"),"Canvas tool","canvas tool changed");
+    } finally { observer.disconnect(); editor.dispose(); pane.remove(); external.remove(); }
+  });
+
+  await scenario("settings navigation covers the host inset and stays above scrolling choices", () => {
+    const pane = document.body.createDiv({ cls: "vertical-tab-content fc-settings" });
+    const fixture = document.head.appendChild(document.createElement("style"));
+    fixture.textContent = ".vertical-tab-content { padding: 48px 32px; }";
+    pane.style.cssText = "position:fixed;inset:0 auto auto 0;width:380px;height:300px;overflow:auto;background:white;z-index:200";
+    try {
+      pane.dataset.page = "cards";
+      const nav = pane.createDiv({ cls: "setting-group fc-navigation" });
+      const tabs = nav.createDiv({ cls: "fc-tabs" });
+      const tab = tabs.createEl("button", { text: ui("卡片","Cards"), attr: { "aria-pressed":"true" } });
+      const page = pane.createDiv({ cls: "setting-group fc-page-cards fc-card-editor-group" });
+      const items = page.createDiv({ cls: "setting-items" });
+      const row = items.createDiv({ cls: "setting-item fc-wide fc-card-defaults" });
+      const content = row.createDiv({ cls:"setting-item-control" });
+      content.style.cssText = "position:relative;z-index:100;height:1200px";
+      const settings = { cardDefaults:{}, fontSize:16, canvasTheme:"system" };
+      window.folioModules.cardSettings.cardEditor(content, { settings }, () => {});
+      const select = content.createEl("select");
+      select.createEl("option",{text:"English"});
+      for (const mode of ["light","dark"]) {
+        pane.parentElement.classList.add("theme-"+mode);
+        for (const top of [0,100,270,450,860]) {
+          pane.scrollTop = top;
+          const r = nav.getBoundingClientRect();
+          equal(r.top,pane.getBoundingClientRect().top,"gap above navigation");
+          for (const y of [r.top+1,r.top+25,r.bottom-1])
+            check(nav.contains(document.elementFromPoint(r.left+24,y)), "content crosses navigation");
+        }
+        check(parseFloat(getComputedStyle(tab).borderRadius)>0,"tab lost rounded corners");
+        const regions = [...content.querySelectorAll(".fc-default-region")];
+        equal(getComputedStyle(items).backgroundColor,"rgba(0, 0, 0, 0)","shared card settings background");
+        for (const [i,region] of regions.entries()) {
+          const heading = region.querySelector(".fc-region-head").getBoundingClientRect();
+          const body = region.lastElementChild.getBoundingClientRect();
+          check(body.top-heading.bottom >= 15,"heading joined to panel");
+          if (i) check(heading.top-regions[i-1].getBoundingClientRect().bottom >= 23,"missing group whitespace");
+        }
+        const dropdown = getComputedStyle(select);
+        check(parseFloat(dropdown.borderTopWidth)>=1 && dropdown.borderTopStyle==="solid" && parseFloat(dropdown.borderRadius)>0,"dropdown border missing");
+        equal(pane.clientWidth,pane.scrollWidth,"narrow pane overflow");
+        pane.parentElement.classList.remove("theme-"+mode);
+      }
+    } finally { pane.remove(); fixture.remove(); }
+  });
+
+  await scenario("live structure previews, file choices and fresh cards share creation defaults", () => {
+    const { board, session } = mount({ nodes: [], edges: [] });
+    const root = document.body.createDiv({cls:"fc-settings"});
+    const settings = board.prefs;
+    const editor = window.folioModules.cardSettings.cardEditor(root, {settings, setPreference(k,v){settings[k]=v;}}, () => {});
+    const pick = (field,value) => root.querySelector(`[data-appearance-field="${field}"] [data-value="${value}"]`).click();
+    const count = q => root.querySelectorAll(".fc-initial-host "+q).length;
+    const before = session.doc.source;
+    try {
+      pick("kind","kanban");
+      check(root.querySelector(".fc-initial-host").inert,"preview accepts edits");
+      equal([count(".folio-kb-col"),count(".folio-kb-item")],[3,3],"kanban sample");
+      pick("previewMode",false);
+      equal(count(".folio-kb-item"),0,"sample tasks leaked");
+      root.querySelector(".fc-lane-config > button").click();
+      equal(count(".folio-kb-col"),4,"new lane missing");
+      equal(board.cardFields("kanban").text.split("## ").length,5,"saved lanes");
+      pick("kind","calendar");
+      equal(count(".folio-cal-cell"),42,"month grid");
+      pick("mode","week");
+      equal([count(".folio-cal-cell"),board.cardFields("calendar").folio.mode],[7,"week"],"week grid");
+      pick("kind","mindmap");
+      pick("mapLayout","both");
+      pick("section","theme");
+      pick("mapTheme","vivid");
+      equal(board.cardFields("mindmap").folio.mm.theme,"vivid","map theme");
+      equal(board.cardFields("mindmap").folio.mm.layout,"both","map layout");
+      pick("kind","table");
+      root.querySelector('.fc-matrix [data-row="4"][data-col="3"]').click();
+      equal([count("tr"),count("th")],[4,3],"table grid");
+      pick("kind","image");
+      pick("imageFrame","true");
+      equal(count(".folio-file-open"),1,"file name");
+      pick("kind","attachment");
+      pick("embed",false);
+      equal(count(".folio-file-markdown"),0,"hidden PDF");
+      pick("kind","file");
+      pick("noteView","body");
+      equal(count(".fc-note-body-only"),1,"body only");
+      pick("kind","link");
+      pick("showTitle",false);
+      pick("showDomain",false);
+      check(root.querySelector(".folio-link-title").textContent.startsWith("https://"),"missing fallback link");
+      equal(session.doc.source,before,"preview wrote to disk");
+      pick("kind","table");
+      const width = root.querySelector('[data-number="columnWidth"]');
+      width.value = "150";
+      width.dispatchEvent(new Event("change"));
+      const id = board.add("table");
+      const cells = frame(id).querySelectorAll("th");
+      equal(cells.length,3,"new table ignored column count");
+      check([...cells].every(c=>c.offsetWidth>=150),"initial column width ignored");
+    } finally { editor.dispose(); root.remove(); }
+  });
+
+  await scenario("only newly inserted notes fit their first render and retain a usable open button", async () => {
+    const {board,openLinks} = mount({nodes:[],edges:[]},{markdown:(_,el)=>{el.createDiv({text:"note"}).style.height="320px";}});
+    board.prefs.cardDefaults = {file:{initial:{autoHeight:true,noteView:"body",newTab:true}}};
+    const id = board.add({type:"file",file:reference.path});
+    await new Promise(resolve=>setTimeout(resolve,40));
+    const height = board.nodes.find(n=>n.id===id).height;
+    check(height >= 320 && height < 400,"note height "+height);
+    board.items.get(id).body.querySelector(".fc-note-open").click();
+    equal(openLinks[0][2],true,"new tab");
+    board.patch(id,{height:160},{redraw:true});
+    await new Promise(resolve=>setTimeout(resolve,40));
+    equal(board.nodes.find(n=>n.id===id).height,160,"manual resize overwritten");
+  });
+
+  await scenario("card settings share the palette, separate types and persist only deliberate choices", () => {
+    const { board, session } = mount({ nodes: [], edges: [] });
+    const root = document.body.createDiv({ cls: "fc-settings" });
+    const settings = board.prefs;
+    const plugin = { settings, setPreference(key, value) { settings[key] = value; board.applyPreferences(); } };
+    const pick = (field, value) => root.querySelector(`[data-appearance-field="${field}"] [data-value="${value}"]`).click();
+    const before = session.doc.source;
+    try {
+      window.folioModules.cardSettings.cardEditor(root, plugin, () => {});
+      const chip = root.querySelector(".folio-ribbon-strip .folio-bookmark");
+      chip.dispatchEvent(new PointerEvent("pointerenter"));
+      equal(settings.cardDefaults, {}, "hover changed defaults");
+      chip.click();
+      equal(settings.cardDefaults.note.palette, "folio-v1", "missing palette identity");
+      pick("section","border");
+      pick("border","none");
+      check(!root.querySelector('[data-appearance-field="borderWidth"]'), "width visible without a border");
+      pick("section","shape");
+      pick("radius",14);
+      pick("shadow","soft");
+      pick("section","font");
+      pick("fontSize",24);
+      pick("kind","sticky");
+      equal(settings.cardDefaults.sticky, undefined, "style bled into another kind");
+      settings.canvasTheme = "dark";
+      pick("section","shape");
+      pick("shadow","none");
+      equal(getComputedStyle(root.querySelector(".fc-default-preview .folio-card")).boxShadow, "none", "dark sticky shadow");
+      root.querySelector(".fc-default-actions button").click();
+      const kinds = [];
+      const groups = [...root.querySelectorAll('.fc-kind-row')];
+      equal(groups.length,4,"categories must all be visible");
+      for (const group of groups) {
+        const strip = group.querySelector('[data-appearance-field="kind"]');
+        equal(strip.getAttribute("aria-label"),group.querySelector(".fc-kind-label").textContent,"unlabelled category");
+        const values = [...strip.querySelectorAll("button")].map(b=>b.dataset.value);
+        for (const id of values) {
+          pick("kind",id);
+          const selected = root.querySelectorAll('.fc-kind-row [aria-pressed="true"]');
+          equal([selected.length,selected[0].dataset.value],[1,id],"single active card");
+          equal(root.querySelector(".fc-style-bar strong").textContent,selected[0].textContent,"wrong editing context");
+          check(root.querySelector(".fc-default-preview .folio-card"), "no preview " + id);
+          const regions = [...root.querySelectorAll(".fc-default-region")];
+          equal(regions.length,3,"card settings regions");
+          [".fc-kind-row",".fc-default-preview",".fc-default-panel"].forEach((selector,i)=>{
+            check(regions[i].querySelector(selector) && regions[i].getAttribute("aria-label"),"missing labelled group "+selector);
+          });
+          kinds.push(id);
+        }
+      }
+      equal(new Set(kinds).size,17,"missing card types");
+      equal(session.doc.source,before,"settings wrote to canvas");
+      const fields = board.cardFields("note");
+      equal([fields.folio.radius,fields.folio.shadow,fields.folio.fontSize,fields.folio.border],[14,"soft",24,"none"],"wrong style");
+      equal(fields.color,settings.cardDefaults.note.color,"wrong background");
+      pick("kind","note");
+      root.querySelector(".fc-default-actions button").click();
+      equal(settings.cardDefaults, {}, "reset failed");
+      settings.fontSize = 24;
+      pick("section","shape");
+      pick("radius",14);
+      root.querySelector(".fc-default-actions button:last-child").click();
+      check(settings.cardDefaults.note, "reset before confirmation");
+      root.querySelector(".fc-default-actions .mod-warning").click();
+      equal([settings.cardDefaults,settings.fontSize],[{},16],"reset all failed");
+      check(root.querySelector(".fc-default-preview"),"no preview after reset");
+    } finally { root.remove(); }
+  });
+
+  await scenario("toolbar settings move tools between lists, order them and reset the open board", () => {
+    const { board } = mount({ nodes: [], edges: [] });
+    const root = document.body.createDiv();
+    const settings = board.prefs;
+    try {
+      window.folioModules.toolSettings.renderTools(root, { settings, setPreference(key, value) { settings[key] = value; board.applyPreferences(); } });
+      const calendar = () => root.querySelector('[data-kind="calendar"]');
+      calendar().click();
+      check(board.creationButtons.get("calendar").hidden, "tool still visible");
+      root.querySelector(".fc-tool-preview button").click();
+      check(!root.querySelectorAll(".fc-tool-preview")[1].hidden, "preview did not expand");
+      calendar().click();
+      calendar().dispatchEvent(new KeyboardEvent("keydown", { bubbles:true, altKey:true, key:"ArrowUp" }));
+      equal(board.orderedTools().map(([id]) => id).slice(4,6), ["calendar","column"], "wrong keyboard order");
+      const entry = calendar().closest(".fc-tool-entry");
+      const lane = root.querySelectorAll(".fc-tool-list")[1];
+      entry.dispatchEvent(new DragEvent("dragstart", {dataTransfer:new DataTransfer()}));
+      lane.dispatchEvent(new DragEvent("dragover",{clientY:0}));
+      lane.dispatchEvent(new DragEvent("drop"));
+      equal(settings.hiddenTools[0],"calendar","drag order not saved");
+      root.lastElementChild.click();
+      equal([settings.hiddenTools,settings.toolOrder],[null,[]],"toolbar reset failed");
+      check(!board.creationButtons.get("calendar").hidden,"reset did not refresh the board");
+    } finally { root.remove(); }
+  });
+
+  await scenario("new card styles apply once and never restyle originals or duplicates", () => {
+    const { board, session } = mount({ nodes: [note("old", 0, 0, "Alpha")], edges: [] });
+    const before = session.doc.source;
+    board.prefs.cardDefaults = { note: { border: "dashed", radius: 14, color: "3", fontSize: 20, shadow: "soft" },
+      group: { borderWidth: 4 }, image: { radius: 24 }, drawing: { ink: "#123456" } };
+    board.applyPreferences();
+    equal(session.doc.source, before, "preference update wrote to the canvas");
+    equal(board.pen.color, "#123456", "default pen did not update");
+    const id = board.add("note");
+    const card = frame(id).querySelector(".folio-card");
+    equal([card.dataset.border,card.dataset.shadow,card.style.borderRadius], ["dashed","soft","14px"], "new note style");
+    equal(board.nodes.at(-1).folio.fontSize, 20, "per-kind size");
+    board.prefs.cardDefaults.note = { border: "none" };
+    board.select([id]);
+    board.duplicate();
+    equal(board.nodes.at(-1).folio.border, "dashed", "copy used current defaults");
+    board.select(["old",id]);
+    board.group();
+    equal(board.nodes.find(n => n.type === "group").folio.borderWidth,4,"group style");
+    equal(board.cardFields({type:"file",file:"photo.png"}).folio.radius,24,"picture style");
   });
 
   await scenario("settings choose the double-click card, blank-drag panning and toolbar tools", () => {
@@ -3502,7 +3757,7 @@ async function exerciseBoard() {
   result.textContent = JSON.stringify({ passed, errors });
 }
 
-const modules = bundleSources({ i18n: "./i18n/index.ts", board: "./board/board.ts", view: "./plugin/canvas-view.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
+const modules = bundleSources({ settingNames: "./plugin/settings-labels.ts", cardSettings: "./plugin/card-settings.ts", toolSettings: "./plugin/tool-settings.ts", i18n: "./i18n/index.ts", board: "./board/board.ts", view: "./plugin/canvas-view.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
 const css = ["board", "cards", "table"].map(name => fs.readFileSync(path.join(root, "src", name + ".css"), "utf8")).join("\n");
 const html = '<!doctype html><meta charset="utf-8"><style>' + css + `
 :root { --background-primary: #fff; --background-secondary: #f4f4f4; --background-modifier-border: #bec1cb;

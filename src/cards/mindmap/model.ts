@@ -192,9 +192,15 @@ function newTopic(text: string, side?: MindmapTopic["side"]): MindmapTopic {
   return { id: topicId(), text, children: [], ...(side ? { side } : {}) };
 }
 
-function newMindmapFields(): MindmapFields {
+function newMindmapFields(options: import("../initial.ts").Initial = {}, example = false): MindmapFields {
   const root = newTopic(t("widget.centralTopic"));
-  const mm: MindmapData = { root, layout: 'right', theme: 'classic', size: 'normal', align: false };
+  root.children = Array.from({ length: example ? 3 : options.branches ?? 0 }, (_, index) => {
+    const child = newTopic(t("defaults.branch") + " " + (index + 1));
+    if (example && index < 2) child.children.push(newTopic(index ? t("defaults.review") : t("defaults.sampleItem")));
+    return child;
+  });
+  const mm: MindmapData = { root, layout: options.layout ?? 'right', theme: options.theme ?? 'classic',
+    size: options.size ?? 'normal', align: options.align ?? false };
   const { bounds } = layoutMindmap(mm);
   const ox = Math.ceil(14 - bounds.left);
   const oy = Math.ceil(14 - bounds.top);

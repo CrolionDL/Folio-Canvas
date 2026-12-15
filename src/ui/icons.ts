@@ -62,10 +62,8 @@ const icons: Record<string, IconFn> = {
     draw(s, "path", { d: "M14.5 6 H20.5 M14.5 12 H19.5 M14.5 18 H20.5", "stroke-width": 2 });
   },
   "fc-kanban": (s) => {
-    // Three narrow lanes with clear air between them.
-    draw(s, "rect", { x: 3.5, y: 4.5, width: 3.4, height: 15, rx: 1.3, fill: "currentColor", "fill-opacity": 0.2 });
-    draw(s, "rect", { x: 10.3, y: 4.5, width: 3.4, height: 10.5, rx: 1.3 });
-    draw(s, "rect", { x: 17.1, y: 4.5, width: 3.4, height: 7, rx: 1.3 });
+    draw(s, "rect", CARD);
+    draw(s, "path", { d: "M7.5 8.5v7 M12 8.5v4.5 M16.5 8.5v2.5", "stroke-width": 2.4 });
   },
   "fc-calendar": (s) => {
     calendarFrame(s);

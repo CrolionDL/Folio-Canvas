@@ -780,38 +780,6 @@
 .fc-settings .setting-item:has(> .setting-item-control .fc-option-strip[data-tiles='true']) > .setting-item-info { flex: 1 1 220px; }
 .fc-settings .setting-item-control:has(.fc-option-strip[data-tiles='true']) { flex: 0 0 auto; margin-left: auto; }
 .fc-settings-lead { margin: 0 0 12px; color: var(--text-muted); font-size: var(--font-ui-small); }
-.fc-settings-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: flex-end;
-}
-.fc-settings-tools button.fc-settings-tool {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  margin: 0;
-  padding: 0 10px 0 8px;
-  border: 0;
-  border-radius: 8px;
-  color: var(--text-faint);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--background-modifier-border);
-  font-size: var(--font-ui-small);
-  cursor: pointer;
-  transition: color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
-}
-.fc-settings-tools button.fc-settings-tool svg { width: 15px; height: 15px; }
-.fc-settings-tools button.fc-settings-tool:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
-.fc-settings-tools button.fc-settings-tool[aria-pressed='true'] {
-  color: var(--text-normal);
-  background: var(--background-primary);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%), inset 0 0 0 1px var(--background-modifier-border-hover, var(--background-modifier-border));
-}
-.fc-settings-tools button.fc-settings-tool[aria-pressed='false'] svg { opacity: 0.55; }
-.fc-settings-tools button.fc-settings-tool:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
-
 /* Placement previews for kanban, calendar and checklist cards. */
 .fc-place-preview[data-kind='kanban'] .fc-place-sample { display: flex; flex-direction: row; align-items: flex-start; gap: 6%; }
 .fc-place-kb-col { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 6px; border-radius: 6px; background: color-mix(in srgb, var(--fc-place-ink) 10%, transparent); }
@@ -903,8 +871,6 @@
 .fc-view .fc-tools button.fc-tool-button[aria-pressed='true'] { background: var(--background-modifier-active-hover, var(--background-modifier-hover)); color: var(--text-accent); }
 
 /* Settings: tool order, folders and shortcuts. */
-.fc-settings-tools button.fc-settings-tool { cursor: grab; }
-.fc-settings-tools button.fc-settings-tool.is-dragging { opacity: 0.4; }
 .fc-settings-folders { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .fc-settings-folder {
   display: inline-flex;
@@ -970,12 +936,7 @@
   cursor: pointer;
 }
 .fc-settings button.fc-shortcut-key.is-empty { color: var(--text-faint); letter-spacing: 0; }
-.fc-settings button.fc-shortcut-key.is-recording {
-  color: var(--interactive-accent);
-  background: var(--background-primary);
-  box-shadow: inset 0 0 0 1.5px var(--interactive-accent);
-  letter-spacing: 0;
-}
+.fc-settings button.fc-shortcut-key.is-recording { letter-spacing: 0; }
 
 /* Cropping a picture: the whole picture with what is cut away dimmed, a frame with thirds and handles. */
 .fc-stage.is-cropping .fc-context-tools,
@@ -1384,3 +1345,261 @@
 .fc-frame.fc-measure-wide { width: max-content; }
 .fc-frame.fc-measure-hidden { visibility: hidden; }
 .fc-port.fc-pass-through { pointer-events: none; }
+
+/* Keep every definition in the host's search index. Only the plugin pane is paged. */
+.fc-settings:not([data-page="general"]) .fc-page-general,
+.fc-settings:not([data-page="cards"]) .fc-page-cards,
+.fc-settings:not([data-page="canvas"]) .fc-page-canvas,
+.fc-settings:not([data-page="tools"]) .fc-page-tools,
+.fc-settings:not([data-page="keys"]) .fc-page-keys,
+.fc-settings:not([data-page="about"]) .fc-page-about,
+.fc-settings .fc-settings-shortcut[hidden], .fc-settings .fc-shortcut-group[hidden],
+.fc-tool-preview[hidden] { display: none; }
+/* Settings interaction tokens. The navigation owns the top inset, so there is
+   no open strip above it when the Obsidian content pane scrolls. */
+.vertical-tab-content.fc-settings {
+  padding-block-start: 0;
+  isolation: isolate;
+  scroll-padding-block-start: 82px;
+}
+.fc-settings {
+  --fc-ui-radius: 9px;
+  --fc-ui-panel: 13px;
+  --fc-ui-tint: #128478;
+  --fc-ui-ink: #14665e;
+  --fc-ui-selected: color-mix(in srgb, var(--fc-ui-tint) 11%, var(--background-primary));
+  --fc-ui-hover: color-mix(in srgb, var(--fc-ui-tint) 6%, var(--background-primary));
+  --fc-ui-line: color-mix(in srgb, var(--text-normal) 9%, transparent);
+  --fc-ui-wash: color-mix(in srgb, var(--text-normal) 3%, var(--background-primary));
+}
+.theme-dark .fc-settings { --fc-ui-tint: #62cfbf; --fc-ui-ink: #8edccc; }
+.fc-settings > .setting-group:not(.fc-navigation) { isolation: isolate; }
+.fc-settings > .setting-group.fc-navigation {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--background-primary);
+  padding: 22px 0 12px;
+  margin: 0 0 8px;
+  border-radius: 0;
+}
+.fc-settings .fc-navigation .setting-items,
+.fc-settings .fc-navigation .setting-items > .setting-item {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  min-width: 0;
+}
+.fc-settings .fc-tabs {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 4px;
+  box-sizing: border-box;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-radius: var(--fc-ui-panel);
+  background: var(--fc-ui-wash);
+  gap: 4px;
+}
+.fc-settings .fc-tabs button {
+  flex: 1 0 auto;
+  height: 34px;
+  padding: 0 12px;
+  font-size: var(--font-ui-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.fc-settings .fc-option-strip {
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  flex-wrap: wrap;
+}
+.fc-settings .fc-option-strip[data-tiles="true"] button.fc-option {
+  height: auto;
+  min-height: 50px;
+  padding: 6px 9px;
+}
+.fc-settings .fc-option-strip[data-tiles="true"] .fc-option-text { font-size: var(--font-ui-smaller, 12px); }
+.fc-settings :is(.fc-tabs,.fc-option-strip,.folio-ribbon-tabs,.folio-ribbon-row) button:not(.folio-bookmark) {
+  border: none;
+  border-radius: var(--fc-ui-radius);
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-muted);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.fc-settings :is(.fc-tabs,.fc-option-strip,.folio-ribbon-tabs,.folio-ribbon-row) button:not(.folio-bookmark):hover {
+  background: var(--fc-ui-hover);
+  color: var(--text-normal);
+}
+.fc-settings :is(.fc-tabs,.fc-option-strip,.folio-ribbon-tabs,.folio-ribbon-row) button:not(.folio-bookmark)[aria-pressed="true"],
+.fc-settings button.fc-shortcut-key.is-recording {
+  color: var(--fc-ui-ink);
+  background: var(--fc-ui-selected);
+  box-shadow: none;
+  font-weight: 600;
+}
+.fc-settings :is(.fc-tabs,.fc-option-strip,.fc-tool-entry,.folio-ribbon-tabs) button:focus-visible {
+  outline: 2px solid var(--fc-ui-tint);
+  outline-offset: -2px;
+}
+.fc-settings .setting-item-control:has(.fc-option-strip) { max-width: 100%; }
+/* The host can make a setting narrower than the sum of the tile minimums.
+   Allow natural line breaks here while keeping fixed grids in canvas popovers. */
+.fc-settings .setting-item-control .fc-option-strip { display: flex; box-sizing: border-box; }
+.fc-settings .fc-option-strip[data-stretch="true"] > button.fc-option { flex: 1 0 auto; }
+.fc-settings .fc-option-strip[data-tiles="true"] .fc-option-text { max-width: 100%; white-space: normal; }
+.fc-settings .fc-default-panel .fc-option-strip[data-tiles="true"] button.fc-option { flex-basis: 74px; }
+.fc-settings .fc-default-panel .fc-option-strip[data-compact="true"] button.fc-option { min-width: 32px; }
+.fc-settings .fc-page-tools .fc-tool-preview,
+.fc-settings .fc-page-tools .fc-tool-list { background: var(--fc-ui-wash); border-radius: var(--fc-ui-panel); }
+.fc-settings .fc-page-tools .fc-tool-entry { border-radius: var(--fc-ui-radius); }
+.fc-settings .fc-tool-entry button:not(:disabled):hover,
+.fc-settings .fc-shortcut-key:not(.is-recording):hover { background: var(--fc-ui-hover); color: var(--fc-ui-ink); }
+.fc-settings .fc-shortcut-key:not(.is-recording) { box-shadow: none; background: var(--fc-ui-wash); border-radius: var(--fc-ui-radius); }
+.fc-settings .fc-shortcut-key.is-recording { outline: 1px solid var(--fc-ui-tint); }
+.fc-settings .fc-default-preview { border-radius: var(--fc-ui-panel); }
+.fc-settings .fc-card-editor-group > .setting-items,
+.fc-settings .fc-card-editor-group .setting-item.fc-card-defaults {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.fc-settings .fc-card-defaults > .setting-item-info { display: none; }
+.fc-settings .fc-defaults .fc-default-preview { padding: 18px; margin: 0; }
+.fc-settings .fc-defaults .fc-region-head .fc-option-block { margin: 0 0 0 auto; }
+.fc-settings .fc-defaults { container-type: inline-size; }
+.fc-settings .fc-page-general .setting-item:has(.setting-item-control select) { align-items: center; }
+.fc-settings .setting-item-control select {
+  box-sizing: border-box;
+  min-height: 34px;
+  max-width: 100%;
+  padding-inline: 12px 32px;
+  border: 1px solid color-mix(in srgb, var(--text-normal) 30%, transparent);
+  border-radius: var(--fc-ui-radius);
+  background-color: var(--background-primary);
+  box-shadow: none;
+}
+.fc-settings .setting-item-control select:is(:hover,:focus) { border-color: var(--fc-ui-tint); }
+.fc-settings .setting-item-control select:focus-visible { outline: 2px solid var(--fc-ui-tint); outline-offset: 2px; }
+.fc-default-region { min-width: 0; }
+.fc-default-region + .fc-default-region { margin-top: var(--size-4-6, 24px); }
+.fc-kind-picker, .fc-options-body {
+  border-radius: var(--fc-ui-panel);
+  padding: 14px 20px;
+  background: var(--setting-items-background, color-mix(in srgb, var(--text-normal) 2.5%, var(--background-primary)));
+}
+.fc-kind-help { color: var(--text-muted); font-size: var(--font-ui-smaller, 12px); margin-bottom: 6px; }
+.fc-region-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-inline: var(--size-4-4, 16px);
+  margin-bottom: var(--size-4-4, 16px);
+}
+.fc-region-title { font-size: var(--font-ui-medium, 15px); line-height: 1.3; font-weight: 600; color: var(--text-normal); }
+.fc-style-bar strong { padding-left: 8px; border-left: 1px solid var(--fc-ui-line); color: var(--fc-ui-ink); font-size: var(--font-ui-small); }
+.fc-settings .fc-defaults .fc-region-head .fc-option-strip { background: var(--fc-ui-wash); border-radius: var(--fc-ui-panel); padding: 3px; }
+.fc-settings .fc-defaults .fc-region-head button.fc-option { padding-inline: 10px; }
+.fc-kind-picker { display: grid; gap: 2px; }
+.fc-kind-row {
+  display: grid;
+  grid-template-columns: 7em minmax(0,1fr);
+  align-items: start;
+  gap: 6px;
+  padding-block: 4px;
+  font-size: var(--font-ui-small, 13px);
+}
+.fc-kind-row + .fc-kind-row { border-top: 1px solid var(--fc-ui-line); }
+.fc-kind-label { line-height: 32px; color: var(--text-muted); font-size: var(--font-ui-smaller, 12px); font-weight: 500; }
+.fc-settings .fc-defaults .fc-kind-row .fc-option-block { margin: 0; }
+.fc-settings .fc-kind-row .fc-option-strip button.fc-option {
+  padding: 0 8px;
+  height: 32px;
+  font-size: var(--font-ui-small, 13px);
+  gap: 5px;
+}
+.fc-settings .fc-kind-row button.fc-option .fc-icon { width: 17px; height: 17px; }
+.fc-settings .fc-default-actions button:not(.mod-warning),
+.fc-settings .fc-tool-config > button, .fc-settings .fc-about > button {
+  box-shadow: none;
+  border-radius: var(--fc-ui-radius);
+  background: var(--fc-ui-wash);
+  color: var(--text-muted);
+}
+.fc-settings :is(.fc-default-actions,.fc-tool-config,.fc-about) > button:not(.mod-warning):hover {
+  color: var(--fc-ui-ink);
+  background: var(--fc-ui-hover);
+}
+@container (max-width: 460px) {
+  .fc-kind-row { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .fc-kind-label { line-height: 24px; }
+  .fc-settings .fc-defaults .fc-region-head button.fc-option { padding-inline: 7px; }
+  .fc-kind-picker, .fc-options-body { padding: 12px; }
+  .fc-region-head { padding-inline: 8px; }
+}
+.fc-settings .setting-item.fc-wide, .fc-settings .fc-wide > .setting-item-control { display: block; text-align: start; }
+.fc-settings .fc-wide > .setting-item-info { margin: 0 0 12px; }
+.fc-settings .fc-option .fc-icon { width: 22px; height: 22px; }
+.fc-settings .fc-defaults .fc-option-strip { flex-wrap: wrap; justify-content: flex-start; }
+.fc-settings .fc-defaults .fc-option-block { margin-block: 8px; }
+.fc-default-preview { display: grid; place-items: center; padding: 24px; border-radius: 9px; margin-block: 12px; background: radial-gradient(var(--background-modifier-border) 1px, transparent 1px) center / 14px 14px, var(--background-secondary); }
+.fc-default-preview > .folio-card { width: min(260px,100%); height: auto; min-height: 62px; padding: 18px; --folio-frame-line: var(--background-modifier-border-hover); }
+.fc-default-body { overflow-wrap: anywhere; }
+.fc-default-body svg { vertical-align: middle; width: 1.45em; height: 1.45em; margin-inline-end: 10px; }
+.fc-settings .fc-default-panel { width: 100%; min-width: 0; display: grid; gap: 6px; margin: 0; }
+.fc-default-panel .folio-ribbon-strip { flex-wrap: wrap; }
+.fc-default-actions, .fc-tool-preview, .fc-tool-preview > span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.fc-default-actions { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--fc-ui-line); }
+.fc-tool-preview { background: var(--background-secondary); padding: 10px; border-radius: 8px; margin-bottom: 8px; font-size: var(--font-ui-small); }
+.fc-preview-divider { height: 20px; border-left: 1px solid var(--background-modifier-border); }
+.fc-tool-config { container-type: inline-size; }
+.fc-tool-config .fc-icon { width: 18px; height: 18px; vertical-align: middle; }
+.fc-tool-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin: 10px 0; }
+@container (max-width: 510px) { .fc-tool-columns { grid-template-columns: 1fr; } }
+.fc-tool-list { padding: 10px; background: var(--background-secondary); border-radius: 9px; font-size: var(--font-ui-small); }
+.fc-tool-entry { display: flex; align-items: center; gap: 4px; cursor: grab; background: var(--background-primary); border-radius: 6px; padding: 5px; margin-top: 5px; }
+.fc-entry-name { flex: 1; overflow-wrap: anywhere; }
+.fc-tool-entry > span:first-child { color: var(--text-muted); }
+.fc-tool-entry button { padding: 4px; height: auto; background: transparent; box-shadow: none; font-size: var(--font-ui-small); }
+.fc-tool-entry button:hover { background: var(--background-modifier-hover); }
+.fc-tool-entry .fc-settings-tool { color: var(--fc-ui-ink); }
+.fc-tool-config [data-edge="before"] { box-shadow: 0 -2px var(--fc-ui-tint); }
+.fc-tool-config [data-edge="after"] { box-shadow: 0 2px var(--fc-ui-tint); }
+.fc-about dl { display: grid; grid-template-columns: auto 1fr; gap: 12px; }
+.fc-about dt { color: var(--text-muted); }
+.fc-about dd { margin: 0; }
+.fc-tool-preview[data-size] :is(.fc-tool-icon,.fc-icon) { width: 22px; height: 22px; }
+.fc-tool-preview[data-size="compact"] :is(.fc-tool-icon,.fc-icon) { width: 18px; height: 18px; }
+.fc-tool-preview[data-size="large"] :is(.fc-tool-icon,.fc-icon) { width: 26px; height: 26px; }
+.fc-default-preview .folio-card-callout::before { display: none; }
+.fc-default-body .fc-sample-ink { width: 100%; height: 40px; margin: 0; }
+.fc-sample-swatch { height: 34px; border-radius: 4px; margin-bottom: 5px; }
+
+.fc-default-preview.is-initial { position: relative; overflow: hidden; box-sizing: border-box; }
+.fc-initial-host { position: absolute; left: 50%; top: 50%; translate: -50% -50%; pointer-events: none; --folio-frame-line: var(--background-modifier-border-hover); }
+.fc-initial-host .svg-icon { width: 16px; height: 16px; }
+.fc-default-panel [data-appearance-field^="map"] button.fc-option svg { width: 58px; height: 32px; }
+.fc-initial-help { color: var(--text-muted); font-size: var(--font-ui-smaller); margin: 8px 0; }
+.fc-initial-number, .fc-initial-numbers, .fc-grid-config, .fc-lane-row { display: flex; align-items: center; gap: 10px; }
+.fc-initial-number { justify-content: space-between; font-size: var(--font-ui-small); margin-block: 6px; }
+.fc-initial-number input { width: 82px; }
+.fc-initial-numbers, .fc-grid-config { flex-wrap: wrap; gap: 8px 24px; }
+.fc-initial-numbers .fc-initial-number, .fc-grid-values { flex: 1 1 184px; }
+.fc-matrix { display: grid; grid-template-columns: repeat(8, 16px); gap: 3px; }
+.fc-settings .fc-matrix button { width: 16px; height: 16px; min-height: 0; padding: 0; border-radius: 4px; box-shadow: none; background: var(--background-modifier-border); }
+.fc-settings .fc-matrix button.is-filled { background: var(--fc-ui-tint); }
+.fc-lane-config { font-size: var(--font-ui-small); }
+.fc-lane-row { margin: 6px 0; gap: 6px; }
+.fc-lane-row input { flex: 1; min-width: 0; }
+.fc-lane-row > span { cursor: grab; color: var(--text-muted); }
+.fc-lane-row button { width: 28px; box-shadow: none; padding: 0; }
+.folio-file-markdown.fc-note-body-only { max-height: 100%; }
+.folio-card button.fc-note-open { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; z-index: 1; }

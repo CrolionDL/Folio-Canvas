@@ -115,7 +115,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   canvasTheme: "system",
   grid: "dots", snap: false, gridSize: 20, background: "",
   doubleClick: "note", pasteText: "note", blankDrag: "select", hiddenTools: null,
-  fontSize: 16, edgeRoute: "", arrangeGap: 20,
+  cardDefaults: {}, fontSize: 16, edgeRoute: "", arrangeGap: 20,
   toolbarSide: "right", toolbarSize: "normal", toolOrder: [], shortcuts: {}, folders: [],
   connectHover: false,
   // A text card emptied while editing stays unless this is on.

@@ -151,7 +151,7 @@ type AppearanceData = {
   borderColor?: string;
   borderWidth?: number;
   radius?: number;
-  shadow?: "none" | "small" | "medium" | "large";
+  shadow?: "soft" | "lifted" | "none" | "small" | "medium" | "large";
 };
 
 export type GroupData = {
@@ -164,6 +164,13 @@ export type ColumnData = {
 };
 
 export type FileData = {
+  noteView?: "body" | "title";
+  newTab?: boolean;
+  fileOnly?: boolean;
+  captionArea?: boolean;
+  showTitle?: boolean;
+  showDomain?: boolean;
+  address?: "full" | "none";
   crop?: Crop | null;
   flipH?: boolean;
   flipV?: boolean;
@@ -187,6 +194,8 @@ export type MindmapFields = {
 };
 
 export type CalendarData = {
+  collectTasks?: boolean;
+  showDone?: boolean;
   notes?: CalendarNote[];
   days?: Record<string, CalendarDayStyle>;
   title?: string;
@@ -195,7 +204,10 @@ export type CalendarData = {
   locked?: boolean;
 };
 
+type KanbanData = { laneWidth?: number };
+
 export type TableData = {
+  tableColumnWidth?: number;
   cellBg?: Array<Array<string | null>>;
 };
 
@@ -209,7 +221,7 @@ type TextData = { markdown?: boolean };
 
 // Storage accepts additional fields. Only use validated fields when creating a new card.
 export interface FolioNodeData extends AppearanceData, GroupData, ColumnData, FileData,
-  DrawingData, MindmapFields, CalendarData, TableData, SwatchData, TextData {
+  DrawingData, MindmapFields, CalendarData, KanbanData, TableData, SwatchData, TextData {
   kind?: CardKind;
   [key: string]: unknown;
 }
@@ -217,7 +229,7 @@ export interface FolioNodeData extends AppearanceData, GroupData, ColumnData, Fi
 type CardPayloads = Record<TextKind, TextData> & {
   table: TableData;
   mindmap: Required<MindmapFields>;
-  kanban: Record<never, never>;
+  kanban: KanbanData;
   calendar: CalendarData;
   swatch: SwatchData & { color: string };
   drawing: Required<DrawingData>;

@@ -22,8 +22,8 @@ import {
   type CardMedia, type SwatchChanges, appearanceSettings, applyAppearance, borderPaint,
   borderStyleStrip, borderWidthStrip, cardBorder, cardColorPatch, cardKind, colorRibbon,
   CONVERTIBLE_TEXT, defaultBorder, EDITABLE, FILE_CHROME, fontSizeStrip, isBarePicture, isBlankText,
-  isImagePath, LABELS, paintColors, palette, presetColor, RADII, REFERENCE_TYPES, referenceFields,
-  referencePatch, safeColor, safeUrl, selectField, SHADOWS, SUPPORTED, surfaceHex, svg, swatchColor,
+  isImagePath, LABELS, paintColors, palette, presetColor, shapeSettings, REFERENCE_TYPES, referenceFields,
+  referencePatch, safeColor, safeUrl, selectField, SUPPORTED, surfaceHex, svg, swatchColor,
   swatchData, swatchPatch, TEXT_ALIGNMENT, TEXT_KINDS, TEXT_STYLE_KINDS, textKindPatch,
 } from "./appearance.ts";
 import {
@@ -507,19 +507,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       options: ([[true, t("card.locked")], [false, t("card.free")]] as [boolean, string][]).map(([value, label]) => ({ value, label, art: art.ratio(value), text: label })),
       onChange: (value) => setFolioField('lockRatio', value),
     });
-    const { radius, shadow } = node.folio || {};
-    optionStrip(drawer, {
-      title: t("card.corners"), field: 'radius', value: typeof radius === 'number' && RADII.includes(radius) ? radius : 7, tiles: true,
-      options: ([[0, t("card.square")], [7, t("card.standard")], [14, t("card.rounded")], [24, t("card.extraRounded")]] as [number, string][])
-        .map(([value, label]) => ({ value, label, art: art.radius(Math.min(value, 12)), text: label })),
-      onChange: (value) => setFolioField('radius', value),
-    });
-    optionStrip(drawer, {
-      title: t("card.shadow"), field: 'shadow', value: shadow && SHADOWS.includes(shadow) ? shadow : 'none', tiles: true,
-      options: [['none', t("card.none")], ['soft', t("card.soft")], ['lifted', t("card.raised")]]
-        .map(([value, label], level) => ({ value, label, art: art.shadow(level), text: label })),
-      onChange: (value) => setFolioField('shadow', value),
-    });
+    shapeSettings(drawer, node, patchFolio);
     flipStrip(drawer);
     optionStrip(drawer, {
       title: t("card.fileName"), field: 'showName', value: framed(), tiles: true,

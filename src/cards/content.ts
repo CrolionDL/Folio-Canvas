@@ -35,6 +35,13 @@ function keepBlankLines(source: string) {
   return out.join('\n');
 }
 
+// A newly inserted note can request one measurement. Opening an existing card never registers one.
+const noteMeasurements = new WeakMap<HTMLElement, (height: number) => void>();
+export function measureNewNote(host: HTMLElement, apply: (height: number) => void) {
+  const preview = host.querySelector<HTMLElement>(".folio-file-markdown[data-source-path]");
+  if (preview) noteMeasurements.set(preview, apply);
+}
+
 function markdown(host: HTMLElement, source: string, ctx: CardContext, path: string = ctx.file?.path || '', inline: boolean = false) {
   host.textContent = source;
   if (!ctx.markdown || !source) return;
@@ -46,6 +53,11 @@ function markdown(host: HTMLElement, source: string, ctx: CardContext, path: str
     Promise.resolve(ctx.markdown(source, child, path, { inline })).then(() => {
       if (!host.isConnected || !child.childNodes.length) return;
       host.replaceChildren(child);
+      const measure = noteMeasurements.get(host);
+      if (measure) {
+        noteMeasurements.delete(host);
+        if (child.offsetHeight) measure(Math.min(1800,Math.max(60, child.offsetHeight + host.offsetTop + 14)));
+      }
       if (host.classList.contains('folio-card-markdown') && child.querySelector('.callout'))
         host.closest('.folio-card')?.classList.add('folio-has-callout');
     }).catch(() => {});
@@ -61,26 +73,32 @@ function navigateFile(ctx: CardContext, file: string, subpath: string, newPane: 
 function renderFile(body: HTMLElement, node: CanvasNode, ctx: CardContext) {
   const path = string(node.file);
   const subpath = string(node.subpath);
-  const file = ctx.app?.vault?.getAbstractFileByPath?.(path);
+  const resource = ctx.app?.vault?.getAbstractFileByPath?.(path);
+  const file = ctx.sampleFile ?? (isVaultFile(resource) ? resource : null);
   const name = file?.name || path.split('/').at(-1) || t("widget.file");
-  const bare = isVaultFile(file) && isImagePath(file.name) && node.folio?.showName === false;
+  const bare = file && isImagePath(file.name) && node.folio?.showName === false;
   if (bare && body.parentElement) body.parentElement.dataset.image = 'bare';
   const media: CardMedia = {};
   const kindOfPath = (path.split('.').at(-1) || '').toLowerCase();
   const visual = IMAGE_EXTENSIONS.includes(kindOfPath) || VIDEO_EXTENSIONS.includes(kindOfPath);
   if (visual) media.link = renderMediaLink(body, node, ctx) ?? undefined;
-  if (path && !bare) button(body, name, (event) => navigateFile(ctx, path, subpath, event.metaKey || event.ctrlKey), 'folio-file-open', t("widget.open", { name }));
-  if (!isVaultFile(file)) {
+  const note = kindOfPath === 'md';
+  const bodyOnly = note && node.folio?.noteView === 'body';
+  if (path && !bare) button(body, bodyOnly ? '↗' : name, (event) => navigateFile(ctx, path, subpath, node.folio?.newTab === true || event.metaKey || event.ctrlKey), bodyOnly ? 'folio-file-open fc-note-open' : 'folio-file-open', t("widget.open", { name }));
+  if (!file) {
     element(body, 'div', 'folio-card-muted', path ? t("widget.missing", { path }) : t("widget.noFileSpecified"));
     return media;
   }
   const vault = ctx.app?.vault;
-  if (!vault) return media;
+  if (node.folio?.fileOnly === true || (note && node.folio?.noteView === 'title')) return media;
+  if (!vault && !ctx.sampleFile) return media;
   const extension = file.extension.toLowerCase();
   const embed = !/[\]\r\n]/.test(path + subpath) ? `![[${path}${subpath}]]` : '';
   const buildPreview = <K extends "video" | "audio" | "img">(tag: K, className: string) => {
     const preview = element(body, tag, className);
-    preview.src = vault.getResourcePath?.(file) || '';
+    if (ctx.sampleFile) {
+      if (tag === 'img') preview.src = ctx.sampleFile.content;
+    } else if (isVaultFile(resource)) preview.src = vault?.getResourcePath?.(resource) || '';
     return preview;
   };
   if (IMAGE_EXTENSIONS.includes(extension)) {
@@ -96,7 +114,7 @@ function renderFile(body: HTMLElement, node: CanvasNode, ctx: CardContext) {
     media.image = image;
     media.gif = extension === 'gif';
     // The frame-by-frame player reads the bytes through the vault rather than fetching the resource URL.
-    if (media.gif && vault.readBinary) media.read = () => vault.readBinary(file);
+    if (media.gif && vault?.readBinary && isVaultFile(resource)) media.read = () => vault.readBinary(resource);
     // A magnifier at the picture's bottom-right corner (on hover) opens the picture viewer.
     if (ctx.viewImage) {
       const zoom = button(body, '', () => ctx.viewImage?.({ src: image.currentSrc || image.src, alt: name }), 'folio-media-zoom', t("widget.zoomIn"));
@@ -115,10 +133,12 @@ function renderFile(body: HTMLElement, node: CanvasNode, ctx: CardContext) {
     const preview = element(body, 'div', 'folio-file-markdown');
     preview.dataset.sourcePath = path;
     // Obsidian resolves heading and block subpaths through embeds. An ordinary file preview reuses its Markdown renderer.
-    if (subpath && ctx.markdown && embed) {
+    if (node.folio?.noteView === 'body') preview.classList.add('fc-note-body-only');
+    if (ctx.sampleFile) markdown(preview, ctx.sampleFile.content, ctx);
+    else if (subpath && ctx.markdown && embed) {
       markdown(preview, embed, ctx);
-    } else if (vault.cachedRead) {
-      Promise.resolve(vault.cachedRead(file)).then((value) => {
+    } else if (vault?.cachedRead && isVaultFile(resource)) {
+      Promise.resolve(vault.cachedRead(resource)).then((value) => {
         if (preview.isConnected) markdown(preview, value, ctx, path);
       }).catch(() => {
         if (preview.isConnected) preview.textContent = t("widget.previewUnavailableForThisNote");
@@ -134,9 +154,10 @@ function renderFile(body: HTMLElement, node: CanvasNode, ctx: CardContext) {
     const desc = element(body, 'div', 'folio-media-desc');
     const text = string(node.folio?.caption);
     if (text) markdown(desc, text, ctx);
+    else if (node.folio?.captionArea === true) element(desc,'span','folio-card-muted',t("card.addCaption"));
     else desc.hidden = true;
     media.desc = desc;
-    if ((text || media.link) && body.parentElement) body.parentElement.dataset.mediaExtras = 'true';
+    if ((text || media.link || node.folio?.captionArea === true) && body.parentElement) body.parentElement.dataset.mediaExtras = 'true';
   }
   return media;
 }
@@ -172,14 +193,18 @@ function renderLink(body: HTMLElement, node: CanvasNode) {
     element(body, 'div', 'folio-card-muted', raw || t("widget.noLinkSpecified"));
     return;
   }
-  element(body, 'div', 'folio-link-domain', url.hostname);
+  const domain = node.folio?.showDomain !== false;
+  const title = node.folio?.showTitle !== false && (domain || !!string(node.title));
+  const address = `${url.pathname}${url.search}${url.hash}`;
+  const display = node.folio?.address === 'full' ? url.href : node.folio?.address === 'none' || address === '/' ? '' : address;
+  if (domain && (title || display)) element(body, 'div', 'folio-link-domain', url.hostname);
   const link = control(element(body, 'a', 'folio-link-title',
     string(node.title) || url.hostname));
   link.href = url.href;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
-  const address = `${url.pathname}${url.search}${url.hash}`;
-  if (address !== '/') element(body, 'div', 'folio-card-muted folio-link-path', address);
+  if (!title) link.textContent = display || (domain ? url.hostname : url.href);
+  else if (display) element(body, 'div', 'folio-card-muted folio-link-path', display);
   const description = string(node.description);
   if (description) element(body, 'p', 'folio-link-description', description);
 }

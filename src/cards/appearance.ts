@@ -208,6 +208,7 @@ function applyAppearance(card: HTMLElement, node: CanvasNode, kind: string) {
   }
   if (typeof folio.radius === 'number' && RADII.includes(folio.radius)) card.style.borderRadius = `${folio.radius}px`;
   if (folio.shadow && SHADOWS.includes(folio.shadow) && folio.shadow !== 'none') card.dataset.shadow = folio.shadow;
+  if (kind === 'sticky' && folio.shadow === 'none') card.classList.add('folio-no-shadow');
 }
 
 function selectField(parent: HTMLElement, label: string, values: string[][], current: string, change: SetColor) {
@@ -373,12 +374,28 @@ function originalColors(drawer: HTMLElement) {
   return group;
 }
 
-function appearanceSettings(drawer: HTMLElement, node: CanvasNode, kind: string, type: string, patchColor: SetColor, patchFolio: PatchFolio, changeLook: (look:"note"|"text")=>void, paint: ()=>ReturnType<typeof colorRibbon>) {
+function shapeSettings(drawer: HTMLElement, node: CanvasNode, patch: PatchFolio) {
+  const { radius, shadow } = node.folio || {};
+  optionStrip(drawer, {
+    title: t("card.corners"), field: 'radius', value: typeof radius === 'number' && RADII.includes(radius) ? radius : 7, tiles: true,
+    options: ([[0, t("card.square")], [7, t("card.standard")], [14, t("card.rounded")], [24, t("card.extraRounded")]] as [number, string][])
+      .map(([value, label]) => ({ value, label, art: art.radius(Math.min(value, 12)), text: label })),
+    onChange: (value) => patch({ radius: value }),
+  });
+  optionStrip(drawer, {
+    title: t("card.shadow"), field: 'shadow', value: shadow && SHADOWS.includes(shadow) ? shadow : node.folio?.kind === 'sticky' ? 'soft' : 'none', tiles: true,
+    options: [['none', t("card.none")], ['soft', t("card.soft")], ['lifted', t("card.raised")]]
+      .map(([value, label], level) => ({ value, label, art: art.shadow(level), text: label })),
+    onChange: (value) => patch({ shadow: value as FolioNodeData['shadow'] }),
+  });
+}
+
+function appearanceSettings(drawer: HTMLElement, node: CanvasNode, kind: string, type: string, patchColor: SetColor, patchFolio: PatchFolio, changeLook: ((look:"note"|"text")=>void) | null, paint: ()=>ReturnType<typeof colorRibbon>) {
   const folio = node.folio || {};
   const graphite = [GRAPHITE, t("card.graphiteGray"), GRAPHITE];
   const neutrals = paletteOptions(NEUTRALS(), t("card.classic"));
   if (type === 'border') {
-    if (kind === 'text' || kind === 'note') {
+    if (changeLook && (kind === 'text' || kind === 'note')) {
       // The look of a Note card: a card, or frameless text (always Markdown). Its own border
       // choice goes with the look it was made for.
       optionStrip(drawer, {
@@ -388,6 +405,7 @@ function appearanceSettings(drawer: HTMLElement, node: CanvasNode, kind: string,
       });
     }
     borderStyleStrip(drawer, t("card.borderStyle"), 'border', folio.border || defaultBorder(kind, node), (border) => patchFolio({ border: border || undefined }));
+    if (!changeLook && (folio.border || defaultBorder(kind, node)) === 'none') return;
     borderWidthStrip(drawer, t("card.borderWidth"), 'borderWidth', folio.borderWidth ?? (kind === 'group' ? 2 : 1),
       (width) => patchFolio({ borderWidth: Number(width) }));
   } else if (type === 'font') {
@@ -569,7 +587,7 @@ function referencePatch(_node: CanvasNode, kind: string, value: string) {
 }
 
 export {
-  appearanceSettings, applyAppearance, borderPaint, borderStyleStrip, borderWidthStrip, cardBorder,
+  shapeSettings, appearanceSettings, applyAppearance, borderPaint, borderStyleStrip, borderWidthStrip, cardBorder,
   cardColorPatch, cardColors, cardKind, colorRibbon, CONVERTIBLE_TEXT, defaultBorder, EDITABLE,
   FILE_CHROME, fontSizeStrip, IMAGE_EXTENSIONS, isBarePicture, isBlankText, isImagePath, LABELS,
   newSwatchFields, paintColors, palette, presetColor, RADII, REFERENCE_TYPES, referenceFields,

@@ -1,3 +1,4 @@
+import { cardIcons, drawIcon } from "./icons.ts";
 import { draw, el, sheet, type SvgAttrs } from "./elements.ts";
 
 // ── drawn samples ──────────────────────────────────────────
@@ -300,7 +301,7 @@ const art = {
       if (kind === "lines") draw(s, "path", { d: "M8.2 3 V19 M13.8 3 V19 M3 8.2 H19 M3 13.8 H19", "stroke-width": 0.9, opacity: 0.8 });
     };
   },
-  /** The Connection points setting: a card, and (on) a point on its edge with a line leaving it. */
+  /** Retain or remove an empty card. */
   emptyText(drop: boolean): ArtFn {
     return (parent) => {
       const s = sheet(parent, 22, 22);
@@ -309,15 +310,27 @@ const art = {
       else draw(s, "path", { d: "M7 11 H8", "stroke-width": 1.6 });
     };
   },
-  /** A card, and (on) a connector point appearing on its edge. */
+  /** The same edge handle, crossed out when hidden. */
   connectHover(on: boolean): ArtFn {
     return (parent) => {
-      const s = sheet(parent, 22, 22);
-      draw(s, "rect", { x: 2.5, y: 5.5, width: 11, height: 11, rx: 2.2, "stroke-width": 1.3 });
-      if (on) {
-        draw(s, "path", { d: "M14.6 11 C17 11 17.5 7.5 20 7.5", "stroke-width": 1.2, opacity: 0.7 });
-        draw(s, "circle", { cx: 13.5, cy: 11, r: 2, fill: "var(--background-primary)", "stroke-width": 1.4 });
+      const s = sheet(parent, 30, 28);
+      draw(s, "rect", { x: 4, y: 6, width: 19, height: 16, rx: 3, "stroke-width": 1.6 });
+      draw(s, "circle", { cx: 23, cy: 14, r: 3, fill: "var(--background-primary)", "stroke-width": 1.8 });
+      if (!on) {
+        const d = "M4 3 L26 25";
+        draw(s, "path", { d, stroke: "var(--background-primary)", "stroke-width": 4.5 });
+        draw(s, "path", { d, "stroke-width": 2 });
       }
+    };
+  },
+  cardGap(size: number): ArtFn {
+    return parent => {
+      const s = sheet(parent, 44, 24);
+      const gap = size / 2;
+      for (const x of [22 - gap / 2 - 11, 22 + gap / 2])
+        draw(s, "rect", { x, y: 4, width: 11, height: 16, rx: 2, "stroke-width": 1.3,
+          fill: "currentColor", "fill-opacity": 0.1 });
+      draw(s, "path", { d: `M${22-gap/2} 12 h${gap}`, "stroke-width": 1.5, stroke: "var(--fc-ui-tint)" });
     };
   },
   /** Grid dots with a snapped or free-floating square. */
@@ -374,41 +387,10 @@ const art = {
   /** A miniature of a card kind, or a crossed-out card for "create nothing". */
   card(kind: string): ArtFn {
     return (parent) => {
+      if (drawIcon(parent, cardIcons[kind] ?? kind)) return;
       const s = sheet(parent, 28, 22);
-      if (kind === "none") {
-        draw(s, "rect", { x: 4, y: 3, width: 20, height: 16, rx: 3, "stroke-dasharray": "1.5 2.5", opacity: 0.45 });
-        draw(s, "path", { d: "M7 18 L21 4", opacity: 0.8 });
-        return;
-      }
-      if (kind === "sticky") {
-        draw(s, "path", { d: "M4.5 3.5 H23.5 V14.5 L18.5 19.5 H4.5 Z", fill: "#f6d860", "fill-opacity": 0.85, stroke: "#c9a227", "stroke-width": 1 });
-        draw(s, "path", { d: "M23.5 14.5 H18.5 V19.5", stroke: "#c9a227", "stroke-width": 1 });
-        draw(s, "path", { d: "M8 8.5 H19 M8 12 H15", stroke: "#6b5a14", "stroke-width": 1.3 });
-        return;
-      }
-      if (kind === "note") {
-        draw(s, "rect", { x: 3.5, y: 3, width: 21, height: 16, rx: 3, "stroke-width": 1.3 });
-        draw(s, "path", { d: "M7 7.5 H16", "stroke-width": 2 });
-        draw(s, "path", { d: "M7 11.5 H21 M7 15 H17", "stroke-width": 1.1, opacity: 0.6 });
-        return;
-      }
-      if (kind === "callout") {
-        draw(s, "rect", { x: 3.5, y: 3, width: 21, height: 16, rx: 3, fill: "currentColor", "fill-opacity": 0.1, stroke: "none" });
-        draw(s, "path", { d: "M4.5 4 V18", "stroke-width": 2.2 });
-        draw(s, "circle", { cx: 9.5, cy: 8, r: 1.8, "stroke-width": 1.1 });
-        draw(s, "path", { d: "M13 8 H20 M8 13 H20", "stroke-width": 1.1, opacity: 0.7 });
-        return;
-      }
-      if (kind === "checklist") {
-        for (const [y, width] of [[4, 12], [10, 9]]) {
-          draw(s, "rect", { x: 4, y, width: 4.5, height: 4.5, rx: 1, "stroke-width": 1.2 });
-          draw(s, "path", { d: `M11 ${y + 2.25} H${11 + width}`, "stroke-width": 1.3, opacity: 0.75 });
-        }
-        draw(s, "rect", { x: 4, y: 16, width: 4.5, height: 4.5, rx: 1, fill: "currentColor", "stroke-width": 1.2 });
-        draw(s, "path", { d: "M11 18.25 H19", "stroke-width": 1.3, opacity: 0.4 });
-        return;
-      }
-      draw(s, "path", { d: "M5 6 H23 M5 11 H21 M5 16 H15", "stroke-width": 1.5, opacity: 0.8 });
+      draw(s, "rect", { x: 4, y: 3, width: 20, height: 16, rx: 3, "stroke-dasharray": "1.5 2.5", opacity: 0.45 });
+      draw(s, "path", { d: "M7 18 L21 4", opacity: 0.8 });
     };
   },
   /** Dragging the blank board: a selection box, or a hand that pans. */

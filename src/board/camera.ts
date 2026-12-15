@@ -33,6 +33,13 @@ export function fit(board: Board, nodes: CanvasNode[]) {
 
 /** Brings this board in line with the shared preferences (grid, blank drag, toolbar tools). */
 export function applyPreferences(board: Board) {
+  const ink = board.prefs.cardDefaults?.drawing?.ink ?? "";
+  if (board.penDock && (board.penDock.dataset.defaultInk ?? "") !== ink) {
+    board.penDock.dataset.defaultInk = ink;
+    board.pen.color = ink;
+    const dot = board.penDock.querySelector<HTMLElement>(".fc-pen-ink-dot");
+    if (dot) dot.style.background = ink || "var(--text-normal)";
+  }
   board.paintGrid();
   board.stage.dataset.blankDrag = board.prefs.blankDrag === "pan" ? "pan" : "select";
   // On the host, so the board's popovers take the same look as its cards.

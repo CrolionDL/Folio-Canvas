@@ -1,3 +1,5 @@
+import { fitNewNotes } from "./creation.ts";
+import { styleNewCard } from "../cards/defaults.ts";
 import { t } from "../i18n/index.ts";
 import { FuzzySuggestModal, Notice } from "obsidian";
 import { layoutColumns } from "../layout/columns.ts";
@@ -30,7 +32,7 @@ export async function importFiles(board: Board, files: File[], at: Point) {
       const natural = await measureMedia(win, kind, file);
       const path = await manager.getAvailablePathForAttachment(attachmentName(file), board.session.file.path);
       const created = await app.vault.createBinary(path, await file.arrayBuffer());
-      saved.push({ path: created?.path || path, size: fitSize(kind, natural?.width, natural?.height) });
+      saved.push({ path: created?.path || path, size: fitSize(kind, natural?.width, natural?.height, board.prefs.cardDefaults?.image?.initial) });
     } catch (error) {
       console.error(error);
       new Notice(t("widget.addFailed") + (file.name || t("widget.clipboardContent")));
@@ -41,18 +43,20 @@ export async function importFiles(board: Board, files: File[], at: Point) {
 
 export function placeFiles(board: Board, entries: {path:string,size:ReturnType<typeof fitSize>}[], at: Point) {
   if (!entries.length) return;
-  const rects = layoutRow(entries.map((entry) => entry.size), at);
+
   // New pictures show just the picture; the file name stays one setting away.
-  const nodes: CanvasNode[] = entries.map((entry, i) => ({
-    id: uid(), type: "file", file: entry.path, ...rects[i],
+  const nodes: CanvasNode[] = entries.map(entry => styleNewCard<CanvasNode>({
+    id: uid(), type: "file", file: entry.path, x: 0, y: 0, ...entry.size,
     ...(mediaKind(entry.path) === "image" && { folio: { showName: false } }),
-  }));
+  }, board.prefs.cardDefaults));
+  layoutRow(nodes, at).forEach((rect,i) => Object.assign(nodes[i], rect));
   const ids = new Set(nodes.map((node) => node.id));
   board.commit((d) => {
     (d.nodes ??= []).push(...nodes);
     fitGroups(board.nodes, d.nodes, ids);
   });
   board.select([...ids]);
+  fitNewNotes(board,nodes);
   board.stage.focus({ preventScroll: true });
 }
 

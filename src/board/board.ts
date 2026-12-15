@@ -6,7 +6,7 @@ import { renderTable } from "../cards/table/editor.ts";
 import { columnContents, layoutColumns } from "../layout/columns.ts";
 import { fitGroups, groupMembers, titleRoom } from "../layout/groups.ts";
 import { type ShapeGeometry as Route, routeEdges } from "../layout/routing.ts";
-import { fitSize, measureMedia, mediaKind } from "../media/attachments.ts";
+import { isVaultFile, fitSize, measureMedia, mediaKind } from "../media/attachments.ts";
 import type { Box, CardData, TextKind, CanvasData, CanvasEdge, CanvasNode, Flip, Point, Rect } from "../types/canvas.ts";
 import type { PatchOptions, PointerLike, ToolCommand } from "../types/card.ts";
 import type { ViewDocument } from "../types/host.ts";
@@ -165,7 +165,7 @@ class Board {
     this.zoomLinesTimer = undefined;
     this.penMode = false;
     this.connecting = false;
-    this.pen = { mode: "pen", color: "", width: 4 };
+    this.pen = { mode: "pen", color: this.prefs.cardDefaults?.drawing?.ink ?? "", width: 4 };
     this.stage = host.createDiv({ cls: "fc-stage" });
     this.stage.tabIndex = 0;
     this.toolbar = this.stage.createDiv({ cls: "fc-tools" });
@@ -385,14 +385,7 @@ class Board {
         );
       if (file) {
         e.preventDefault();
-        this.add(
-          {
-            type: "file",
-            file: file.path,
-            ...(link[2] ? { subpath: link[2] } : {}),
-          },
-          this.point(e),
-        );
+        void this.addFileReference(file.path, this.point(e), link[2]);
       } else if (/^https?:\/\//i.test(uri)) {
         e.preventDefault();
         this.add({ type: "link", url: uri.split(/\r?\n/)[0] }, this.point(e));
@@ -1478,6 +1471,19 @@ class Board {
   importFiles(files: File[], at: Point) {
     return filesModule.importFiles(this, files, at);
   }
+  private async addFileReference(path: string, at?: Point, subpath?: string) {
+    const seed = { type: "file" as const, file: path, ...(subpath && { subpath }) };
+    const bounds = this.prefs.cardDefaults?.image?.initial;
+    if (mediaKind(path) === "image" && (bounds?.width || bounds?.height)) {
+      const vault = this.view.app?.vault;
+      const file = vault?.getAbstractFileByPath?.(path);
+      const url = isVaultFile(file) && vault?.getResourcePath?.(file);
+      const size = url && await measureMedia(this.dom.defaultView, "image", url);
+      if (this.life.signal.aborted) return;
+      if (size) return this.add({ ...seed, ...fitSize("image", size.width, size.height, bounds) }, at);
+    }
+    return this.add(seed, at);
+  }
   /** Notes and attachments already in the vault, laid out in a row. */
   async addVaultFiles(files: import("obsidian").TFile[], at: Point) {
     const win = this.dom.defaultView;
@@ -1486,7 +1492,7 @@ class Board {
       const kind = mediaKind(file.path);
       const url = resource(file);
       const natural = url ? await measureMedia(win, kind, url) : null;
-      return { path: file.path, size: fitSize(kind, natural?.width, natural?.height) };
+      return { path: file.path, size: fitSize(kind, natural?.width, natural?.height, this.prefs.cardDefaults?.image?.initial) };
     }));
     if (!this.life.signal.aborted) this.placeFiles(entries, at);
   }
@@ -1675,7 +1681,7 @@ class Board {
   }
   /** A creation tool chosen from a menu: a card at the centre of the view, or the picker it needs. */
   createFromTool(kind: string) {
-    if (kind === "file") return this.pickVaultFile().then((path) => path && this.add({ type: "file", file: path }));
+    if (kind === "file") return this.pickVaultFile().then(path => path && this.addFileReference(path));
     if (kind === "link") return this.askLink();
     this.add(kind);
   }

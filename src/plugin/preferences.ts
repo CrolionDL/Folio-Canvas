@@ -1,3 +1,4 @@
+import { readCardDefaults } from "../cards/defaults.ts";
 import { DEFAULT_PREFERENCES, isTextKind } from "../board/common.ts";
 import { isLanguageSetting } from "../i18n/index.ts";
 import type { Preferences } from "../types/preferences.ts";
@@ -42,7 +43,8 @@ export function readPreferences(input: unknown) {
   if (!record(input) || (Object.hasOwn(input, "settingsVersion") && input.settingsVersion !== SETTINGS_VERSION))
     return { settings, writable: false };
   for (const key of Object.keys(settings) as (keyof Preferences)[]) {
-    if (Object.hasOwn(input, key) && valid(key, input[key]))
+    if (key === "cardDefaults") settings.cardDefaults = readCardDefaults(input.cardDefaults);
+    else if (Object.hasOwn(input, key) && valid(key, input[key]))
       Object.assign(settings, { [key]: structuredClone(input[key]) });
   }
   return { settings, writable: true };

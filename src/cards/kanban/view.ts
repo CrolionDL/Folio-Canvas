@@ -28,6 +28,8 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
 
   columns.forEach((column, ci) => {
     const col = ui.el(board, "section", "folio-kb-col");
+    const width = node.folio?.laneWidth;
+    if (typeof width === "number" && width >= 140 && width <= 640) col.style.flexBasis = width + "px";
     col.dataset.col = String(ci);
     col.setAttribute("aria-label", column.title || t("widget.untitled"));
     const head = ui.el(col, "header", "folio-kb-head");

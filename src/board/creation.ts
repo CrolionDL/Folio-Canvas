@@ -1,9 +1,8 @@
+import { measureNewNote } from "../cards/content.ts";
+import { styleNewCard } from "../cards/defaults.ts";
 import { t } from "../i18n/index.ts";
 import { newSwatchFields } from "../cards/appearance.ts";
-import { newCalendarFields } from "../cards/calendar/model.ts";
-import { newKanbanText } from "../cards/kanban/model.ts";
-import { newMindmapFields } from "../cards/mindmap/model.ts";
-import { tableFromGrid } from "../cards/table/model.ts";
+import { structureFields } from "../cards/initial.ts";
 import { measureTable } from "../cards/table/surface.ts";
 import { columnContents, columnHeader, columnSlotAt, layoutColumns } from "../layout/columns.ts";
 import { fitGroups, groupFrame } from "../layout/groups.ts";
@@ -13,13 +12,15 @@ import type { Board } from "./board.ts";
 import { type CardFields, type CardSeed, isTextKind, svg, toolIcon, uid } from "./common.ts";
 
 export function cardFields(board: Board, kind: string | CardSeed): CardFields {
+  return styleNewCard(seedFields(board, kind), board.prefs?.cardDefaults);
+}
+
+function seedFields(board: Board, kind: string | CardSeed): CardFields {
   if (typeof kind === "object") return { width: 250, height: 140, ...kind };
-  if (kind === "kanban") return { width: 910, height: 380, type: "text", text: newKanbanText(), folio: { kind } satisfies CardData<"kanban"> };
-  if (kind === "calendar") return { width: 640, height: 520, ...newCalendarFields() };
+  if (kind === "kanban" || kind === "calendar" || kind === "mindmap" || kind === "table")
+    return structureFields(kind, board.prefs?.cardDefaults?.[kind]?.initial);
   let fields: CardSeed;
-  if (kind === "table") fields = tableFromGrid([[t("board.firstColumn"), t("board.secondColumn")], ["", ""]]);
-  else if (kind === "mindmap") fields = newMindmapFields();
-  else if (kind === "swatch") fields = newSwatchFields();
+  if (kind === "swatch") fields = newSwatchFields();
   else if (kind === "group" || kind === "column") {
     fields = {
       type: "group",
@@ -29,7 +30,7 @@ export function cardFields(board: Board, kind: string | CardSeed): CardFields {
   } else {
     fields = { type: "text", text: kind === "checklist" ? "- [ ] " : "", folio: board.createTextFolio(isTextKind(kind) ? kind : "note") };
   }
-  return { width: kind === "mindmap" ? 360 : 250, height: 140, ...fields };
+  return { width: 250, height: 140, ...fields };
 }
 
 /** The placement ghost: a sketch of the card type with its name, so the drop target is clear. */
@@ -123,6 +124,21 @@ export function insertColumnText(board: Board, columnId: string, index: number) 
   return id;
 }
 
+export function fitNewNotes(board: Board, nodes: CanvasNode[]) {
+  if (!board.prefs?.cardDefaults?.file?.initial?.autoHeight) return;
+  const depth = board.session.doc.undoStack.length;
+  for (const node of nodes) {
+    if (node.type !== "file" || !/\.md$/i.test(node.file ?? "")) continue;
+    const host = board.items.get(node.id)?.body;
+    if (host) measureNewNote(host, height => {
+      const current = board.nodes.find(n => n.id === node.id);
+      if (!board.life.signal.aborted && current && current.width === node.width && current.height === node.height &&
+          height !== current.height && board.session.doc.undoStack.length === depth)
+        board.patch(node.id, { height }, {history:false});
+    });
+  }
+}
+
 export function insertCard(board: Board, n: CanvasNode, select: boolean, center?: Point) {
   const { id } = n;
   if (n.folio?.kind === "table") Object.assign(n, measureTable(board.world, n));
@@ -135,6 +151,7 @@ export function insertCard(board: Board, n: CanvasNode, select: boolean, center?
     fitGroups(board.nodes, d.nodes, new Set([id]));
   });
   if (select) board.select([id]);
+  fitNewNotes(board,[n]);
   board.stage.focus();
   return id;
 }
@@ -147,8 +164,7 @@ export function group(board: Board) {
   board.commitNodes((d) => {
     d.nodes.unshift({
       id,
-      type: "group",
-      label: t("board.group"),
+      ...board.cardFields("group"),
       ...r,
     });
   });

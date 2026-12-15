@@ -15,6 +15,7 @@ export interface Preferences {
   pasteText: string;
   blankDrag: string;
   hiddenTools: string[] | null;
+  cardDefaults: import("../cards/defaults.ts").CardDefaults;
   fontSize: number;
   edgeRoute: string;
   arrangeGap: number;

@@ -57,9 +57,9 @@ export function clip(board: Board, type: string, e: ClipboardEvent, at?: Point) 
       id,
       x: Math.round(vp.x + vp.width * 0.35),
       y: Math.round(vp.y + vp.height * 0.35),
+      ...board.cardFields(tableFromGrid(grid)),
       width: Math.min(900, Math.max(250, (grid[0]?.length || 2) * 110)),
       height: 140,
-      ...tableFromGrid(grid),
     }, true, at);
     e.preventDefault();
   } else if (e.clipboardData?.files?.length) {

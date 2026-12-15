@@ -1,5 +1,8 @@
-import { getLanguage, PluginSettingTab } from "obsidian";
-import { backgroundStrip, creationTools, MORE_TOOLS, themeStrip, toolIcon } from "../board/common.ts";
+import { watchSettingNames } from "./settings-labels.ts";
+import { cardEditor, typeNames } from "./card-settings.ts";
+import { renderTools } from "./tool-settings.ts";
+import { apiVersion, getLanguage, Platform, PluginSettingTab, type Setting } from "obsidian";
+import { backgroundStrip, themeStrip, toolIcon } from "../board/common.ts";
 import { comboOf, formatCombo, resolveShortcuts, shortcutCommands } from "../board/shortcuts.ts";
 import type FolioCanvas from "../main.ts";
 import type { Preferences } from "../types/preferences.ts";
@@ -16,6 +19,16 @@ type LeadRow = {
 };
 
 class FolioSettingTab extends PluginSettingTab {
+  private page = "general";
+  private nameObserver?: MutationObserver;
+  private searchObserver?: MutationObserver;
+  private disposeCard?: () => void;
+  hide() {
+    this.disposeCard?.();
+    this.searchObserver?.disconnect();
+    this.nameObserver?.disconnect();
+    super.hide();
+  }
   declare plugin: FolioCanvas;
   constructor(app: import("obsidian").App, plugin: FolioCanvas) {
     super(app, plugin);
@@ -48,24 +61,75 @@ class FolioSettingTab extends PluginSettingTab {
     });
     const cardKinds = [["note", t("settings.note")], ["text", t("settings.text")], ["sticky", t("settings.stickyNote")], ["callout", t("settings.callout")], ["checklist", t("settings.checklist")]];
 
+    const tabs = { general: t("settings.general"), cards: t("settings.cards"), canvas: t("settings.canvas"),
+      tools: t("settings.toolbar"), keys: t("settings.hotkeys"), about: t("settings.about") };
+    const page = (id: keyof typeof tabs) => ({ type: "group" as const, cls: "fc-page-" + id });
+    let refreshPreview: (() => void) | undefined;
+    let redrawSize: (() => void) | undefined;
+    let redrawCard: (() => void) | undefined;
+    const setPage = (id: string) => {
+      this.page = id;
+      this.containerEl.dataset.page = id;
+      for (const btn of this.containerEl.querySelectorAll<HTMLElement>(".fc-tabs button"))
+        btn.setAttribute("aria-pressed", String(btn.dataset.tab === id));
+      if (id === "cards") redrawCard?.();
+      else this.disposeCard?.();
+    };
+    this.containerEl.dataset.page = this.page;
     return [
-      lead(t("settings.intro")),
-      {
-        name: t("settings.language.name"),
-        desc: t("settings.language.desc"),
-        aliases: ["Language", DICTIONARIES.zh["settings.language.name"] as string],
-        render: (setting: import("obsidian").Setting) => {
-          const host = LANGUAGE_NAMES[resolveLanguage("auto", getLanguage())];
-          setting.addDropdown((dropdown) => dropdown
-            .addOption("auto", t("settings.language.auto", { language: host }))
-            .addOption("en", LANGUAGE_NAMES.en)
-            .addOption("zh", LANGUAGE_NAMES.zh)
-            .setValue(prefs().language)
-            .onChange((value) => set("language")(value as LanguageSetting)));
+      { type: "group", id: "navigation", cls: "fc-navigation", items: [{
+        name: "", searchable: false, render: (setting: Setting) => {
+          setting.settingEl.empty();
+          // Obsidian marks the target of a global settings search, even inside a hidden group.
+          this.searchObserver?.disconnect();
+          this.searchObserver = new MutationObserver(records => {
+            for (const { target } of records) {
+              const row = target as HTMLElement;
+              if (!row.matches(".setting-item.is-flashing")) continue;
+              const id = Object.keys(tabs).find(key => row.closest(".fc-page-" + key));
+              if (!id) continue;
+              if (id === "keys" && (row.hidden || row.closest("[hidden]"))) {
+                const search = this.containerEl.querySelector<HTMLInputElement>(".fc-page-keys input");
+                if (search) {
+                  search.value = "";
+                  search.dispatchEvent(new Event("input", { bubbles: true }));
+                }
+              }
+              setPage(id);
+              row.scrollIntoView({ block: "center" });
+            }
+          });
+          this.searchObserver.observe(this.containerEl, { subtree: true, attributes: true, attributeFilter: ["class"] });
+          this.nameObserver?.disconnect();
+          this.nameObserver = watchSettingNames(this.containerEl, setting.settingEl);
+          const nav = setting.settingEl.createDiv({ cls: "fc-tabs" });
+          for (const [id, label] of Object.entries(tabs)) {
+            const button = nav.createEl("button", { text: label, attr: { "data-tab": id, "aria-pressed": String(this.page === id) } });
+            button.onclick = () => {
+              setPage(id);
+              this.containerEl.scrollTop = 0;
+              button.scrollIntoView({ block: "nearest", inline: "nearest" });
+            };
+          }
         },
-      },
+      }] },
+      { ...page("general"), id: "general", heading: t("settings.system"), items: [
+        {
+          name: t("settings.language.name"),
+          aliases: ["Language", DICTIONARIES.zh["settings.language.name"] as string],
+          render: (setting: import("obsidian").Setting) => {
+            const host = LANGUAGE_NAMES[resolveLanguage("auto", getLanguage())];
+            setting.addDropdown((dropdown) => dropdown
+              .addOption("auto", t("settings.language.auto", { language: host }))
+              .addOption("en", LANGUAGE_NAMES.en)
+              .addOption("zh", LANGUAGE_NAMES.zh)
+              .setValue(prefs().language)
+              .onChange((value) => set("language")(value as LanguageSetting)));
+          },
+        },
+      ] },
       {
-        type: "group",
+        ...page("general"),
         heading: t("settings.create"),
         items: [
           tiles(t("settings.doubleClickEmptySpace"), t("settings.doubleClickHelp"), (p) => ({
@@ -83,17 +147,58 @@ class FolioSettingTab extends PluginSettingTab {
             options: ([[false, t("settings.keep")], [true, t("settings.deleteAutomatically")]] as [boolean, string][]).map(([value, label]) => ({ value, label, text: label, art: art.emptyText(value) })),
             onChange: set("dropEmptyText"),
           })),
-          tiles(t("settings.defaultFontSize"), t("settings.fontHelp"), (p) => ({
-            field: "fontSize", value: p.fontSize ?? 16,
-            options: [14, 16, 18, 20, 24].map((value) => ({
-              value, label: t("settings.pixels", { value }), text: String(value), art: art.glyph("Aa", { fontSize: Math.round(value * 0.8) + "px" }),
-            })),
-            onChange: set("fontSize"),
-          })),
         ],
       },
       {
-        type: "group",
+        ...page("general"),
+        heading: t("settings.defaultView"),
+        items: [
+          {
+            name: t("settings.foldersToOpenInFolio"),
+            desc: t("settings.folderHelp"),
+            render: (setting: import("obsidian").Setting) => this.renderFolders(setting.controlEl),
+          },
+        ],
+      },
+      {
+        ...page("cards"), cls: "fc-page-cards fc-card-editor-group",
+        items: [
+          {
+            name: t("settings.defaults"), aliases: [t("settings.cardType"), ...Object.values(typeNames())],
+            render: (setting: Setting) => {
+              setting.settingEl.addClass("fc-wide", "fc-card-defaults");
+              this.disposeCard?.();
+              const editor = cardEditor(setting.controlEl, this.plugin, () => redrawSize?.());
+              this.disposeCard = editor.dispose;
+              redrawCard = editor;
+            },
+          },
+        ],
+      },
+      {
+        ...page("cards"),
+        items: [
+          {
+            name: t("settings.defaultFontSize"), desc: t("settings.fontHelp"),
+            render: (setting: Setting) => {
+              redrawSize = () => {
+                setting.controlEl.empty();
+                optionStrip<number>(setting.controlEl, {
+                  field: "fontSize", tiles: true, value: prefs().fontSize,
+                  options: [14, 16, 18, 20, 24].map(value => ({
+                    value, label: t("settings.pixels", { value }), text: String(value),
+                    art: art.glyph("Aa", { fontSize: Math.round(value * 0.8) + "px" }),
+                  })),
+                  onChange: size => { set("fontSize")(size); redrawCard?.(); },
+                });
+              };
+              redrawSize();
+            },
+          },
+        ],
+      },
+      {
+        ...page("canvas"),
         heading: t("settings.connectionsAndArrangement"),
         items: [
           tiles(t("settings.newConnectionPath"), t("settings.pathHelp"), (p) => ({
@@ -111,13 +216,13 @@ class FolioSettingTab extends PluginSettingTab {
             })),
           tiles(t("settings.cardSpacing"), t("settings.spacingHelp"), (p) => ({
             field: "arrangeGap", value: p.arrangeGap ?? 20,
-            options: [8, 12, 20, 32].map((value) => ({ value, label: t("settings.pixels", { value }), text: String(value), art: art.pitch(value) })),
+            options: [8, 12, 20, 32].map((value) => ({ value, label: t("settings.pixels", { value }), text: value + " px", art: art.cardGap(value) })),
             onChange: set("arrangeGap"),
           })),
         ],
       },
       {
-        type: "group",
+        ...page("canvas"),
         heading: t("settings.canvasControls"),
         items: [
           tiles(t("settings.dragEmptySpace"), t("settings.dragHelp"), (p) => ({
@@ -128,7 +233,7 @@ class FolioSettingTab extends PluginSettingTab {
         ],
       },
       {
-        type: "group",
+        ...page("canvas"),
         heading: t("settings.colors"),
         items: [
           {
@@ -145,7 +250,7 @@ class FolioSettingTab extends PluginSettingTab {
         ],
       },
       {
-        type: "group",
+        ...page("canvas"),
         heading: t("settings.backgroundAndGrid"),
         items: [
           {
@@ -180,98 +285,78 @@ class FolioSettingTab extends PluginSettingTab {
         ],
       },
       {
-        type: "group",
+        ...page("tools"),
         heading: t("settings.toolbar"),
         items: [
-          tiles(t("settings.position"), "", (p) => ({
+          tiles<string>(t("settings.position"), "", (p) => ({
             field: "toolbarSide", value: p.toolbarSide || "right",
             options: [["right", t("settings.right")], ["left", t("settings.left")], ["top", t("settings.top")], ["bottom", t("settings.bottom")]]
               .map(([value, label]) => ({ value, label, text: label, art: art.toolbarSide(value) })),
-            onChange: set("toolbarSide"),
+            onChange: value => { set("toolbarSide")(value); refreshPreview?.(); },
           })),
-          tiles(t("settings.buttonSize"), "", (p) => ({
+          tiles<string>(t("settings.buttonSize"), "", (p) => ({
             field: "toolbarSize", value: p.toolbarSize || "normal",
             options: [["compact", t("settings.small")], ["normal", t("settings.medium")], ["large", t("settings.large")]]
               .map(([value, label]) => ({ value, label, text: label, art: art.toolbarSize(value) })),
-            onChange: set("toolbarSize"),
+            onChange: value => { set("toolbarSize")(value); refreshPreview?.(); },
           })),
           {
             name: t("settings.creationTools"),
             desc: t("settings.toolsHelp"),
-            render: (setting: import("obsidian").Setting) => this.renderTools(setting.controlEl),
+            render: (setting: Setting) => {
+              setting.settingEl.addClass("fc-wide");
+              refreshPreview = () => renderTools(setting.controlEl, this.plugin);
+              refreshPreview();
+            },
           },
         ],
       },
-      {
-        type: "group",
-        heading: t("settings.defaultView"),
-        items: [
-          {
-            name: t("settings.foldersToOpenInFolio"),
-            desc: t("settings.folderHelp"),
-            render: (setting: import("obsidian").Setting) => this.renderFolders(setting.controlEl),
-          },
-        ],
-      },
+      { ...page("keys"), id: "key-search", items: [{
+        name: t("settings.findKey"), searchable: false,
+        render: (setting: Setting) => {
+          setting.addSearch(search => search.setPlaceholder(t("settings.findKey")).onChange(raw => {
+            const query = raw.trim().toLowerCase();
+            for (const group of this.containerEl.querySelectorAll<HTMLElement>(".fc-shortcut-group")) {
+              const rows = group.querySelectorAll<HTMLElement>(".fc-settings-shortcut");
+              for (const row of rows) row.hidden = !(row.textContent ?? "").toLowerCase().includes(query);
+              group.hidden = !Array.from(rows).some(row => !row.hidden);
+            }
+          }));
+        },
+      }] },
       ...this.shortcutGroups(lead),
+      { ...page("about"), heading: this.plugin.manifest.name, items: [{
+        name: t("settings.about"), aliases: [t("settings.version"), t("settings.author")],
+        render: (setting: Setting) => { setting.settingEl.addClass("fc-wide"); this.about(setting.controlEl); },
+      }] },
     ];
   }
-  renderTools(controlEl: HTMLElement) {
-    const prefs = this.plugin.settings;
-    const row = controlEl.createDiv({ cls: "fc-settings-tools" });
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-label", t("settings.creationTools"));
-    const ordered = () => {
-      const order = Array.isArray(prefs.toolOrder) ? prefs.toolOrder : [];
-      const rank = (kind: string) => { const i = order.indexOf(kind); return i < 0 ? order.length + creationTools().findIndex(([k]) => k === kind) : i; };
-      return [...creationTools()].sort(([a], [b]) => rank(a) - rank(b));
+  private about(root: HTMLElement) {
+    const { name, author, authorUrl, version, minAppVersion } = this.plugin.manifest;
+    const project = "https://github.com/CrolionDL/Folio-Canvas";
+    root.addClass("fc-about");
+    root.createEl("p", { text: t("settings.description") });
+    const info = root.createEl("dl");
+    const row = (label: string, value: string, href?: string) => {
+      info.createEl("dt", { text: label });
+      const item = info.createEl("dd");
+      if (href) item.createEl("a", { text: value, href });
+      else item.setText(value);
     };
-    const saveOrder = () => this.plugin.setPreference("toolOrder", [...row.children].map((chip) => (chip as HTMLElement).dataset.kind).filter(kind => kind !== undefined));
-    let dragged: HTMLElement | null = null;
-    for (const [kind, label, icon] of ordered()) {
-      const chip = row.createEl("button", { cls: "fc-settings-tool", attr: { type: "button", "aria-label": label, "data-kind": kind, draggable: "true" } });
-      toolIcon(chip, icon);
-      chip.createSpan({ text: label });
-      const hiddenNow = () => (Array.isArray(prefs.hiddenTools) ? prefs.hiddenTools : MORE_TOOLS);
-      const paint = () => chip.setAttribute("aria-pressed", String(!hiddenNow().includes(kind)));
-      paint();
-      chip.addEventListener("click", () => {
-        const hidden = new Set(hiddenNow());
-        if (hidden.has(kind)) hidden.delete(kind);
-        else hidden.add(kind);
-        this.plugin.setPreference("hiddenTools", creationTools().map(([k]) => k).filter((k) => hidden.has(k)));
-        paint();
-      });
-      chip.addEventListener("keydown", (e) => {
-        if (!e.altKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
-        e.preventDefault();
-        const sibling = e.key === "ArrowLeft" ? chip.previousElementSibling : chip.nextElementSibling;
-        if (!sibling) return;
-        if (e.key === "ArrowLeft") row.insertBefore(chip, sibling);
-        else row.insertBefore(sibling, chip);
-        chip.focus();
-        saveOrder();
-      });
-      chip.addEventListener("dragstart", (e) => {
-        dragged = chip;
-        chip.classList.add("is-dragging");
-        e.dataTransfer?.setData("text/plain", kind);
-      });
-      chip.addEventListener("dragend", () => {
-        chip.classList.remove("is-dragging");
-        dragged = null;
-      });
-      chip.addEventListener("dragover", (e) => {
-        if (!dragged || dragged === chip) return;
-        e.preventDefault();
-        const r = chip.getBoundingClientRect();
-        row.insertBefore(dragged, e.clientX < r.left + r.width / 2 ? chip : chip.nextElementSibling);
-      });
-      chip.addEventListener("drop", (e) => {
-        e.preventDefault();
-        saveOrder();
-      });
-    }
+    row(t("settings.version"), version);
+    row(t("settings.author"), author, authorUrl);
+    row("Obsidian", minAppVersion + "+ · " + t("settings.desktop"));
+    row(t("settings.license"), "MIT", project + "/blob/main/LICENSE");
+    const links = root.createDiv({ cls: "fc-default-actions" });
+    for (const [label, path] of [[t("settings.project"), ""], [t("settings.releases"), "/releases"], [t("settings.issues"), "/issues"]])
+      links.createEl("a", { text: label + " ↗", href: project + path });
+    const copy = root.createEl("button", { text: t("settings.diagnostics") });
+    copy.onclick = () => {
+      const os = Platform.isMacOS ? "macOS" : Platform.isWin ? "Windows" : "Linux";
+      const language = resolveLanguage(this.plugin.settings.language, getLanguage());
+      void navigator.clipboard.writeText([name + " " + version, "Obsidian " + apiVersion, os, language].join("\n"))
+        .then(() => copy.setText(t("settings.copied")), () => copy.setText(t("settings.copyFailed")));
+    };
   }
   renderFolders(controlEl: HTMLElement) {
     const prefs = this.plugin.settings;
@@ -372,6 +457,7 @@ class FolioSettingTab extends PluginSettingTab {
     }
     return families.map((family, i) => ({
       type: "group",
+      cls: "fc-page-keys fc-shortcut-group",
       id: "shortcuts-" + i,
       heading: t("settings.hotkeyGroup") + family.name,
       items: [
