@@ -4,11 +4,38 @@ import { resolveLanguage, setLanguage, t } from "./i18n/index.ts";
 import { readPreferences, SETTINGS_VERSION } from "./plugin/preferences.ts";
 import { emptyCanvas } from "./core/schema.ts";
 import { CanvasDocument } from "./core/document.ts";
-import { relink } from "./core/references.ts";
+import { readReferences, relink, renameTest, NO_REFERENCES } from "./core/references.ts";
 import { installCanvasRouting } from "./plugin/canvas-routing.ts";
 import { CanvasView, TYPE, isClosing } from "./plugin/canvas-view.ts";
 import { FolioSettingTab } from "./plugin/settings.ts";
+import { priorNames, type PriorNames } from "./plugin/prior-names.ts";
+import { RenameIndex } from "./plugin/rename-index.ts";
 import type { Preferences } from "./types/preferences.ts";
+
+/** How long reference maintenance may run before giving the host a turn to paint and take input. */
+const SLICE_MS = 10;
+
+/**
+ * Resolves in a later task, so the host can paint and handle input in between. A message task,
+ * unlike a timer, is not throttled while the window is hidden or covered.
+ */
+function nextTask(): Promise<void> {
+  const { port1, port2 } = new MessageChannel();
+  return new Promise(resolve => {
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+
+/** One rename to carry into canvases, with the short names as they stood before it. */
+interface Rename {
+  oldPath: string;
+  path: string;
+  options: { folder?: boolean; resolve?: PriorNames | ((name: string) => string | null | undefined) };
+}
 
 /** A native canvas tab already showing `path`, if any. */
 function nativeLeaf(workspace: import("obsidian").Workspace, path: string) {
@@ -25,6 +52,11 @@ export default class FolioCanvas extends Plugin {
   private settingTab?: FolioSettingTab;
   private ribbon?: HTMLElement;
   private commandsAdded = false;
+  /** When the current task turn began running reference maintenance; 0 once the host had a turn. */
+  private turnStart = 0;
+  private renameIndex?: RenameIndex;
+  /** Renames waiting for the next pass over the canvases, in the order they happened. */
+  private readonly pendingRenames: Rename[] = [];
 
   /** Creates an empty canvas ("Untitled canvas" in the interface language, numbered if taken) in `folder` or the new-file folder, and opens it. */
   async newBoard(folder: TFolder|null = null) {
@@ -82,49 +114,67 @@ export default class FolioCanvas extends Plugin {
           );
       }),
     );
+    const index = this.index();
     this.registerEvent(
       this.app.vault.on("modify", (file) => {
+        index.modified(file);
         for (const view of this.views())
           void view.external(file).catch((e) => console.error(e));
       }),
     );
+    this.registerEvent(this.app.vault.on("create", (file) => index.created(file)));
+    this.registerEvent(this.app.vault.on("delete", (file) => index.deleted(file)));
     const guard = renameGuard(this.app.vault);
     this.register(guard.clear);
     // Obsidian emits the directory first, then its descendants. Only the
     // parent may rebase links relative to the old canvas location.
     const parents = new Map<string, string>();
-    let renames: Promise<void | Notice> = Promise.resolve();
+    let renames: Promise<void> = Promise.resolve();
+    let draining = false;
     this.registerEvent(
       this.app.vault.on("rename", (file, oldPath) => {
         const path = file.path;
         const folder = file instanceof TFolder;
         guard.track(oldPath, path, folder);
         for (const [from, to] of parents) {
-          if (oldPath.startsWith(from + "/") && path === to + oldPath.slice(from.length)) return;
+          if (oldPath.startsWith(from + "/") && path === to + oldPath.slice(from.length)) {
+            index.renamed(file, oldPath);
+            return;
+          }
         }
         if (folder) {
           parents.set(oldPath, path);
           queueMicrotask(() => parents.delete(oldPath));
         }
-        // Reconstruct the previous directory index from this rename event. If a
+        index.renamed(file, oldPath);
+        // No canvas to update. A queued pass lists the canvases only when it runs, so keep
+        // queueing while one is pending.
+        if (!draining && !this.pendingRenames.length && !index.hasCanvas()) return;
+        // Reconstruct the previous short names from this rename event. If a
         // basename resolved to multiple files, leave the original text alone.
-        const names: Map<string,string|null> = new Map();
-        for (const entry of this.app.vault.getFiles()) {
-          const prior =
-            entry.path === path || (folder && entry.path.startsWith(path + "/"))
-              ? oldPath + entry.path.slice(path.length)
-              : entry.path;
-          const name = (prior.split("/").at(-1) as string);
-          for (const key of new Set([name, name.replace(/\.md$/i, "")])) {
-            names.set(key, names.has(key) ? null : prior);
+        const resolve = file instanceof TFile
+          ? index.priorNames(file, oldPath, path)
+          : priorNames(this.app.vault.getFiles(), oldPath, path, folder);
+        this.pendingRenames.push({ oldPath, path, options: { folder, resolve } });
+        if (draining) return;
+        draining = true;
+        // Renames that arrive while a pass runs wait for the next one, in order.
+        renames = renames.then(async () => {
+          try {
+            while (this.pendingRenames.length) {
+              await this.relinkAll(this.pendingRenames.splice(0))
+                .catch((e: Error) => new Notice(t("notice.relinkFailed", { message: e.message })));
+            }
+          } finally {
+            draining = false;
           }
-        }
-        const resolve = (name: string) => names.get(name);
-        renames = renames
-          .then(() => this.updateReferences(oldPath, path, { folder, resolve }))
-          .catch((e: Error) => new Notice(t("notice.relinkFailed", { message: e.message })));
+        });
       }),
     );
+  }
+  /** The rename index of this vault, created on first use. */
+  private index() {
+    return this.renameIndex ??= new RenameIndex(this.app.vault);
   }
   /** The palette commands, named in the interface language. Called again to rename them. */
   private addCommands() {
@@ -236,43 +286,101 @@ export default class FolioCanvas extends Plugin {
       await new Promise<void>(resolve => window.setTimeout(resolve, 16));
     }
   }
-  async updateReferences(oldPath: string, path: string, options: Parameters<typeof relink>[3]) {
+  /**
+   * Whether reference maintenance has held the current task turn for longer than SLICE_MS.
+   * Cached reads resolve without a turn, so queued renames could otherwise run as one long task.
+   */
+  private longTurn() {
+    const now = performance.now();
+    if (this.turnStart) return now - this.turnStart > SLICE_MS;
+    this.turnStart = now;
+    void nextTask().then(() => { this.turnStart = 0; });
+    return false;
+  }
+  /** Carries one rename into every canvas. */
+  updateReferences(oldPath: string, path: string, options: Rename["options"]) {
+    return this.relinkAll([{ oldPath, path, options }]);
+  }
+  /**
+   * Carries `renames`, in order, into every canvas: open boards through their editor, closed
+   * canvases on disk with one read and at most one write each. A canvas whose references are
+   * known and untouched by every rename is not read at all.
+   */
+  async relinkAll(renames: Rename[]) {
+    const tests = renames.map(r => renameTest(r.oldPath, r.path, r.options));
+    let failure: Error | undefined;
     for (const file of this.app.vault
       .getFiles()
       .filter((f) => f.extension === "canvas")) {
-      const context = { ...options, sourcePath: file.path };
-      const view = this.views().find((v) => v.session?.file === file);
-      if (view) {
-        if (view.board) {
-          // Refresh disposes a changed card's editor. Commit its draft first,
-          // without blurring an unrelated editor or applying a stale snapshot.
-          for (const { node, ctrl } of view.board.items.values()) {
-            if (ctrl?.isEditing?.() && relink({ nodes: [structuredClone(node)] }, oldPath, path, context))
-              ctrl.finish?.();
-          }
-          view.board.commit((d) => relink(d, oldPath, path, context));
-        }
-        continue;
+      if (this.longTurn()) {
+        await nextTask();
+        this.turnStart = 0;
+        // Deleted or replaced while this pass waited: nothing left to update.
+        if (this.app.vault.getAbstractFileByPath(file.path) !== file) continue;
       }
-      const text = await this.app.vault.cachedRead(file);
-      const patch = (raw: string) => {
-        const d = new CanvasDocument(raw);
-        if (!d.issue) d.edit((v) => relink(v, oldPath, path, context));
-        return d.source;
-      };
-      if (patch(text) === text) continue;
-      // A newer or read-only file may have replaced the cached copy. Abort process
-      // instead of writing the same bytes and changing its modification time.
-      const unchanged = Error("unchanged");
+      // A canvas that fails keeps its bytes; the others still take every rename.
       try {
-        await this.app.vault.process(file, raw => {
-          const next = patch(raw);
-          if (next === raw) throw unchanged;
-          return next;
-        });
-      } catch (error) {
-        if (error !== unchanged) throw error;
+        await this.relinkCanvas(file, renames, tests);
+      } catch (e) {
+        failure ??= e as Error;
       }
+    }
+    if (failure) throw failure;
+  }
+  /** Carries `renames` into the board open on `file`, if there is one. */
+  private relinkView(file: TFile, renames: Rename[]) {
+    const view = this.views().find((v) => v.session?.file === file);
+    if (!view) return false;
+    if (!view.board) return true;
+    for (const { oldPath, path, options } of renames) {
+      const context = { ...options, sourcePath: file.path };
+      // Refresh disposes a changed card's editor. Commit its draft first,
+      // without blurring an unrelated editor or applying a stale snapshot.
+      for (const { node, ctrl } of view.board.items.values()) {
+        if (ctrl?.isEditing?.() && relink({ nodes: [structuredClone(node)] }, oldPath, path, context))
+          ctrl.finish?.();
+      }
+      view.board.commit((d) => relink(d, oldPath, path, context));
+    }
+    return true;
+  }
+  private async relinkCanvas(file: TFile, renames: Rename[], tests: ReturnType<typeof renameTest>[]) {
+    if (this.relinkView(file, renames)) return;
+    const index = this.index();
+    const known = index.references(file);
+    if (known && tests.every(test => !test(known, file.path))) return;
+    const generation = index.generation(file), stamp = index.stamp(file);
+    const text = await this.app.vault.cachedRead(file);
+    // Opened while the read waited: its board now holds the canvas.
+    if (this.relinkView(file, renames)) return;
+    // Each rename in turn, as separate passes would leave it. Most canvases never mention a
+    // renamed path; their references rule that out without indexing, validating or cloning.
+    const apply = (raw: string) => {
+      let current = raw, references = readReferences(raw);
+      if (raw === text) index.remember(file, generation, stamp, references ?? NO_REFERENCES);
+      for (const [i, { oldPath, path, options }] of renames.entries()) {
+        if (!references || !tests[i](references, file.path)) continue;
+        const d = new CanvasDocument(current);
+        if (!d.issue) d.edit((v) => relink(v, oldPath, path, { ...options, sourcePath: file.path }));
+        if (d.source === current) continue;
+        current = d.source;
+        references = readReferences(current);
+      }
+      return current;
+    };
+    const patched = apply(text);
+    if (patched === text) return;
+    // A newer or read-only file may have replaced the cached copy. Abort process
+    // instead of writing the same bytes and changing its modification time.
+    const unchanged = Error("unchanged");
+    try {
+      await this.app.vault.process(file, raw => {
+        const next = raw === text ? patched : apply(raw);
+        if (next === raw) throw unchanged;
+        return next;
+      });
+    } catch (error) {
+      if (error !== unchanged) throw error;
     }
   }
 }

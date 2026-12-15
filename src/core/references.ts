@@ -38,6 +38,7 @@ interface RewriteOptions {
 interface PathRewrite {
   storedPath: (path: string) => string;
   link: LinkRewriter;
+  scope?: string; // Canvases with the same scope get the same link answers.
 }
 
 const MARKDOWN_KINDS = new Set(["note", "text", "sticky", "callout", "table", "swatch"]);
@@ -142,7 +143,9 @@ function createRewrite(oldPath: string, newPath: string, { folder, sourcePath, r
     return replacement === path ? null : { value: replacement, key: JSON.stringify([prior, destination]) };
   }
 
-  return { storedPath, link };
+  // Links resolve against the canvas folder, or its old folder when the rename moves the canvas.
+  const scope = (source ? "" : "!") + (beforeSource === source ? toDirectory : "@" + source);
+  return { storedPath, link, scope };
 }
 
 /**
@@ -285,13 +288,12 @@ function relinkText(node: CanvasNode, rewrite: LinkRewriter): boolean {
 }
 
 /**
- * Updates every reference to `oldPath` in the parsed canvas `data`: Markdown
- * link targets in text-like cards and stored `file`/`background` paths on the
- * other cards. Returns whether anything changed.
+ * Applies `rewrite` to every reference in the parsed canvas `data`: Markdown link
+ * targets in text-like cards, calendar day pictures, and stored `file`/`background`
+ * paths on the other cards. Returns whether anything changed.
  */
-function relink(data: CanvasData, oldPath: string, newPath: string, options?: RewriteOptions): boolean {
-  const rewrite = createRewrite(oldPath, newPath, options);
-  if (!rewrite || !Array.isArray(data?.nodes)) return false;
+function applyRewrite(data: CanvasData, rewrite: PathRewrite): boolean {
+  if (!Array.isArray(data?.nodes)) return false;
   let changed = false;
   for (const node of data.nodes) {
     if (node?.type === "text") {
@@ -319,4 +321,89 @@ function relink(data: CanvasData, oldPath: string, newPath: string, options?: Re
   return changed;
 }
 
-export { relink };
+/**
+ * Updates every reference to `oldPath` in the parsed canvas `data`: Markdown
+ * link targets in text-like cards and stored `file`/`background` paths on the
+ * other cards. Returns whether anything changed.
+ */
+function relink(data: CanvasData, oldPath: string, newPath: string, options?: RewriteOptions): boolean {
+  const rewrite = createRewrite(oldPath, newPath, options);
+  return !!rewrite && applyRewrite(data, rewrite);
+}
+
+/**
+ * What relink looks at in one canvas: the stored paths and the link targets it would
+ * offer a rewrite, each once. Collected by the same walk, so nothing else can change.
+ */
+interface References {
+  paths: string[];
+  links: string[];
+}
+
+const NO_REFERENCES: References = { paths: [], links: [] };
+
+function collectReferences(data: CanvasData): References {
+  const paths = new Set<string>(), links = new Set<string>();
+  applyRewrite(data, {
+    storedPath: (path) => { paths.add(path); return path; },
+    link: (target) => { links.add(target); return null; },
+  });
+  return { paths: [...paths], links: [...links] };
+}
+
+/**
+ * The references in the canvas stored as `source`, or null when the text does not parse:
+ * CanvasDocument parses the same text first and never writes it.
+ */
+function readReferences(source: string): References | null {
+  let data: CanvasData;
+  try {
+    data = JSON.parse(source) as CanvasData;
+  } catch {
+    return null;
+  }
+  return collectReferences(data);
+}
+
+/**
+ * Answers, for one rename, whether relink would change a canvas with the given references
+ * at `sourcePath`: exactly relink's answer on the parsed canvas, without its text. Answers
+ * are shared between canvases in a folder the rename does not move, so `resolve` must not
+ * depend on the source path it is given.
+ */
+function renameTest(oldPath: string, newPath: string, options: Omit<RewriteOptions, "sourcePath"> = {}) {
+  const pathAnswers = new Map<string, boolean>();
+  const linkAnswers = new Map<string | undefined, Map<string, boolean>>();
+  // A rewrite reads its canvas's path only for the folder links resolve against, unless the
+  // rename moved the canvas itself: canvases in one folder the rename left alone share one.
+  const next = canonicalPath(newPath);
+  const shared = new Map<string, PathRewrite | null>();
+  return (references: References, sourcePath: string): boolean => {
+    if (!references.paths.length && !references.links.length) return false;
+    const moved = !next || canonicalPath(sourcePath) !== sourcePath || sourcePath === next || sourcePath.startsWith(next + "/");
+    const folder = moved ? undefined : parentPath(sourcePath);
+    let rewrite = folder === undefined ? undefined : shared.get(folder);
+    if (rewrite === undefined) {
+      rewrite = createRewrite(oldPath, newPath, { ...options, sourcePath });
+      if (folder !== undefined) shared.set(folder, rewrite);
+    }
+    if (!rewrite) return false;
+    for (const path of references.paths) {
+      let changes = pathAnswers.get(path);
+      if (changes === undefined) pathAnswers.set(path, changes = rewrite.storedPath(path) !== path);
+      if (changes) return true;
+    }
+    if (!references.links.length) return false;
+    let answers = linkAnswers.get(rewrite.scope);
+    if (!answers) linkAnswers.set(rewrite.scope, answers = new Map<string, boolean>());
+    for (const target of references.links) {
+      let changes = answers.get(target);
+      if (changes === undefined) answers.set(target, changes = rewrite.link(target) !== null);
+      if (changes) return true;
+    }
+    return false;
+  };
+}
+
+export { NO_REFERENCES, readReferences, relink, renameTest };
+export type { References };

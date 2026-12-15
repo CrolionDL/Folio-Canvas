@@ -9,6 +9,7 @@
     "test": "node --import ./tests/obsidian-hooks.mjs --test \"tests/**/*.test.js\"",
     "test:browser": "node tests/board-browser.cjs --both && node tests/table-browser.cjs --both",
     "perf:document": "node tools/perf-document.cjs",
+    "perf:renames": "node tools/perf-renames.cjs",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint . --max-warnings 0",
     "lint:directory": "node tools/lint-report.js --max 0",

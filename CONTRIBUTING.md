@@ -28,6 +28,8 @@ npm run test:browser
 
 `npm run check` is what the release workflow runs: type check, ESLint (including the Obsidian community rules and sentence case for `src/i18n/en.ts`), a zero limit on Chinese literals outside `src/i18n/zh.ts` (`npm run lint:cjk` lists them by file), unit tests and a build. Two builds from the same source must produce byte-identical files. `npm run test:browser` runs the board and table suites in both languages in a local Chrome or Chromium. Each browser script defaults to Chinese and accepts `--en` or `--both`. The English board suite checks DOM text and labels with English-only fixtures. For a custom browser, set `CHROME_BIN` to pick the browser. `fixtures/` holds synthetic canvases used by the tests.
 
+`npm run perf:renames` measures reference maintenance after renames on synthetic vaults in memory (up to 100,000 files and 500 canvases). Pass `--root` with a checkout of another commit to measure it with the same scenarios, and `--json` and `--compare` to check that both leave identical canvas text and that no scenario writes more often. Timings are for comparison on one machine, not test thresholds.
+
 ### Interface strings
 
 Add matching keys to `src/i18n/en.ts` and `zh.ts`. Use `t(key, params)` at render time, with named placeholders such as `{count}` and functions for plurals. Keep identifiers, hex values and stored data independent of translated labels. Pass the locale into layout code and translate storage diagnostics in the view. Test a language switch with an open board and an active editor.
@@ -50,7 +52,7 @@ node tools/verify-folder-routing.cjs /path/to/TestVault    # needs no canvas ope
 node tools/verify-paint.cjs /path/to/TestVault [themes]    # needs Python 3 with Pillow
 ```
 
-Each script creates its own temporary canvases and removes them afterwards. Scripts that send keyboard or pointer input need the test vault's window in front, so run them one at a time. `tools/verify-renames.cjs` renames files across a whole vault: run it only in an empty vault made for it.
+Each script creates its own temporary canvases and removes them afterwards. Scripts that send keyboard or pointer input need the test vault's window in front, so run them one at a time. `tools/verify-renames.cjs` renames files across a whole vault: run it only in an empty vault made for it. `tools/perf-renames-obsidian.cjs` times reference maintenance in the same kind of vault: it writes thousands of synthetic notes and canvases into one temporary folder, swaps the builds given with `--builds`, keeps the window in front and removes the folder afterwards.
 
 ## File format
 

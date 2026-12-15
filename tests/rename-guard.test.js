@@ -85,10 +85,10 @@ test("one folder move rebases descendants once without consuming unrelated event
   t.after(()=>{plugin.cleanup.forEach(fn=>fn());delete globalThis.window;});
   const noop=()=>{};
   Object.assign(plugin,{
-    app:{workspace:{on:noop},vault:{getFiles:()=>[],on(event,fn){if(event==="rename")rename=fn;}}},
+    app:{workspace:{on:noop},vault:{getFiles:()=>[{path:"board.canvas",name:"board.canvas",extension:"canvas"}],on(event,fn){if(event==="rename")rename=fn;}}},
     loadData:async()=>({}),registerEvent:noop,addCommand:noop,registerView:noop,
     addRibbonIcon:noop,addSettingTab:noop,
-    updateReferences:async(from,to)=>{seen.push([from,to]);},
+    relinkAll:async renames=>{for(const r of renames)seen.push([r.oldPath,r.path]);},
   });
   await plugin.onload();
   const folder=path=>Object.assign(new TFolder(),{path});
