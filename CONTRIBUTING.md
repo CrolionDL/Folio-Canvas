@@ -48,6 +48,7 @@ node tools/verify-routing.cjs /path/to/TestVault
 node --import ./tests/obsidian-hooks.mjs tools/verify-table-map.cjs /path/to/TestVault
 node tools/acceptance-desktop.cjs /path/to/TestVault --trusted-keys
 node tools/verify-fixlist.cjs /path/to/TestVault
+node tools/verify-feedback.cjs /path/to/TestVault
 node tools/verify-folder-routing.cjs /path/to/TestVault    # needs no canvas open
 node tools/verify-paint.cjs /path/to/TestVault [themes]    # needs Python 3 with Pillow
 ```

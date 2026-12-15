@@ -26,15 +26,9 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
   const { make, shell, viewport, table, initialFontSize, drawRows, measure } = tableSurface(host, node);
   const handle = make("div", "fc-table-drag");
   handle.title = t("widget.dragTableCard");
-  const menuButton = make("button", "fc-table-more");
-  menuButton.type = "button";
-  menuButton.textContent = "⋯";
-  menuButton.title = t("widget.tableOptions");
-  menuButton.setAttribute("aria-label", t("widget.tableOptions"));
-  menuButton.setAttribute("aria-expanded", "false");
   const addRow = makeAdder("row", t("widget.addRowBelow"), () => mutate(() => insertRow(model.grid.length)));
   const addColumn = makeAdder("column", t("widget.addColumnOnTheRight"), () => mutate(() => insertColumn(model.align.length)));
-  shell.append(handle, addRow, addColumn, menuButton);
+  shell.append(handle, addRow, addColumn);
 
   let model = readTable(node);
   let fontSize = initialFontSize;
@@ -538,6 +532,10 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       case "F2":
         beginEdit(active);
         break;
+      case "F10":
+        if (!event.shiftKey) return;
+        openFromKeyboard();
+        break;
       case "a":
       case "A":
         if (!(event.ctrlKey || event.metaKey)) return;
@@ -592,7 +590,6 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     menu = null;
     menuAnchor?.setAttribute("aria-expanded", "false");
     menuAnchor = null;
-    menuButton.setAttribute("aria-expanded", "false");
     doc.removeEventListener("pointerdown", onOutsidePress, true);
     if (!disposed) updateCellBar();
   }
@@ -681,13 +678,12 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     doc.body.append(panel);
     doc.addEventListener("pointerdown", onOutsidePress, true);
     positionPopup(panel, anchor, { within: host.closest(".fc-view"), gap: anchor.getBoundingClientRect ? 6 : 0 });
-    menuButton.setAttribute("aria-expanded", "true");
     updateCellBar();
     return panel;
   }
 
   function onOutsidePress(event: PointerEvent) {
-    if (menu && !menu.contains((event.target as Node | null)) && !menuButton.contains((event.target as Node | null)) && !menuAnchor?.contains((event.target as Node | null))) closeMenu();
+    if (menu && !menu.contains((event.target as Node | null)) && !menuAnchor?.contains((event.target as Node | null))) closeMenu();
   }
 
   function dispose() {
@@ -719,21 +715,18 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     chooseCard();
     const point = pointAt(event.target);
     if (point && (!selection || !includes(getRange(), point))) setSelection(point, point);
-    openMenu({ left: event.clientX, top: event.clientY, bottom: event.clientY });
+    // From the keyboard (the menu key, on the table itself) the menu opens by the active cell.
+    if (point) openMenu({ left: event.clientX, top: event.clientY, bottom: event.clientY });
+    else openFromKeyboard();
   });
   shell.addEventListener("keydown", onKeyDown);
   shell.addEventListener("copy", handleCopy);
   shell.addEventListener("paste", handlePaste);
-  menuButton.addEventListener("pointerdown", event => event.preventDefault());
-  menuButton.addEventListener("click", event => {
-    event.stopPropagation();
-    chooseCard();
-    if (menu) closeMenu();
-    else {
-      const panel = openMenu(menuButton);
-      if (event.detail === 0) panel.querySelector("button")?.focus({ preventScroll: true });
-    }
-  });
+  /** The table's options from the keyboard (Shift+F10 or the menu key): by the active cell, focused. */
+  function openFromKeyboard() {
+    const panel = openMenu(cells[active.row]?.[active.col] || shell);
+    panel.querySelector("button")?.focus({ preventScroll: true });
+  }
   function openFromToolbar(anchor: HTMLElement, section: TableSection) {
     if (menu && menuAnchor === anchor) {
       closeMenu();

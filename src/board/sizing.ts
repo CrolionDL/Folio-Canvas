@@ -1,11 +1,11 @@
 import { t } from "../i18n/index.ts";
 import { extractTopic, graftTopic, mindmapFromTopic, mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
-import { columnContents, layoutColumns } from "../layout/columns.ts";
-import { fitGroups, groupMembers } from "../layout/groups.ts";
+import { columnContents, columnStackHeight, layoutColumns } from "../layout/columns.ts";
+import { fitGroups, groupFrame, groupMembers } from "../layout/groups.ts";
 import type { CanvasNode, MindmapData, Rect } from "../types/canvas.ts";
 import type { PointerLike } from "../types/card.ts";
 import type { Board } from "./board.ts";
-import { type CanvasWithNodes, TEXT_FIT_KINDS, extent, uid } from "./common.ts";
+import { type CanvasWithNodes, TEXT_FIT_KINDS, uid } from "./common.ts";
 
 // Let Markdown render first. Grow overflowing cards together, retaining intentional extra space.
 export function growColumnText(board: Board, columnId: string, members: Set<string>) {
@@ -204,13 +204,19 @@ export function fitToContent(board: Board, id: string, side: string) {
       const depth = stack.length;
       let fitted = false;
       for (const text of texts) fitted = board.fitToText(text.id, "s") || fitted;
+      // A container stretched past its cards closes up round them.
+      const column = board.items.get(id)?.node;
+      const height = column && columnStackHeight(board.nodes, column);
+      if (column && height && column.height !== height) {
+        board.patch(id, { height });
+        fitted = true;
+      }
       if (stack.length > depth + 1) stack.splice(depth + 1);
       return fitted;
     }
     const members = new Set(groupMembers(board.nodes, id));
-    const r = extent(board.nodes.filter((n) => members.has(n.id)));
-    if (!r) return false;
-    return board.applyFit(node, { x: r.x - 24, y: r.y - 24, width: r.w + 48, height: r.h + 48 });
+    const frame = groupFrame(board.nodes.filter((n) => members.has(n.id)));
+    return frame ? board.applyFit(node, { ...frame }) : false;
   }
   const own = board.items.get(id)?.ctrl?.fitFields?.(side);
   if (own) return board.applyFit(node, own, side);

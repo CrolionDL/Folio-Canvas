@@ -110,7 +110,7 @@ function exerciseTable() {
   }
 
   function menu(label) {
-    host.querySelector(".fc-table-more").click();
+    key(host.querySelector(".fc-table-card"), "F10", { shiftKey: true });
     const button = Array.from(document.querySelectorAll(".fc-table-menu button"))
       .find(element => element.textContent === label);
     check(!!button, "menu button unavailable " + label);
@@ -154,12 +154,12 @@ function exerciseTable() {
     } finally {
       preview.remove();
     }
-    const more = host.querySelector(".fc-table-more");
-    more.click();
+    check(!host.querySelector(".fc-table-more"), "the table still has its own options button");
+    check(key(shell(), "F10", { shiftKey: true }), "Shift+F10 was not taken by the table");
     const first = document.querySelector(".fc-table-menu button");
     check(first && document.activeElement === first, "keyboard menu focus missed the first action");
     key(first, "Escape");
-    check(document.activeElement === shell() && more.getAttribute("aria-expanded") === "false", "menu did not restore focus");
+    check(document.activeElement === shell() && !document.querySelector(".fc-table-menu"), "menu did not restore focus");
     equal(canvas.source, original, "preview or menu changed source");
     passed.push("measurement matches the interactive table and keyboard menus restore focus");
 

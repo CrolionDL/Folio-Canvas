@@ -183,6 +183,12 @@ async function exerciseBoard() {
     return target;
   }
 
+  function rightClick(target, at = point(target)) {
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y, button: 2 });
+    target.dispatchEvent(event);
+    return event;
+  }
+
   function key(name, options = {}, target = document.activeElement) {
     const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: name, ...options });
     target.dispatchEvent(event);
@@ -1716,7 +1722,7 @@ async function exerciseBoard() {
     check(frame(id).querySelector(".folio-card-frame rect[stroke-dasharray]"), "table border did not render");
     key("Escape");
     selectAt(point(frame(id).querySelector('[data-row="1"][data-col="1"]')));
-    frame(id).querySelector(".fc-table-more").click();
+    rightClick(frame(id).querySelector('[data-row="1"][data-col="1"]'));
     document.querySelector(`.fc-table-menu [aria-label="${ui("经典 绿", "Classic Green")}"]`).click();
     equal(findNode(id).folio.cellBg[1][1], "#45A66A", "cell palette replaced the card color or chose the wrong cell");
     equal(findNode(id).color, "6", "cell palette disturbed the card fill");
@@ -1943,7 +1949,8 @@ async function exerciseBoard() {
     clickAdder("column");
     equal([grid().length, grid()[0].length], [3, 3], "quick add did not append both axes");
     equal(session.doc.undoStack.length, 3, "edge additions were not individual edits");
-    table.querySelector(".fc-table-more").click();
+    check(!table.querySelector(".fc-table-more"), "the table still has its own options button");
+    rightClick(table.querySelector('[data-row="0"][data-col="0"]'));
     const [first, second] = [...document.querySelectorAll(".fc-table-menu > button")];
     const a = first.getBoundingClientRect(), b = second.getBoundingClientRect();
     check(a.left === b.left && b.top >= a.bottom, "table menu is not a vertical action list");
@@ -1975,7 +1982,7 @@ async function exerciseBoard() {
     const manual = size();
     check(manual[0] > initial[0], "table did not widen");
     for (const font of [24, 10, 64, 10]) {
-      frame(id).querySelector(".fc-table-more").click();
+      rightClick(frame(id).querySelector('[data-row="0"][data-col="0"]'));
       const field = document.querySelector('.fc-table-menu input[type="number"]');
       field.value = String(font);
       field.dispatchEvent(new Event("change", { bubbles: true }));
@@ -2875,6 +2882,161 @@ async function exerciseBoard() {
     equal(selectedIds(), ["outer"], "dragging the card of a picked group changed the selection");
     check(board.items.get("outer").node.x > 0 && board.items.get("n").node.x - board.items.get("outer").node.x === 100,
       "dragging the card of a picked group did not move the group whole");
+  });
+
+  await scenario("a right click inside groups or a container acts on the outermost one first, and offers its fit", () => {
+    const { board, host, session } = mount({ nodes: [
+      group("outer", 0, 0, 520, 420, "Outer"), group("inner", 40, 60, 320, 280, "Inner"), note("n", 100, 140, "卡片"),
+      { ...group("c", 700, 0, 260, 600, "Container"), folio: { kind: "column" } },
+      { ...note("t", 712, 56, "| a | b |\n| --- | --- |\n| 1 | 2 |"), width: 236, folio: { kind: "table" } },
+    ], edges: [] });
+    const menu = () => host.querySelector(".fc-tool-popover.fc-context-menu");
+    const labels = () => [...menu().querySelectorAll("button.fc-context-choice")].map((b) => b.firstChild?.nextSibling?.textContent || b.textContent);
+    const fitLabel = ui("适应内容大小", "Fit to content");
+    rightClick(frame("n"));
+    equal(selectedIds(), ["outer"], "the first right click did not pick the outer group");
+    check(menu()?.getAttribute("aria-label") === ui("卡片菜单", "Card menu") && labels().includes(fitLabel), "a group's menu has no fit to content: " + labels());
+    key("Escape");
+    rightClick(frame("n"));
+    equal(selectedIds(), ["outer"], "a second right click went in");
+    board.select(["inner"]);
+    rightClick(frame("n"));
+    equal(selectedIds(), ["inner"], "a right click left the entered group");
+    key("Escape");
+    // A table in a container: the container's menu, not the table's own, until the table is picked.
+    board.select([]);
+    const cell = frame("t").querySelector('[data-row="1"][data-col="1"]');
+    rightClick(cell);
+    equal(selectedIds(), ["c"], "a right click in a container did not pick the container");
+    check(!document.querySelector(".fc-table-menu") && labels().includes(fitLabel), "the container's menu did not open with fit to content");
+    // Fit closes the stretched container round its card, one undo step.
+    const depth = session.doc.undoStack.length;
+    [...menu().querySelectorAll("button.fc-context-choice")].find((b) => b.textContent.startsWith(fitLabel)).click();
+    equal(findNode("c").height, 44 + 12 + findNode("t").height + 12, "fit did not close the container round its card");
+    equal(session.doc.undoStack.length, depth + 1, "fitting the container took more than one step");
+    board.select(["t"]);
+    rightClick(cell);
+    check(document.querySelector(".fc-table-menu"), "a picked table did not open its own menu");
+    key("Escape", {}, document.querySelector(".fc-table-menu button"));
+  });
+
+  await scenario("a double click picks the topmost card under the pointer however deep, and a text card goes on to edit", () => {
+    const { board } = mount({ nodes: [
+      group("g1", 0, 0, 700, 560, "一"), group("g2", 30, 60, 640, 470, "二"), group("g3", 60, 120, 580, 380, "三"),
+      note("n", 100, 180, "卡片"), note("low", 400, 180, "下层"), note("top", 440, 220, "上层"),
+    ], edges: [] });
+    const doubleClick = (p, options = {}) => {
+      selectAt(p, options);
+      selectAt(p, options);
+      const target = document.elementFromPoint(p.x, p.y);
+      target.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, detail: 2, ...options }));
+      return target;
+    };
+    const editing = (id) => frame(id).querySelector("textarea, [data-editing='true'], .folio-live-editor");
+    doubleClick(point(frame("n")));
+    equal(selectedIds(), ["n"], "a double click three groups deep did not pick the card");
+    check(editing("n"), "the double-clicked text card did not start editing");
+    key("Escape");
+    board.select([]);
+    // Two cards on top of each other: the one drawn on top.
+    const r = frame("top").getBoundingClientRect(), under = frame("low").getBoundingClientRect();
+    doubleClick({ x: (r.left + under.right) / 2, y: (r.top + under.bottom) / 2 });
+    equal(selectedIds(), ["top"], "a double click where two cards overlap did not pick the top one");
+    key("Escape");
+    board.select([]);
+    // On the body of the innermost group, away from its cards: that group.
+    const g3 = frame("g3").getBoundingClientRect();
+    doubleClick({ x: g3.left + 20, y: g3.bottom - 20 });
+    equal(selectedIds(), ["g3"], "a double click on a nested group's body did not pick that group");
+    // A modifier keeps the usual multiple selection rules.
+    board.select(["g1"]);
+    const p = point(frame("n"));
+    document.elementFromPoint(p.x, p.y).dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, detail: 2, shiftKey: true }));
+    check(selectedIds().includes("g1"), "Shift+double click replaced the selection: " + selectedIds());
+    key("Escape");
+  });
+
+  await scenario("group titles leave room in the group round them and grow only into free space when zoomed out", () => {
+    const { board } = mount({ nodes: [
+      group("inner", 100, 120, 260, 160, "Inner"), note("n", 130, 160, "卡片"),
+      note("above", 700, 0, "上方"), group("near", 650, 130, 300, 160, "Near"),
+      note("side", 1360, 0, "右上"), group("free", 1100, 110, 400, 160, "F"),
+    ], edges: [] });
+    // Grouping a titled group leaves its title clear of the new group's edge.
+    board.select(["inner"]);
+    board.group();
+    const [outerId] = selectedIds();
+    const outer = findNode(outerId);
+    equal([outer.x, outer.y], [100 - 24, 120 - 29 - 24], "the new group did not take in the inner title");
+    // Fitting a group does the same.
+    board.select([outerId]);
+    board.fitSelectedToContent();
+    equal(findNode(outerId).y, 120 - 29 - 24, "fit to content cut into the inner title");
+    const rect = (id, sel = "") => (sel ? frame(id).querySelector(sel) : frame(id)).getBoundingClientRect();
+    check(rect("inner", ".folio-group-label").top >= rect(outerId).top + 1, "the inner title touches the outer edge at 100%");
+    board.select([]);
+    board.camera = { x: 20, y: 300, z: 0.25 };
+    board.transform();
+    board.applyZoomStyles();
+    const font = (id) => parseFloat(getComputedStyle(frame(id).querySelector(".folio-group-title")).fontSize);
+    check(rect("inner", ".folio-group-title").top >= rect(outerId).top - 0.5, "zoomed out, the inner title crossed the outer edge");
+    check(font(outerId) > 50, "a title with room did not grow: " + font(outerId));
+    check(rect("near", ".folio-group-title").top >= rect("above").bottom - 0.5, "zoomed out, a title grew into the card above it");
+    check(font("near") >= 18.3, "a title with little room shrank below its size: " + font("near"));
+    check(font("free") > 50, "a card above and to the right of a short title stopped it growing: " + font("free"));
+    board.camera = { x: 0, y: 0, z: 1 };
+    board.transform();
+    board.applyZoomStyles();
+  });
+
+  await scenario("the toolbar over a group, or a card near its top, keeps off the group's title", () => {
+    const { board } = mount({ nodes: [group("g", 0, 200, 400, 300, "Group title"), note("n", 30, 230, "卡片")], edges: [] });
+    const overlaps = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+    for (const z of [1, 0.4]) {
+      board.camera = { x: 40, y: 40, z };
+      board.transform();
+      board.applyZoomStyles();
+      for (const id of ["g", "n"]) {
+        board.select([id]);
+        const bar = board.contextToolbar.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(frame("g").querySelector(".folio-group-label"));
+        check(!board.contextToolbar.hidden && !overlaps(bar, range.getBoundingClientRect()),
+          "the toolbar for " + id + " covers the group title at zoom " + z);
+      }
+    }
+    board.camera = { x: 0, y: 0, z: 1 };
+    board.transform();
+    board.applyZoomStyles();
+  });
+
+  await scenario("a picture's magnifier opens the viewer without picking it, also inside a group", async () => {
+    const sheet = document.createElement("canvas");
+    sheet.width = 200;
+    sheet.height = 100;
+    sheet.getContext("2d").fillRect(0, 0, 200, 100);
+    window.testImages = { "Attachments/photo.png": sheet.toDataURL() };
+    try {
+      const { board, host } = mount({ nodes: [
+        group("g", 0, 0, 300, 220, "Group"),
+        { id: "p", type: "file", file: "Attachments/photo.png", x: 40, y: 40, width: 200, height: 100 },
+        { id: "q", type: "file", file: "Attachments/photo.png", x: 400, y: 40, width: 200, height: 100 },
+      ], edges: [] });
+      for (const id of ["p", "q"]) {
+        board.select([]);
+        const zoom = frame(id).querySelector(".folio-media-zoom");
+        const at = point(zoom);
+        const init = { bubbles: true, cancelable: true, pointerId: 1, button: 0, clientX: at.x, clientY: at.y };
+        zoom.dispatchEvent(new PointerEvent("pointerdown", { ...init, buttons: 1 }));
+        zoom.dispatchEvent(new PointerEvent("pointerup", { ...init, buttons: 0 }));
+        zoom.dispatchEvent(new MouseEvent("click", { ...init, detail: 1 }));
+        check(host.querySelector(".fc-viewer"), "the magnifier of " + id + " did not open the viewer");
+        equal(selectedIds(), [], "the magnifier of " + id + " picked something");
+        board.closeViewer();
+      }
+    } finally {
+      delete window.testImages;
+    }
   });
 
   await scenario("text settles on its rendered height after editing, and its group follows (F-06, F-19)", async () => {

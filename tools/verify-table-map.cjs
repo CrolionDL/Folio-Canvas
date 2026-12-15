@@ -184,7 +184,8 @@ async function exercise(expectedPath, fixtures, requested) {
       return query(".fc-table-editor");
     };
     function menu(action) {
-      query(".fc-table-more").click();
+      // The table's options open from its context menu, or Shift+F10 on the table.
+      query(".fc-table-card").dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "F10", shiftKey: true }));
       if (action) button(action, ".fc-table-menu button", document);
     }
     function checkFit(context) {

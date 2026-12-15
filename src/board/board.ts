@@ -4,7 +4,7 @@ import { isBlankText } from "../cards/appearance.ts";
 import { renderCard } from "../cards/render.ts";
 import { renderTable } from "../cards/table/editor.ts";
 import { columnContents, layoutColumns } from "../layout/columns.ts";
-import { fitGroups, groupMembers } from "../layout/groups.ts";
+import { fitGroups, groupMembers, titleRoom } from "../layout/groups.ts";
 import { type ShapeGeometry as Route, routeEdges } from "../layout/routing.ts";
 import { fitSize, measureMedia, mediaKind } from "../media/attachments.ts";
 import type { Box, CardData, TextKind, CanvasData, CanvasEdge, CanvasNode, Flip, Point, Rect } from "../types/canvas.ts";
@@ -317,6 +317,7 @@ class Board {
         return;
       }
       if (this.columnDoubleClick(e)) return;
+      this.pickOnDoubleClick(e);
       const kind = this.prefs.doubleClick;
       if ((e.target === this.stage || e.target === this.world) && kind !== "none")
         this.add(TEXT_CREATE_KINDS.includes(kind) ? kind : "note", this.point(e));
@@ -847,6 +848,18 @@ class Board {
           if (this.space) return;
           if (this.pressCard(n.id, e)) e.stopPropagation();
         });
+        // A right click picks what a left press would: inside groups or a container, the outermost
+        // one not yet entered. Caught on the way down, so a card's own menu (a table's, a calendar
+        // day's) waits until the card itself is picked.
+        el.addEventListener("contextmenu", (e) => {
+          if (e.defaultPrevented || isInput(e.target) || this.selected.has(n.id)) return;
+          const pick = this.outerPick(n.id, {});
+          if (pick === n.id) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!this.selected.has(pick)) this.select([pick]);
+          this.rightMenu(e);
+        }, { capture: true });
         el.addEventListener("contextmenu", (e) => {
           if (e.defaultPrevented || isInput(e.target)) return;
           e.preventDefault();
@@ -982,6 +995,7 @@ class Board {
         this.items.delete(id);
         this.selected.delete(id);
       }
+    this.paintTitleRooms();
     if (this.connectionStart && !this.connectionStart.free && !alive.has(this.connectionStart.id)) this.setConnectionMode(false);
     else if (this.connecting) this.clearConnectionPreview();
     this.stage.classList.toggle("has-multi-selection", this.selected.size > 1);
@@ -989,6 +1003,32 @@ class Board {
     if (!this.mapPanel.hidden) this.map.update();
     this.renderContext();
     if (!this.searchPanel.hidden) this.updateSearch();
+  }
+  /**
+   * Zoomed out, a group's title grows to stay readable (.folio-group-title in cards.css), but no
+   * further than the room over it: it stops short of a card above and of the group around it.
+   */
+  paintTitleRooms() {
+    for (const item of this.items.values()) {
+      const n = item.node;
+      if (n.type !== "group" || n.folio?.kind === "column") continue;
+      const room = titleRoom(this.nodes, n, () => this.labelEm(item.el));
+      const value = Number.isFinite(room) ? Math.max(0, Math.floor(room)) + "px" : "";
+      if (item.el.style.getPropertyValue("--fc-title-max") === value) continue;
+      if (value) item.el.style.setProperty("--fc-title-max", value);
+      else item.el.style.removeProperty("--fc-title-max");
+    }
+  }
+  /** How wide a group's label is, in ems of its own font. */
+  labelEm(frame: HTMLElement) {
+    const label = frame.querySelector<HTMLElement>(".folio-group-label");
+    if (!label?.textContent || !label.offsetWidth) return 0;
+    const font = parseFloat(label.ownerDocument.defaultView?.getComputedStyle(label).fontSize ?? "");
+    // The label is a block as wide as the group: measure its text, and undo the camera's scale.
+    const range = label.ownerDocument.createRange();
+    range.selectNodeContents(label);
+    const scale = label.getBoundingClientRect().width / label.offsetWidth;
+    return font > 0 && scale > 0 ? range.getBoundingClientRect().width / scale / font : 0;
   }
   lines(nodes: CanvasNode[] = this.nodes, moved: Set<string>|null = null) {
     return edgesModule.lines(this, nodes, moved);
@@ -1198,6 +1238,19 @@ class Board {
     this.columnHint.hidden = this.columnPlus.hidden = false;
   }
   /** A double click on a container's free space writes its body, or adds text at that slot. */
+  /**
+   * A double click picks what is under the pointer at once, however deep in groups or a container:
+   * the topmost card there (or the group whose body it is). Caught before the card's own double
+   * click, which goes on as before (a text card or a table starts editing).
+   */
+  pickOnDoubleClick(e: MouseEvent) {
+    const target = e.target as Element | null;
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || isInput(target)
+      || target?.closest?.("[data-canvas-control], .fc-resize")) return;
+    const id = target?.closest?.<HTMLElement>(".fc-frame")?.dataset.id;
+    if (!id || !this.items.has(id) || (this.selected.size === 1 && this.selected.has(id))) return;
+    this.select([id]);
+  }
   columnDoubleClick(e: MouseEvent) {
     const slot = this.columnSlot(e, { end: true });
     if (!slot) return false;

@@ -1849,6 +1849,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     body.addEventListener('pointerdown', (event) => {
       if (ctx.selected || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
       if (ctx.boardOwnsPointer?.() || !when()) return;
+      // A picture's magnifier opens the viewer at once, picked or not, in a group or a container.
+      if ((event.target as Element).closest?.('.folio-media-zoom')) return;
       event.stopPropagation();
       event.preventDefault();
       // The click that ends this press comes right after its pointerup; no later click is touched.

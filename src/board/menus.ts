@@ -111,7 +111,7 @@ export function cardMenu(board: Board, id: string, at: Point) {
   return [
     [
       { label: t("board.zoomToCard"), icon: "fc-fit-selection", key: board.menuKey("fit-selection"), run: () => board.fitSelection() },
-      ...(card ? [{ label: t("board.fitToContent"), icon: "fc-fit-content", key: board.menuKey("fit-content"), run: () => board.fitSelectedToContent() }] : []),
+      { label: t("board.fitToContent"), icon: "fc-fit-content", key: board.menuKey("fit-content"), run: () => board.fitSelectedToContent() },
     ],
     [
       { label: t("board.copy"), icon: "copy", key: "Mod+C", run: () => board.menuCopy(false) },

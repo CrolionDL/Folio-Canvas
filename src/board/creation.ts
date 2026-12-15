@@ -6,11 +6,11 @@ import { newMindmapFields } from "../cards/mindmap/model.ts";
 import { tableFromGrid } from "../cards/table/model.ts";
 import { measureTable } from "../cards/table/surface.ts";
 import { columnContents, columnHeader, columnSlotAt, layoutColumns } from "../layout/columns.ts";
-import { fitGroups } from "../layout/groups.ts";
+import { fitGroups, groupFrame } from "../layout/groups.ts";
 import type { CanvasNode, CardData, Point } from "../types/canvas.ts";
 import { cardIcons } from "../ui/icons.ts";
 import type { Board } from "./board.ts";
-import { type CardFields, type CardSeed, extent, isTextKind, svg, toolIcon, uid } from "./common.ts";
+import { type CardFields, type CardSeed, isTextKind, svg, toolIcon, uid } from "./common.ts";
 
 export function cardFields(board: Board, kind: string | CardSeed): CardFields {
   if (typeof kind === "object") return { width: 250, height: 140, ...kind };
@@ -141,7 +141,7 @@ export function insertCard(board: Board, n: CanvasNode, select: boolean, center?
 
 export function group(board: Board) {
   const members = board.nodes.filter((n) => board.selected.has(n.id)),
-    r = extent(members);
+    r = groupFrame(members);
   if (!r) return board.add("group");
   const id = uid();
   board.commitNodes((d) => {
@@ -149,10 +149,7 @@ export function group(board: Board) {
       id,
       type: "group",
       label: t("board.group"),
-      x: r.x - 24,
-      y: r.y - 24,
-      width: r.w + 48,
-      height: r.h + 48,
+      ...r,
     });
   });
   board.select([id]);

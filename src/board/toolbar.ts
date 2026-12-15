@@ -297,7 +297,7 @@ export function positionContext(board: Board) {
   const width = toolbar.offsetWidth;
   const height = toolbar.offsetHeight;
   const center = (Math.max(0, left) + Math.min(w, right)) / 2;
-  const above = top - gap - height;
+  let above = top - gap - height;
   // Under a picked container hangs its add-text tab: below, the toolbar goes past it.
   const tab = !r && board.columnTab && !board.columnTab.hidden ? board.columnTab.getBoundingClientRect().height + 8 : 0;
   const below = bottom + gap + tab;
@@ -315,6 +315,15 @@ export function positionContext(board: Board) {
     x: clamp(left, lowX, Math.max(lowX, highX)),
     y: clamp(top, lowY, Math.max(lowY, highY)),
   });
+  // Above a card, the toolbar goes over the titles of the groups round it (and of a picked group)
+  // rather than on them: zoomed out those titles grow over the edge they sit on.
+  if (!mark) {
+    const x = place(center - width / 2, 0).x;
+    for (const title of groupTitlesOver(board)) {
+      if (title.right > x && title.left < x + width && title.bottom > above && title.top < above + height)
+        above = title.top - gap - height;
+    }
+  }
   const nominal = place(center - width / 2, above >= pad ? above : below);
   const location = !r ? nominal : board.edgeToolbarPosition(nominal, [
     place(center - width / 2, above), place(center - width / 2, below),
@@ -322,6 +331,34 @@ export function positionContext(board: Board) {
   ], width, height, r, place);
   toolbar.style.left = location.x + "px";
   toolbar.style.top = location.y + "px";
+}
+
+/**
+ * Where the text of the titles of the picked groups, and of the groups round the picked cards, is
+ * drawn: in stage coordinates, the lowest first.
+ */
+function groupTitlesOver(board: Board) {
+  const ids = new Set<string>();
+  for (const id of board.selected) {
+    if (board.items.get(id)?.node.type === "group") ids.add(id);
+    for (const outer of board.groupChain(id)) ids.add(outer);
+  }
+  const stage = board.stage.getBoundingClientRect();
+  const boxes: { left: number, right: number, top: number, bottom: number }[] = [];
+  for (const id of ids) {
+    const title = board.items.get(id)?.el.querySelector<HTMLElement>(".folio-group-title");
+    const label = title?.querySelector(".folio-group-label");
+    if (!title || !label?.textContent) continue;
+    const range = board.dom.createRange();
+    range.selectNodeContents(label);
+    const text = range.getBoundingClientRect(), box = title.getBoundingClientRect();
+    if (!text.width) continue;
+    boxes.push({
+      left: text.left - stage.left, right: Math.min(text.right, box.right) - stage.left,
+      top: box.top - stage.top, bottom: box.bottom - stage.top,
+    });
+  }
+  return boxes.sort((a, b) => b.bottom - a.bottom);
 }
 
 /**

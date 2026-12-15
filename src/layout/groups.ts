@@ -1,9 +1,76 @@
-import type { CanvasNode } from "../types/canvas.ts";
+import type { CanvasNode, Rect } from "../types/canvas.ts";
 import { boundsOf, center, contains, containsRect, isRect } from "./geometry.ts";
 
 type FitOptions = { quiet?: boolean, movedIds?: Iterable<string> };
 type GroupFitState = { members: Set<string>, affected: boolean };
 const GROUP_GAP = 24;
+/* A group's title sits over its top edge (.folio-group-title in cards.css): text 1.15 times the
+   card's font size (Obsidian's text size, 16px by default) on a 1.3 line, with 5px under it. */
+const TITLE_SCALE = 1.15;
+const TITLE_LINE = 1.3;
+const TITLE_PAD = 5;
+const TITLE_INSET = 4;
+const DEFAULT_FONT = 16;
+/* Zoomed out, the title grows to stay 14px on screen, up to zoom .2: at most 70px. */
+const TITLE_MAX_FONT = 70;
+/* What the grown title keeps clear of whatever is above it. */
+const TITLE_CLEAR = 4;
+
+/** The labelled plain group's title, as tall as it is drawn at 100% zoom; 0 for any other node. */
+function groupTitleHeight(node: CanvasNode): number {
+  if (node.type !== "group" || node.folio?.kind === "column" || typeof node.label !== "string" || !node.label) return 0;
+  const size = node.folio?.fontSize;
+  const font = typeof size === "number" && size >= 8 && size <= 144 ? size : DEFAULT_FONT;
+  return Math.ceil(Math.max(font * TITLE_SCALE, 14) * TITLE_LINE + TITLE_PAD);
+}
+
+/** The bounds of `nodes` with the titles over their groups, which a group around them must take in. */
+function titledBounds(nodes: CanvasNode[]): Rect | null {
+  return boundsOf(nodes.map(node => {
+    const title = isRect(node) ? groupTitleHeight(node) : 0;
+    return title ? { ...node, y: node.y - title, height: node.height + title } : node;
+  }));
+}
+
+/** The frame of a group drawn around `nodes`: their titled bounds and a margin on every side. */
+function groupFrame(nodes: CanvasNode[]): Rect | null {
+  const bounds = titledBounds(nodes);
+  return bounds && {
+    x: bounds.x - GROUP_GAP,
+    y: bounds.y - GROUP_GAP,
+    width: bounds.width + 2 * GROUP_GAP,
+    height: bounds.height + 2 * GROUP_GAP,
+  };
+}
+
+/**
+ * The largest font a group's title can grow to before it reaches something above it: the bottom of
+ * a card over it, or the top edge of a group or container around it. Only what lies over the
+ * title's text counts; `em` is the width of the label in ems (0 when unknown: the whole width),
+ * or a function giving it, asked only when a card starts to the right of the title's start.
+ * Infinity when nothing stops it short of its largest size.
+ */
+function titleRoom(nodes: CanvasNode[], group: CanvasNode, em: number | (() => number)): number {
+  if (group.type !== "group" || group.folio?.kind === "column" || !isRect(group)) return Infinity;
+  const left = group.x, right = group.x + group.width;
+  let cap = Infinity;
+  for (const other of nodes) {
+    if (other === group || other.id === group.id || !isRect(other)) continue;
+    if (other.x >= right || other.x + other.width <= left) continue;
+    let line: number;
+    if (other.y <= group.y && containsRect(other, group)) line = other.y;
+    else if (other.y + other.height <= group.y) line = other.y + other.height;
+    else continue;
+    const fits = (group.y - line - TITLE_PAD - TITLE_CLEAR) / TITLE_LINE;
+    if (fits >= TITLE_MAX_FONT) continue;
+    // The label stops short of a card that starts to its right while its text is small enough.
+    const offset = other.x - left - TITLE_INSET;
+    if (offset > 0 && typeof em === "function") em = em();
+    const reach = offset > 0 && typeof em === "number" && em > 0 ? offset / em : 0;
+    cap = Math.min(cap, Math.max(fits, reach));
+  }
+  return cap;
+}
 
 function geometricallyInside(group: CanvasNode, node: CanvasNode): boolean {
   if (!isRect(group) || !isRect(node) || group.id === node.id) return false;
@@ -122,13 +189,9 @@ function fitGroups(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedI
 
     const index = (indexes.get(id) as number);
     const node = afterNodes[index];
-    const bounds = boundsOf([...group.members].map(member => afterNodes[(indexes.get(member) as number)]));
-    const dimensions: Record<string, number> = bounds ? {
-      x: bounds.x - GROUP_GAP,
-      y: bounds.y - GROUP_GAP,
-      width: bounds.width + 2 * GROUP_GAP,
-      height: bounds.height + 2 * GROUP_GAP
-    } : { width: Math.min(node.width, 200), height: Math.min(node.height, 100) };
+    const frame = groupFrame([...group.members].map(member => afterNodes[(indexes.get(member) as number)]));
+    const dimensions: Record<string, number> = frame ? { ...frame }
+      : { width: Math.min(node.width, 200), height: Math.min(node.height, 100) };
     const resized = Object.keys(dimensions).some(key => node[key] !== dimensions[key]);
     const fittedGroup = resized ? { ...node, ...dimensions } : node;
     // A member can enlarge the frame past an unchanged neighbour. Keep that
@@ -145,4 +208,4 @@ function fitGroups(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedI
   return afterNodes;
 }
 
-export { fitGroups, groupMembers, remapGroupExclusions };
+export { fitGroups, groupFrame, groupMembers, groupTitleHeight, remapGroupExclusions, titleRoom };

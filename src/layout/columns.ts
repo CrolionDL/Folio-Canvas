@@ -59,6 +59,13 @@ function columnContents(nodes: CanvasNode[]): Map<string, CanvasNode[]> {
   return byColumn;
 }
 
+/** The height a container takes for its body band and the cards stacked in it. */
+function columnStackHeight(nodes: CanvasNode[], column: CanvasNode): number {
+  const members = columnContents(nodes).get(column.id) ?? [];
+  const stack = members.reduce((sum, node) => sum + node.height + COLUMN_GAP, COLUMN_GAP);
+  return Math.max(COLUMN_MIN_HEIGHT, columnHeader(column) + stack);
+}
+
 function columnDropTarget(nodes: CanvasNode[], movingIds: Iterable<string>, x: number, y: number): DropTarget | null {
   const moving: Set<string> = new Set(movingIds);
   if (!nodes.some(node => moving.has(node.id) && node.type !== "group" && isRect(node))) return null;
@@ -125,4 +132,4 @@ function layoutColumns(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], chan
   return changed;
 }
 
-export { columnBodyHeight, columnContents, columnDropTarget, columnHeader, columnSlotAt, layoutColumns };
+export { columnBodyHeight, columnContents, columnDropTarget, columnHeader, columnSlotAt, columnStackHeight, layoutColumns };

@@ -2,8 +2,8 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { columnBodyHeight, columnDropTarget, columnHeader, columnSlotAt, layoutColumns } = require("../src/layout/columns.ts");
-const { fitGroups, groupMembers, remapGroupExclusions } = require("../src/layout/groups.ts");
+const { columnBodyHeight, columnDropTarget, columnHeader, columnSlotAt, columnStackHeight, layoutColumns } = require("../src/layout/columns.ts");
+const { fitGroups, groupFrame, groupMembers, groupTitleHeight, remapGroupExclusions, titleRoom } = require("../src/layout/groups.ts");
 const { nodeAt } = require("../src/layout/geometry.ts");
 const { routeEdges } = require("../src/layout/routing.ts");
 const { clampCenter, minimapMapping, mountMinimap } = require("../src/board/minimap.ts");
@@ -481,4 +481,52 @@ test("one card above several below: elbows leave its bottom, symmetric and witho
   const wide = [rect("a", -200, 260, 200, 120), rect("c", 840, 260, 200, 120)];
   const wideRoutes = routeEdges([source, ...wide], wide.map(t => edge("e" + t.id, "s", t.id, { folio: { route: "elbow" } })));
   for (const t of wide) assert.ok(bends(wideRoutes.get("e" + t.id).samples) <= 2);
+});
+
+test("a group round a titled group takes its title in; containers and untitled groups have none", () => {
+  const titled = { ...group("inner", 100, 120, 200, 100), label: "Inner" };
+  assert.equal(groupTitleHeight(titled), 29);
+  assert.equal(groupTitleHeight({ ...titled, folio: { fontSize: 32 } }), Math.ceil(32 * 1.15 * 1.3 + 5));
+  assert.equal(groupTitleHeight({ ...titled, label: "" }), 0);
+  assert.equal(groupTitleHeight({ ...titled, folio: { kind: "column" } }), 0);
+  assert.equal(groupTitleHeight(rect("n", 0, 0, 10, 10, { label: "x" })), 0);
+  assert.deepEqual(groupFrame([titled, rect("n", 400, 300, 50, 50)]), { x: 76, y: 120 - 29 - 24, width: 398, height: 350 - 91 + 48 });
+  assert.equal(groupFrame([]), null);
+
+  // Fitting the outer group after its titled member moves keeps the title inside.
+  const outer = { ...group("outer", 76, 67, 248, 177), label: "Outer" };
+  const before = [outer, titled];
+  const after = fitGroups(before, [outer, { ...titled, x: 110 }], ["inner"]);
+  assert.deepEqual([after[0].x, after[0].y], [86, 120 - 29 - 24]);
+});
+
+test("a title grows only into the room over its text: under cards above it and inside the group round it", () => {
+  const g = { ...group("g", 0, 100, 400, 100), label: "G" };
+  assert.equal(titleRoom([g], g, 1), Infinity);
+  // A card 40 above: the title's line and padding fit in what is left.
+  const above = rect("a", -20, 0, 100, 60);
+  assert.equal(titleRoom([above, g], g, 1), (40 - 5 - 4) / 1.3);
+  // Far enough above, it does not count; nor does one beside the group or overlapping it.
+  assert.equal(titleRoom([rect("far", 50, -200, 100, 100), rect("beside", 500, 0, 100, 90), rect("over", 300, 90, 50, 50), g], g, 1), Infinity);
+  // Over the group's right part, it limits only a title long enough to reach it.
+  const right = rect("r", 300, 0, 100, 60);
+  assert.equal(titleRoom([right, g], g, 1), (300 - 4) / 1);
+  assert.equal(titleRoom([right, g], g, 10), 296 / 10);
+  assert.equal(titleRoom([right, g], g, 20), (40 - 5 - 4) / 1.3);
+  let asked = 0;
+  titleRoom([above, g], g, () => ++asked);
+  assert.equal(asked, 0, "the label was measured for a card that starts left of it");
+  assert.equal(titleRoom([right, g], g, () => ++asked), 296 / 1);
+  assert.equal(asked, 1);
+  // Inside a group, the title stays under that group's top edge.
+  const outer = group("o", -24, 47, 448, 200);
+  assert.equal(titleRoom([outer, g], g, 1), (53 - 5 - 4) / 1.3);
+  assert.equal(titleRoom([g], { ...g, folio: { kind: "column" } }, 1), Infinity);
+});
+
+test("a container's fitted height is its header and its cards stacked", () => {
+  const column = group("c", 0, 0, 200, 900, "column");
+  const nodes = [column, rect("a", 12, 56, 176, 60), rect("b", 12, 128, 176, 40)];
+  assert.equal(columnStackHeight(nodes, column), 44 + 12 + 60 + 12 + 40 + 12);
+  assert.equal(columnStackHeight([column], column), 100);
 });

@@ -139,7 +139,9 @@
   bottom: 100%;
   padding: 0 4px 5px;
   color: inherit;
-  font-size: max(calc(var(--folio-card-font-size, var(--font-text-size, 16px)) * 1.15), calc(14px / max(var(--fc-zoom, 1), .2)));
+  /* Zoomed out it grows to stay 14px on screen, but only as far as the room over it allows
+     (--fc-title-max, set by the board): never into a card above or past the group around it. */
+  font-size: max(calc(var(--folio-card-font-size, var(--font-text-size, 16px)) * 1.15), min(calc(14px / max(var(--fc-zoom, 1), .2)), var(--fc-title-max, 70px)));
   font-weight: 650;
   line-height: 1.3;
   white-space: nowrap;

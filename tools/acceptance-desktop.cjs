@@ -530,7 +530,8 @@ async function exercise(expectedPath, canonicalMixed, only) {
         .map(item => item.textContent.trim()));
     }
     function menu(label) {
-      query(".fc-table-more").click();
+      // The table's options open from its context menu, or Shift+F10 on the table.
+      query(".fc-table-card").dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "F10", shiftKey: true }));
       if (label) button(label, ".fc-table-menu button", document);
     }
     function choose(row, col, mods) { return clickAt(point(cell(row, col)), mods); }
