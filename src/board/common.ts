@@ -5,6 +5,8 @@ import type { CanvasData, CanvasEdge, CanvasNode, EdgeRoute, MindmapTopic, Point
 import type { PointerLike } from "../types/card.ts";
 import type { ViewWindow } from "../types/host.ts";
 import type { Preferences } from "../types/preferences.ts";
+import type { CanvasTheme } from "./theme-scope.ts";
+import { classicColor } from "../ui/color-controls.ts";
 import { optionStrip } from "../ui/controls.ts";
 import { drawIcon } from "../ui/icons.ts";
 import { resolveShortcuts, scopeBindings } from "./shortcuts.ts";
@@ -109,6 +111,8 @@ const JOIN_DISTANCE = 48;
 const MORE_TOOLS = ["sticky", "callout", "checklist", "swatch", "file", "link"];
 const DEFAULT_PREFERENCES: Preferences = {
   language: "auto",
+  colorScheme: "folio",
+  canvasTheme: "system",
   grid: "dots", snap: false, gridSize: 20, background: "",
   doubleClick: "note", pasteText: "note", blankDrag: "select", hiddenTools: null,
   fontSize: 16, edgeRoute: "", arrangeGap: 20,
@@ -129,6 +133,25 @@ const BOARD_BACKGROUNDS = () => [
   ["green", t("board.mint"), "color-mix(in srgb, #4fae8a 10%, var(--background-primary))"],
   ["rose", t("board.palePink"), "color-mix(in srgb, #d97a8f 9%, var(--background-primary))"],
 ];
+/**
+ * The canvas theme: light or dark for the canvas alone, or the mode Obsidian shows (which itself may
+ * follow the system).
+ */
+function themeStrip(parent: HTMLElement, value: CanvasTheme, onChange: (theme: CanvasTheme) => void) {
+  const looks: [CanvasTheme, string, string][] = [
+    ["system", t("board.themeSystem"), "linear-gradient(135deg, #ffffff 50%, #1c1c1c 50%)"],
+    ["light", t("board.themeLight"), "#ffffff"],
+    ["dark", t("board.themeDark"), "#1c1c1c"],
+  ];
+  return optionStrip(parent, {
+    title: t("board.canvasTheme"), field: "canvasTheme", value: value || "system", tiles: true,
+    options: looks.map(([key, text, css]) => ({
+      value: key, label: key === "system" ? t("board.themeSystemHelp") : text, text,
+      art: (el: HTMLElement) => { el.createDiv({ cls: "fc-ground-swatch fc-theme-swatch" }).style.background = css; },
+    })),
+    onChange,
+  });
+}
 /** The Background color choice: a swatch for each ground, and a colour of the user's own. */
 function backgroundStrip(parent: HTMLElement, value: string, onChange: (color:string)=>void) {
   const custom = /^#[0-9a-f]{6}$/i.test(value) ? value : "";
@@ -329,23 +352,10 @@ function toolIcon(el: Element, name?: string): void {
   if (!mark.firstChild) mark.dataset.fallback = iconFallbacks[name] || "·";
 }
 
-const inks = [
-  "#D6D9DF",
-  "#C4C8D0",
-  "#AFC4D8",
-  "#B0C9B8",
-  "#C2B7D6",
-  "#D8C5AB",
-  "#595959",
-];
-const classic = [
-  "#e76a68",
-  "#e49249",
-  "#c7ae48",
-  "#58a771",
-  "#48a5a8",
-  "#a37dd5",
-];
+/** Line colours 1–6 of the soft palette, then graphite: scheme variables, so each mode has its own shade. */
+const inks = [1, 2, 3, 4, 5, 6].map((n) => `var(--folio-soft-line-${n})`).concat("var(--folio-edge-line)");
+/** Line colours 1–6 of the classic palette: the same classic colours the cards use. */
+const classic = [1, 2, 3, 4, 5, 6].map(classicColor);
 function extent(nodes: CanvasNode[]) {
   if (!nodes.length) return null;
   const x = Math.min(...nodes.map((n) => n.x)),
@@ -362,7 +372,7 @@ function hasNodeList(data: CanvasData): data is CanvasWithNodes {
 }
 
 export {
-  allEdges, alongPath, arrangeCommands, arrows, backgroundStrip, boardBackground, boardShortcuts,
+  allEdges, alongPath, arrangeCommands, arrows, backgroundStrip, boardBackground, boardShortcuts, themeStrip,
   canScrollWithin, scrollsAlong, clamp, classic, clipboardType, creationTools, DEFAULT_PREFERENCES, endNode, extent,
   hasNodeList, inks, isEdgeRoute, isInput, isTextKind, JOIN_DISTANCE, LIVE_ZOOM, matchesSearch,
   mergeNoteText, MORE_TOOLS, noteAt, placementType, routingKey, svg, TEXT_CREATE_KINDS, TEXT_FIT_KINDS,

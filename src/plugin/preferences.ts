@@ -15,6 +15,8 @@ function record(value: unknown): value is Record<string, unknown> {
 function valid(key: keyof Preferences, value: unknown) {
   switch (key) {
     case "language": return isLanguageSetting(value);
+    case "colorScheme": return value === "folio" || value === "theme";
+    case "canvasTheme": return value === "system" || value === "light" || value === "dark";
     case "doubleClick": return value === "none" || (typeof value === "string" && isTextKind(value));
     case "pasteText": return typeof value === "string" && isTextKind(value);
     case "grid": return value === "none" || value === "dots" || value === "lines";

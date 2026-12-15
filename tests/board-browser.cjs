@@ -3193,6 +3193,142 @@ async function exerciseBoard() {
     equal([container.label, container.folio.kind], [ui("容器", "Container"), "column"], "container name or stored card type is wrong");
   });
 
+  await scenario("colour scheme: official light and dark shades, and colours from the theme", () => {
+    const { board, host } = mount({
+      nodes: [
+        note("n1", 0, 0, "1", { color: "1" }), note("n2", 130, 0, "2", { color: "2" }),
+        note("n3", 260, 0, "3", { color: "3" }), note("n4", 390, 0, "4", { color: "4" }),
+        note("c1", 0, 120, "c", { color: "1", folio: { kind: "note", palette: "classic" } }),
+        note("graphite", 130, 120, "g", { color: "#595959" }),
+        note("sticky", 260, 120, "s", { folio: { kind: "sticky" } }),
+        note("status", 390, 120, "p", { color: "#CDE4FF", folio: { kind: "note", palette: "folio-v1" } }),
+        { id: "grp", type: "group", x: 520, y: 0, width: 160, height: 120, label: "G" },
+        { id: "kb", type: "text", x: 0, y: 260, width: 700, height: 160, text: "## A\n- [ ] x\n\n## B\n- [ ] y\n\n## C\n\n## D", folio: { kind: "kanban" } },
+      ],
+      edges: [
+        { id: "e-classic", fromNode: "n1", toNode: "n2", color: "1" },
+        { id: "e-soft", fromNode: "n2", toNode: "n3", color: "1", folio: { palette: "light" } },
+        { id: "e-plain", fromNode: "n3", toNode: "n4" },
+      ],
+    });
+    const card = (id) => frame(id).querySelector(".folio-card");
+    const fill = (id) => getComputedStyle(card(id)).backgroundColor;
+    const stroke = (id) => getComputedStyle(host.querySelector(`[data-edge-id="${id}"] path:not(.fc-hit)`)).stroke;
+    const groupLine = () => getComputedStyle(card("grp").querySelector(".folio-card-frame rect")).stroke;
+    const lane = (i) => getComputedStyle(card("kb").querySelectorAll(".folio-kb-col")[i]).getPropertyValue("--kb-tone").trim().toUpperCase();
+    const mode = (dark) => {
+      document.body.classList.toggle("theme-dark", dark);
+      board.applyPreferences();
+      board.refresh();
+    };
+    try {
+      mode(false);
+      equal(fill("n1"), "rgb(255, 255, 255)", "soft white changed in the light mode");
+      equal(fill("n3"), "rgb(233, 240, 247)", "soft mist blue changed in the light mode");
+      equal(fill("sticky"), "rgb(255, 230, 141)", "sticky paper changed in the light mode");
+      equal(groupLine(), "rgb(89, 89, 89)", "group frame changed in the light mode");
+      equal(stroke("e-classic"), "rgb(233, 88, 84)", "classic line 1 is not the classic card red");
+      equal(stroke("e-soft"), "rgb(144, 148, 156)", "soft line 1 is not deep enough to read on white");
+      equal(stroke("e-plain"), "rgb(89, 89, 89)", "default line changed in the light mode");
+      equal(lane(3), "#D97706", "the fourth Kanban lane keeps the pale amber in the light mode");
+
+      mode(true);
+      equal(fill("n1"), "rgb(38, 40, 44)", "soft white stays a white card in the dark mode");
+      equal(fill("n3"), "rgb(41, 54, 70)", "soft mist blue has no dark shade of its own");
+      check(fill("n2") !== fill("n4"), "soft gray and sage look the same in the dark mode");
+      equal(fill("graphite"), "rgb(46, 46, 46)", "graphite turned gray in the dark mode");
+      equal(fill("sticky"), "rgb(79, 68, 34)", "sticky paper glares in the dark mode");
+      equal(getComputedStyle(card("sticky")).color, "rgb(245, 230, 174)", "sticky ink is dark on dark paper");
+      equal(fill("status"), "rgb(31, 53, 80)", "status colour has no dark shade");
+      equal(groupLine(), "rgb(122, 122, 122)", "group frame too faint in the dark mode");
+      equal(stroke("e-plain"), "rgb(138, 138, 138)", "default line too faint in the dark mode");
+      equal(stroke("e-soft"), "rgb(214, 217, 223)", "soft line 1 lost its dark shade");
+      equal(lane(1), "#60A5FA", "Kanban lanes have no dark shade");
+      check(fill("c1") !== "rgb(255, 255, 255)" && !fill("c1").startsWith("rgb(233"), "classic card stopped mixing with the dark ground");
+
+      host.style.setProperty("--color-red", "rgb(10, 20, 30)");
+      host.style.setProperty("--color-blue", "rgb(1, 2, 3)");
+      board.prefs.colorScheme = "theme";
+      board.applyPreferences();
+      equal(host.dataset.folioColors, "theme", "follow theme is not marked on the board");
+      equal(stroke("e-classic"), "rgb(10, 20, 30)", "classic line does not follow the theme's red");
+      equal(lane(1), "RGB(1, 2, 3)", "Kanban lane does not follow the theme's blue");
+      equal(fill("n3"), "rgb(41, 54, 70)", "soft colours should keep the official shades when following the theme");
+      board.prefs.colorScheme = "folio";
+      board.applyPreferences();
+      check(!("folioColors" in host.dataset), "official colours left the theme mark on the board");
+      equal(stroke("e-classic"), "rgb(233, 88, 84)", "classic line kept the theme colour after switching back");
+    } finally {
+      host.style.removeProperty("--color-red");
+      host.style.removeProperty("--color-blue");
+      board.prefs.colorScheme = "folio";
+      board.applyPreferences();
+      mode(false);
+    }
+  });
+
+  await scenario("the canvas takes a light or dark theme of its own, and its floating panels stand off the dark canvas", async () => {
+    const { board, host } = mount({
+      nodes: [note("n3", 0, 0, "3", { color: "3" }), note("plain", 160, 0, "p")],
+      edges: [],
+    });
+    // Obsidian's shape: base colours on the theme classes, the rest derived on body.
+    const obsidian = document.head.appendChild(document.createElement("style"));
+    obsidian.textContent = `.theme-light { --color-base-00: #ffffff; --color-base-20: #f6f6f6; }
+      .theme-dark { --color-base-00: #1c1c1c; --color-base-20: #262626; }
+      body { --background-primary: var(--color-base-00); --background-secondary: var(--color-base-20); }`;
+    const body = document.body.classList;
+    const card = (id) => frame(id).querySelector(".folio-card");
+    const fill = (id) => getComputedStyle(card(id)).backgroundColor;
+    const viewTools = () => getComputedStyle(host.querySelector(".fc-view-tools")).backgroundColor;
+    const theme = (value) => {
+      board.setPreference("canvasTheme", value);
+      board.refresh();
+    };
+    try {
+      body.add("theme-light");
+      theme("system");
+      equal(host.dataset.folioMode, "light", "the canvas does not show Obsidian's light mode");
+      check(!host.classList.contains("theme-dark") && !host.style.getPropertyValue("--background-primary"),
+        "following the system still scopes a theme on the canvas");
+
+      theme("dark");
+      equal([host.dataset.folioMode, host.classList.contains("theme-dark")], ["dark", true], "the canvas did not take the dark theme");
+      equal(getComputedStyle(host).getPropertyValue("--background-primary").trim(), "#1c1c1c", "Obsidian's colours did not turn dark on the canvas");
+      equal(getComputedStyle(document.body).getPropertyValue("--background-primary").trim(), "#ffffff", "the dark canvas darkened the rest of Obsidian");
+      equal(fill("n3"), "rgb(41, 54, 70)", "a soft colour kept its light shade on a dark canvas");
+      equal(viewTools(), "rgb(38, 38, 38)", "the view tools melt into the dark canvas");
+      toolbar(ui("背景", "Background"));
+      const strip = host.querySelector('.fc-tool-popover [data-appearance-field="canvasTheme"]');
+      check(strip, "the background panel has no canvas theme");
+      equal(getComputedStyle(host.querySelector(".fc-tool-popover")).backgroundColor, "rgb(38, 38, 38)", "the background panel melts into the dark canvas");
+      strip.querySelector('[data-value="light"]').click();
+      equal(board.prefs.canvasTheme, "light", "the panel did not set the canvas theme");
+      key("Escape");
+
+      body.remove("theme-light");
+      body.add("theme-dark");
+      await new Promise((resolve) => setTimeout(resolve));
+      equal([host.dataset.folioMode, host.classList.contains("theme-light")], ["light", true], "a light canvas followed Obsidian into the dark");
+      equal(getComputedStyle(host).getPropertyValue("--background-primary").trim(), "#ffffff", "Obsidian's colours did not turn light on the canvas");
+      equal(fill("n3"), "rgb(233, 240, 247)", "a soft colour took its dark shade on a light canvas");
+
+      theme("system");
+      await new Promise((resolve) => setTimeout(resolve));
+      equal(host.dataset.folioMode, "dark", "the canvas does not follow Obsidian's dark mode");
+      check(!host.classList.contains("theme-light") && !host.style.getPropertyValue("--background-primary"),
+        "returning to the system left the canvas's own theme behind");
+      body.remove("theme-dark");
+      await new Promise((resolve) => setTimeout(resolve));
+      equal(host.dataset.folioMode, "light", "the canvas did not follow Obsidian back to light");
+    } finally {
+      board.setPreference("canvasTheme", "system");
+      body.remove("theme-dark", "theme-light");
+      obsidian.remove();
+      board.applyPreferences();
+    }
+  });
+
   await scenario("narrow canvas selection toolbar is screen-sized, clamped and follows all zooms", () => {
     const { board, host, stage } = mount({
       nodes: [note("a", 0, 0, "A"), note("b", 330, 60, "B")],

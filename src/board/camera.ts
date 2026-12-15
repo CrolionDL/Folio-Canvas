@@ -3,7 +3,8 @@ import type { CanvasNode } from "../types/canvas.ts";
 import { art } from "../ui/art.ts";
 import { optionStrip } from "../ui/controls.ts";
 import type { Board } from "./board.ts";
-import { LIVE_ZOOM, backgroundStrip, boardBackground, creationTools, extent } from "./common.ts";
+import { LIVE_ZOOM, backgroundStrip, boardBackground, creationTools, extent, themeStrip } from "./common.ts";
+import { applyCanvasTheme } from "./theme-scope.ts";
 
 export function fit(board: Board, nodes: CanvasNode[]) {
   const w = board.stage.clientWidth,
@@ -34,6 +35,10 @@ export function fit(board: Board, nodes: CanvasNode[]) {
 export function applyPreferences(board: Board) {
   board.paintGrid();
   board.stage.dataset.blankDrag = board.prefs.blankDrag === "pan" ? "pan" : "select";
+  // On the host, so the board's popovers take the same look as its cards.
+  applyCanvasTheme(board.host, board.prefs.canvasTheme);
+  if (board.prefs.colorScheme === "theme") board.host.dataset.folioColors = "theme";
+  else delete board.host.dataset.folioColors;
   for (const [kind, button] of board.creationButtons || []) button.hidden = board.toolHidden(kind);
   const section = (board.toolbar?.querySelector(".fc-tools-create") as HTMLElement | null | undefined);
   if (section) section.hidden = creationTools().every(([kind]) => board.toolHidden(kind));
@@ -81,9 +86,10 @@ export function paintGrid(board: Board) {
   board.gridPainted = { size, position };
 }
 
-/** Background: the board's colour, then its grid (style, pitch) and snapping. */
+/** Background: the canvas theme, the board's colour, then its grid (style, pitch) and snapping. */
 export function gridMenu(board: Board, el: HTMLElement) {
   el.classList.add("fc-background-panel");
+  themeStrip(el, board.prefs.canvasTheme, (value) => board.setPreference("canvasTheme", value));
   backgroundStrip(el, board.prefs.background || "", (value) => board.setPreference("background", value));
   optionStrip(el, {
     title: t("board.grid"), field: "grid", value: board.prefs.grid, tiles: true,

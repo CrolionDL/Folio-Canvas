@@ -4,7 +4,7 @@ import type {
   CanvasNode, MindmapData, MindmapExtra, MindmapSummary, MindmapTopic,
   MindmapTopicStyle, Point, Rect,
 } from "../../types/canvas.ts";
-import { CLASSIC } from "../../ui/color-controls.ts";
+import { CLASSIC, classicColor } from "../../ui/color-controls.ts";
 
 type MindmapFields = import("../../types/canvas.ts").TextCardFields<"mindmap"> & Pick<Rect, "width" | "height">;
 type MapLevel = {
@@ -84,7 +84,7 @@ const VIVID_BRANCHES = ['#C34755', '#C47C22', '#83A337', '#278878', '#4084B5', '
  * (see mapFill); `size` is the unscaled font size. Topic styles still override all of it.
  */
 const mapLevel = (look: Partial<MapLevel>): MapLevel => ({ fill: 'none', border: false, borderColor: 'branch', borderWidth: 1.5, shape: 'rounded', size: 14, bold: false, ...look });
-const CLASSIC_BRANCHES = CLASSIC().map(([, value]) => value);
+const CLASSIC_BRANCHES = CLASSIC().map((_, i) => classicColor(i + 1));
 const MAP_THEME_STYLES: Record<string,{root:MapLevel,l1:MapLevel,l2:MapLevel,rootColor?:string,palette?:string[],line?:string,widths:number[]}> = {
   classic: {
     root: mapLevel({ fill: 'tint', border: true, borderWidth: 2, size: 18, bold: true }),

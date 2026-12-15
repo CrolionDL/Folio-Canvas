@@ -53,7 +53,7 @@ node tools/verify-folder-routing.cjs /path/to/TestVault    # needs no canvas ope
 node tools/verify-paint.cjs /path/to/TestVault [themes]    # needs Python 3 with Pillow
 ```
 
-Each script creates its own temporary canvases and removes them afterwards. Scripts that send keyboard or pointer input need the test vault's window in front, so run them one at a time. `tools/verify-renames.cjs` renames files across a whole vault: run it only in an empty vault made for it. `tools/perf-renames-obsidian.cjs` times reference maintenance in the same kind of vault: it writes thousands of synthetic notes and canvases into one temporary folder, swaps the builds given with `--builds`, keeps the window in front and removes the folder afterwards.
+Each script creates its own temporary canvases and removes them afterwards. Scripts that send keyboard or pointer input need the test vault's window in front, so run them one at a time. `tools/verify-renames.cjs` renames files across a whole vault: run it only in an empty vault made for it. `tools/perf-renames-obsidian.cjs` times reference maintenance in the same kind of vault: it writes thousands of synthetic notes and canvases into one temporary folder, swaps the builds given with `--builds`, keeps the window in front and removes the folder afterwards. `tools/palette-board.cjs "/path/to/TestVault/Colors.canvas"` writes a canvas that shows every slot of the official colour scheme, each with a code to refer to it by; it leaves an existing canvas alone unless given `--force`.
 
 ## File format
 

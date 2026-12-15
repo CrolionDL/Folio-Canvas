@@ -3,7 +3,7 @@ import { appendStroke, drawingText, nearDrawing, newDrawing, setStroke, strokesA
 import { fitGroups } from "../layout/groups.ts";
 import type { CanvasNode } from "../types/canvas.ts";
 import { art } from "../ui/art.ts";
-import { surfaceColors } from "../ui/color-controls.ts";
+import { classicColor, surfaceColors } from "../ui/color-controls.ts";
 import { optionStrip } from "../ui/controls.ts";
 import type { Board } from "./board.ts";
 import { type TrackPointer, JOIN_DISTANCE, clamp, svg, uid } from "./common.ts";
@@ -47,7 +47,7 @@ export function mountPenDock(board: Board) {
   const dot = ink.createSpan({ cls: "fc-pen-ink-dot" });
   const paintInk = () => {
     const color = board.pen.color || "";
-    dot.style.background = /^[1-6]$/.test(color) ? `rgb(var(--canvas-color-${color}))` : color || "var(--text-normal)";
+    dot.style.background = /^[1-6]$/.test(color) ? classicColor(Number(color)) : color || "var(--text-normal)";
   };
   paintInk();
   dock.createDiv({ cls: "fc-pen-sep" });

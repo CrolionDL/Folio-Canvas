@@ -13,7 +13,7 @@ import type { CalendarUi, CardContext, CardUiState, PatchOptions, ToolCommand } 
 import type { ViewWindow } from "../types/host.ts";
 import { art } from "../ui/art.ts";
 import { button, control, element } from "../ui/buttons.ts";
-import { GRAPHITE, surfaceColors } from "../ui/color-controls.ts";
+import { surfaceColors } from "../ui/color-controls.ts";
 import { fullHex, inkOn, nearestColorName, PICKS, randomNamedColor } from "../ui/colors.ts";
 import { optionStrip } from "../ui/controls.ts";
 import { cardTone, inlineEdit, inlineRange, VERSION } from "../ui/palette.ts";
@@ -1183,8 +1183,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const ink = safeColor(node.folio?.fontColor);
     const indicators: (colors:Partial<import("../ui/palette.ts").PaletteRecipe>)=>Record<string,string> = colors => ({
       font: (ink && ink !== 'auto' ? ink : ink === 'auto' || kind === 'text' ? colors.ink : colors.body) || 'var(--text-normal)',
-      color: colors.fill || (kind === 'sticky' ? '#ffe68d' : 'var(--background-primary)'),
-      border: safeColor(node.folio?.borderColor) || (tone && colors.accent) || GRAPHITE,
+      color: colors.fill || (kind === 'sticky' ? 'var(--folio-sticky-fill)' : 'var(--background-primary)'),
+      border: safeColor(node.folio?.borderColor) || (tone && colors.accent) || 'var(--folio-frame-line)',
     });
     const appearance = (type: "color"|"font"|"border", label: string, icon: string) => ({
       paint: indicators(colors)[type], nightPaint: tone && indicators(tone.night)[type],

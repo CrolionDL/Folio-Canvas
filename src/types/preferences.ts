@@ -3,6 +3,10 @@ import type { LanguageSetting } from "../i18n/index.ts";
 export interface Preferences {
   /** Interface language: "auto" follows Obsidian. */
   language: LanguageSetting;
+  /** "folio": the official light and dark colours; "theme": take them from the Obsidian theme. */
+  colorScheme: "folio" | "theme";
+  /** The canvas's own light or dark look; "system" shows the mode Obsidian shows. */
+  canvasTheme: import("../board/theme-scope.ts").CanvasTheme;
   grid: string;
   snap: boolean;
   gridSize: number;

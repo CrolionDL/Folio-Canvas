@@ -64,8 +64,11 @@ const GROUPS: Array<[string, MessageKey, Array<[MessageKey, string, string?]>]> 
     ["color.lime",'9DDF75'],["color.mint",'48D6BA'],["color.clearSky",'68B6FF'],["color.grape",'B495FA']]],
   ['night', "color.night", [["color.charcoal",'282A30'],["color.berryWine",'512D40'],["color.roastedTea",'503427'],["color.darkGold",'494126'],
     ["color.pineForest",'233F35'],["color.deepPool",'193F45'],["color.nightSea",'223552'],["color.twilightPurple",'392F53']]],
-  ['status', "color.status", [["color.toDo",'E9EBEF'],["color.inProgress",'CDE4FF'],["color.inReview",'E3D7FC'],["color.done",'CCECD8'],
-    ["color.atRisk",'FFE4A6'],["color.blocked",'F9CDD0'],["color.paused",'EEDACA'],["color.archived",'D6DCE3']]],
+  // Status colours mean something, so the dark mode has its own shades: a dark fill under the day colour as ink.
+  ['status', "color.status", [["color.toDo",'E9EBEF','2F3238 5E6066 E9EBEF'],["color.inProgress",'CDE4FF','1F3550 4A617C CDE4FF'],
+    ["color.inReview",'E3D7FC','33294D 5F5479 E3D7FC'],["color.done",'CCECD8','1E3B2A 4A6756 CCECD8'],
+    ["color.atRisk",'FFE4A6','45391A 74643D FFE4A6'],["color.blocked",'F9CDD0','4A2328 764E52 F9CDD0'],
+    ["color.paused",'EEDACA','3F3127 6B5B50 EEDACA'],["color.archived",'D6DCE3','2E333A 585D64 D6DCE3']]],
 ];
 
 const channels = (hex: string): number[] => (hex.slice(1).match(/../g) || []).map(c => parseInt(c, 16));

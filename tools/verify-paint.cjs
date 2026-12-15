@@ -186,7 +186,7 @@ function boot(token, expectedVault, grid, palette, map, appearance) {
         const line = card(id).querySelector(".folio-card-frame rect");
         if (line) {
           eq(line.getAttribute("stroke-width"), String(width), kind + " actual default width");
-          eq(line.getAttribute("stroke"), "#595959", kind + " actual default color");
+          eq(line.getAttribute("stroke"), "var(--folio-frame-line)", kind + " actual default color");
         } else eq(kind, "text", "Default missing stroke");
 
         for (const [style, width, color] of [["solid", "1", "#00a2c7"], ["dashed", "2", "#00a2c7"],
@@ -450,8 +450,13 @@ const classic = [
   ["绿", "#45A66A"], ["青", "#36A9AE"], ["紫", "#9866D9"],
   ["白", "#FFFFFF"], ["黑", "#000000"],
 ];
+// The dark-mode fills of the soft numbered colours and of graphite: their own shades, not a blend.
+const night = { "light-1": "#26282C", "light-2": "#303339", "light-3": "#293646", "light-4": "#293A32",
+  "light-5": "#353144", "light-6": "#3E3828", graphite: "#2E2E2E" };
 const panels = ["卡片颜色", "边框", "字体与文字颜色"];
 const graphite = "#595959";
+// The default frame takes a lighter shade in the dark mode.
+const frameLine = key => key.endsWith("-dark") ? "#7A7A7A" : graphite;
 const color = "#00A2C7";
 const parseHex = str => str.match(/[\da-f]{2}/gi).map(hex => Number.parseInt(hex, 16));
 const nearly = (actual, expected, tolerance = 2) =>
@@ -559,7 +564,7 @@ function appearanceChecks(key) {
   const hovered = sample("stroke", probes, hover, baseline).find(line => line.id === "group-none");
   for (const line of rest.slice(0, 3)) {
     const expected = probes.lines.find(probe => probe.id === line.id);
-    check(nearly(expected.color, parseHex(graphite), 0) && Math.abs(line.width - line.expected) < .22,
+    check(nearly(expected.color, parseHex(frameLine(key)), 0) && Math.abs(line.width - line.expected) < .22,
       key + " default graphite stroke " + JSON.stringify(line));
   }
   const dashed = rest.find(line => line.id === "dashed");
@@ -609,7 +614,8 @@ function paletteChecks(key, mode) {
   for (const [id, , , hex] of paletteColors) {
     const { actual, base } = observed[id];
     let expected;
-    if (["light-1", "white", "black"].includes(id)) expected = parseHex(hex);
+    if (mode === "dark" && night[id]) expected = parseHex(night[id]);
+    else if (["light-1", "white", "black"].includes(id)) expected = parseHex(hex);
     else if (id.startsWith("classic-")) {
       // Classic blends its accent once into the active theme surface.
       const match = state.list.find(row => row.name === id).style.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);

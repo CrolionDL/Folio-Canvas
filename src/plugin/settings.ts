@@ -1,5 +1,5 @@
 import { getLanguage, PluginSettingTab } from "obsidian";
-import { backgroundStrip, creationTools, MORE_TOOLS, toolIcon } from "../board/common.ts";
+import { backgroundStrip, creationTools, MORE_TOOLS, themeStrip, toolIcon } from "../board/common.ts";
 import { comboOf, formatCombo, resolveShortcuts, shortcutCommands } from "../board/shortcuts.ts";
 import type FolioCanvas from "../main.ts";
 import type { Preferences } from "../types/preferences.ts";
@@ -129,8 +129,32 @@ class FolioSettingTab extends PluginSettingTab {
       },
       {
         type: "group",
+        heading: t("settings.colors"),
+        items: [
+          {
+            name: t("settings.colorScheme.name"),
+            desc: t("settings.colorScheme.desc"),
+            render: (setting: import("obsidian").Setting) => {
+              setting.addDropdown((dropdown) => dropdown
+                .addOption("folio", t("settings.colorScheme.folio"))
+                .addOption("theme", t("settings.colorScheme.theme"))
+                .setValue(prefs().colorScheme)
+                .onChange((value) => set("colorScheme")(value === "theme" ? "theme" : "folio")));
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
         heading: t("settings.backgroundAndGrid"),
         items: [
+          {
+            name: t("settings.canvasTheme"),
+            desc: t("settings.canvasThemeHelp"),
+            render: (setting: import("obsidian").Setting) => {
+              themeStrip(setting.controlEl, prefs().canvasTheme, set("canvasTheme"));
+            },
+          },
           {
             name: t("settings.backgroundColor"),
             desc: t("settings.backgroundHelp"),

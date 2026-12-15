@@ -1,3 +1,80 @@
+/* Folio colour scheme. The official light and dark values are the defaults, the same for everyone.
+   A board's host carries data-folio-mode, the mode its canvas shows (it may differ from Obsidian's);
+   "Follow theme" (data-folio-colors="theme" on a board) takes the meaningful colours and the classic
+   six from the Obsidian theme instead: the classic six are the theme colours the native canvas uses
+   for 1–6 (its --canvas-color-N held RGB triples before Obsidian 1.15, so name the colours directly). Colours a user picked as a hex value never come from here. */
+body,
+[data-folio-mode='light'] {
+  --folio-importance-low: #3B82F6;
+  --folio-importance-medium: #D97706;
+  --folio-importance-high: #DC2626;
+  --folio-lane-1: #7C8798;
+  --folio-lane-2: #3B82F6;
+  --folio-lane-3: #22A06B;
+  --folio-lane-4: #D97706;
+  --folio-lane-5: #8B5CF6;
+  --folio-lane-6: #E5484D;
+  --folio-classic-1: #E95854;
+  --folio-classic-2: #E69035;
+  --folio-classic-3: #D3AD28;
+  --folio-classic-4: #45A66A;
+  --folio-classic-5: #36A9AE;
+  --folio-classic-6: #9866D9;
+  /* The soft numbered colours as lines: deep enough to hold 3:1 on white. */
+  --folio-soft-line-1: #90949C;
+  --folio-soft-line-2: #91959E;
+  --folio-soft-line-3: #7E98AE;
+  --folio-soft-line-4: #7D9986;
+  --folio-soft-line-5: #9A8EB3;
+  --folio-soft-line-6: #A49076;
+  --folio-sticky-fill: #FFE68D;
+  --folio-sticky-ink: #3D321D;
+  --folio-sticky-edge: rgb(49 33 8 / 19%);
+  /* The default frame of a card or group, and the default (graphite) line. */
+  --folio-frame-line: #595959;
+  --folio-edge-line: #595959;
+}
+body.theme-dark,
+[data-folio-mode='dark'] {
+  --folio-importance-low: #60A5FA;
+  --folio-importance-medium: #F59E0B;
+  --folio-importance-high: #F87171;
+  --folio-lane-1: #8B95A5;
+  --folio-lane-2: #60A5FA;
+  --folio-lane-3: #34C083;
+  --folio-lane-4: #F2B33D;
+  --folio-lane-5: #A78BFA;
+  --folio-lane-6: #F87171;
+  --folio-soft-line-1: #D6D9DF;
+  --folio-soft-line-2: #C4C8D0;
+  --folio-soft-line-3: #AFC4D8;
+  --folio-soft-line-4: #B0C9B8;
+  --folio-soft-line-5: #C2B7D6;
+  --folio-soft-line-6: #D8C5AB;
+  --folio-sticky-fill: #4F4422;
+  --folio-sticky-ink: #F5E6AE;
+  --folio-sticky-edge: #8D7D47;
+  --folio-frame-line: #7A7A7A;
+  --folio-edge-line: #8A8A8A;
+}
+[data-folio-colors='theme'] {
+  --folio-importance-low: var(--color-blue);
+  --folio-importance-medium: var(--color-orange);
+  --folio-importance-high: var(--color-red);
+  --folio-lane-1: var(--text-muted);
+  --folio-lane-2: var(--color-blue);
+  --folio-lane-3: var(--color-green);
+  --folio-lane-4: var(--color-yellow);
+  --folio-lane-5: var(--color-purple);
+  --folio-lane-6: var(--color-red);
+  --folio-classic-1: var(--color-red);
+  --folio-classic-2: var(--color-orange);
+  --folio-classic-3: var(--color-yellow);
+  --folio-classic-4: var(--color-green);
+  --folio-classic-5: var(--color-cyan);
+  --folio-classic-6: var(--color-purple);
+}
+
 .folio-card {
   box-sizing: border-box;
   position: relative;
@@ -11,8 +88,16 @@
   user-select: none;
 }
 
-.theme-dark .folio-card[data-fill='soft']:not([data-neutral-fill], .folio-card-sticky, .folio-card-text) {
-  background: color-mix(in srgb, var(--folio-card-fill) 44%, var(--background-primary));
+/* The soft numbered colours and graphite carry a shade for each mode (--folio-day-*, --folio-night-*). */
+.folio-card[data-fill='soft'] {
+  --folio-card-fill: var(--folio-day-fill);
+  --folio-card-accent: var(--folio-day-accent);
+  --folio-card-ink: var(--folio-day-ink);
+}
+[data-folio-mode='dark'] .folio-card[data-fill='soft'] {
+  --folio-card-fill: var(--folio-night-fill);
+  --folio-card-accent: var(--folio-night-accent);
+  --folio-card-ink: var(--folio-night-ink);
 }
 
 .folio-card-frame {
@@ -48,13 +133,11 @@
 
 .folio-card-mindmap, .folio-card-drawing:not([data-fill]) { background: transparent; }
 .folio-card-text { background: var(--folio-card-fill, transparent); }
-.theme-dark .folio-card-text[data-fill='soft']:not([data-neutral-fill]) {
-  background: color-mix(in srgb, var(--folio-card-fill) 44%, transparent);
-}
 .folio-card[data-automatic-ink='true'] { color: var(--folio-card-ink, var(--text-normal)); }
-.theme-dark .folio-card[data-automatic-ink='true'] {
+[data-folio-mode='dark'] .folio-card[data-automatic-ink='true'] {
   color: color-mix(in srgb, var(--folio-card-accent) 60%, var(--text-normal));
 }
+[data-folio-mode='dark'] .folio-card[data-fill='soft'][data-automatic-ink='true'] { color: var(--folio-card-ink); }
 .folio-card[data-neutral-fill='#FFFFFF'] { background: #fff; color: #25272b; }
 .folio-card[data-neutral-fill='#000000'] { background: #000; color: #f7f7f7; }
 .folio-card[data-border='none'] > .folio-card-frame { opacity: 0; }
@@ -62,11 +145,12 @@
 .folio-card-text .folio-card-body { padding: 5px 7px; }
 /* Keep the paper color and the card edge legible over either canvas theme. */
 .folio-card.folio-card-sticky {
-  background: var(--folio-card-fill, #ffe68d);
-  color: #3d321d;
+  background: var(--folio-card-fill, var(--folio-sticky-fill));
+  color: var(--folio-sticky-ink);
   border-radius: 4px;
-  box-shadow: inset 0 0 0 1px rgb(49 33 8 / 19%), 1px 4px 8px rgb(33 26 12 / 21%);
+  box-shadow: inset 0 0 0 1px var(--folio-sticky-edge), 1px 4px 8px rgb(33 26 12 / 21%);
 }
+.folio-card-sticky[data-neutral-fill='#FFFFFF'] { color: #25272b; }
 .folio-card-sticky[data-neutral-fill='#000000'] { color: #f7f7f7; }
 .folio-card-sticky .folio-card-body { padding: 15px; }
 /* A callout is a soft wash of its colour with a bulb at its top left: no bar, so nothing to fall
@@ -79,14 +163,11 @@
   border-radius: 10px;
   background: color-mix(in srgb, var(--folio-callout-tone) 11%, var(--background-primary));
 }
-.theme-dark .folio-card.folio-card-callout.folio-card-callout {
+[data-folio-mode='dark'] .folio-card.folio-card-callout.folio-card-callout {
   background: color-mix(in srgb, var(--folio-callout-tone) 17%, var(--background-primary));
 }
 /* The soft colours are washes already: they are the callout's ground as they are. */
 .folio-card.folio-card-callout.folio-card-callout[data-fill='soft'] { background: var(--folio-card-fill); }
-.theme-dark .folio-card.folio-card-callout.folio-card-callout[data-fill='soft'] {
-  background: color-mix(in srgb, var(--folio-card-fill) 44%, var(--background-primary));
-}
 .folio-card-callout .folio-card-body { padding: 12px 14px 12px 42px; }
 .folio-card-callout::before {
   content: "";
@@ -121,7 +202,7 @@
 .folio-card-group, .folio-card-column {
   background-color: color-mix(in srgb, var(--folio-card-fill, var(--background-secondary)) 68%, transparent);
 }
-.theme-dark :is(.folio-card-group, .folio-card-column):not([data-fill]) {
+[data-folio-mode='dark'] :is(.folio-card-group, .folio-card-column):not([data-fill]) {
   background-color: color-mix(in srgb, var(--background-secondary) 34%, transparent);
 }
 .folio-card-table > .folio-card-body { padding: 0; overflow: visible; }
@@ -530,7 +611,7 @@
 /* Picture cards: shadows, and bare pictures that fill their card. */
 .folio-card[data-shadow='soft'] { box-shadow: 0 1px 2px rgb(15 23 42 / 8%), 0 6px 16px rgb(15 23 42 / 10%); }
 .folio-card[data-shadow='lifted'] { box-shadow: 0 2px 6px rgb(15 23 42 / 10%), 0 18px 40px rgb(15 23 42 / 20%); }
-.theme-dark .folio-card[data-shadow] { box-shadow: 0 2px 6px rgb(0 0 0 / 35%), 0 16px 36px rgb(0 0 0 / 45%); }
+[data-folio-mode='dark'] .folio-card[data-shadow] { box-shadow: 0 2px 6px rgb(0 0 0 / 35%), 0 16px 36px rgb(0 0 0 / 45%); }
 .folio-card[data-image='bare'] { background: transparent; }
 .folio-card[data-image='bare'] > .folio-card-body { padding: 0; border-radius: inherit; overflow: visible; }
 .folio-card[data-image='bare'] .folio-file-preview {
@@ -818,12 +899,12 @@
 .folio-kb-board[data-more='left right'] {
   mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
 }
-.folio-kb-col { --kb-tone: #7c8798; }
-.folio-kb-col:nth-of-type(6n + 2) { --kb-tone: #3b82f6; }
-.folio-kb-col:nth-of-type(6n + 3) { --kb-tone: #22a06b; }
-.folio-kb-col:nth-of-type(6n + 4) { --kb-tone: #e5a00d; }
-.folio-kb-col:nth-of-type(6n + 5) { --kb-tone: #8b5cf6; }
-.folio-kb-col:nth-of-type(6n + 6) { --kb-tone: #e5484d; }
+.folio-kb-col { --kb-tone: var(--folio-lane-1); }
+.folio-kb-col:nth-of-type(6n + 2) { --kb-tone: var(--folio-lane-2); }
+.folio-kb-col:nth-of-type(6n + 3) { --kb-tone: var(--folio-lane-3); }
+.folio-kb-col:nth-of-type(6n + 4) { --kb-tone: var(--folio-lane-4); }
+.folio-kb-col:nth-of-type(6n + 5) { --kb-tone: var(--folio-lane-5); }
+.folio-kb-col:nth-of-type(6n + 6) { --kb-tone: var(--folio-lane-6); }
 .folio-kb-col {
   box-sizing: border-box;
   flex: 0 0 232px;
@@ -833,7 +914,7 @@
   border-radius: 12px;
   background: color-mix(in srgb, var(--kb-tone) 6%, var(--background-secondary));
 }
-.theme-dark .folio-kb-col { background: color-mix(in srgb, var(--kb-tone) 9%, var(--background-secondary)); }
+[data-folio-mode='dark'] .folio-kb-col { background: color-mix(in srgb, var(--kb-tone) 9%, var(--background-secondary)); }
 .folio-kb-head { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 8px 6px 4px 12px; }
 .folio-kb-head::before {
   content: "";
@@ -1076,9 +1157,9 @@
   background: color-mix(in srgb, var(--folio-day-color) 20%, var(--background-secondary));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--folio-day-color) 42%, transparent);
 }
-.folio-cal-cell[data-importance='low'] { box-shadow: inset 3px 0 0 #60a5fa; }
-.folio-cal-cell[data-importance='medium'] { box-shadow: inset 3px 0 0 #f59e0b; }
-.folio-cal-cell[data-importance='high'] { box-shadow: inset 3px 0 0 #ef4444; }
+.folio-cal-cell[data-importance='low'] { box-shadow: inset 3px 0 0 var(--folio-importance-low); }
+.folio-cal-cell[data-importance='medium'] { box-shadow: inset 3px 0 0 var(--folio-importance-medium); }
+.folio-cal-cell[data-importance='high'] { box-shadow: inset 3px 0 0 var(--folio-importance-high); }
 .folio-cal-cell.is-drop { box-shadow: inset 0 0 0 2px var(--interactive-accent); }
 .folio-cal-top { display: flex; align-items: center; gap: 4px; min-height: 18px; }
 .folio-cal-daynum { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 650; line-height: 18px; }
@@ -1130,9 +1211,9 @@
 .folio-cal-chip.is-done { opacity: 0.55; }
 .folio-cal-chip.is-done .folio-cal-chip-label { text-decoration: line-through; }
 .folio-cal-chip[data-importance]::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; }
-.folio-cal-chip[data-importance='low']::before { background: #60a5fa; }
-.folio-cal-chip[data-importance='medium']::before { background: #f59e0b; }
-.folio-cal-chip[data-importance='high']::before { background: #ef4444; }
+.folio-cal-chip[data-importance='low']::before { background: var(--folio-importance-low); }
+.folio-cal-chip[data-importance='medium']::before { background: var(--folio-importance-medium); }
+.folio-cal-chip[data-importance='high']::before { background: var(--folio-importance-high); }
 .folio-cal-chip .folio-cal-check { flex: none; width: 11px; height: 11px; margin: 0; cursor: pointer; }
 .folio-cal-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folio-calendar button.folio-cal-more { align-self: flex-start; height: 16px; padding: 0 4px; border-radius: 4px; font-size: 10.5px; }
@@ -1166,9 +1247,9 @@
 }
 .folio-card-popover button.folio-cal-color[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--interactive-accent); }
 .folio-cal-imp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--background-modifier-border); }
-.folio-cal-imp-dot[data-importance='low'] { background: #60a5fa; }
-.folio-cal-imp-dot[data-importance='medium'] { background: #f59e0b; }
-.folio-cal-imp-dot[data-importance='high'] { background: #ef4444; }
+.folio-cal-imp-dot[data-importance='low'] { background: var(--folio-importance-low); }
+.folio-cal-imp-dot[data-importance='medium'] { background: var(--folio-importance-medium); }
+.folio-cal-imp-dot[data-importance='high'] { background: var(--folio-importance-high); }
 .folio-cal-actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .folio-cal-actions .folio-cal-spacer { flex: 1; }
 .folio-card-popover button.folio-cal-action { height: 28px; padding: 0 12px; }
@@ -1266,7 +1347,7 @@
 .folio-card[data-image='bare'][data-media-extras='true'][data-shadow='lifted'] .folio-file-preview {
   box-shadow: 0 2px 6px rgb(15 23 42 / 10%), 0 18px 40px rgb(15 23 42 / 20%);
 }
-.theme-dark .folio-card[data-image='bare'][data-media-extras='true'][data-shadow] .folio-file-preview {
+[data-folio-mode='dark'] .folio-card[data-image='bare'][data-media-extras='true'][data-shadow] .folio-file-preview {
   box-shadow: 0 2px 6px rgb(0 0 0 / 35%), 0 16px 36px rgb(0 0 0 / 45%);
 }
 .folio-media-link, .folio-media-desc {
@@ -1517,7 +1598,7 @@
   --folio-card-ink: var(--folio-day-ink);
   --folio-card-body: var(--folio-day-body);
 }
-.theme-dark .folio-card[data-recipe] {
+[data-folio-mode='dark'] .folio-card[data-recipe] {
   --folio-card-fill: var(--folio-night-fill);
   --folio-card-accent: var(--folio-night-accent);
   --folio-card-ink: var(--folio-night-ink);

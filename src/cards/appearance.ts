@@ -6,11 +6,13 @@ import type { ViewWindow } from "../types/host.ts";
 import { art } from "../ui/art.ts";
 import { button, control, element } from "../ui/buttons.ts";
 import {
-  CLASSIC, colorField, GRAPHITE, LIGHT, NEUTRALS, paletteOptions, type SetColor,
+  CLASSIC, classicColor, colorField, GRAPHITE, GRAPHITE_NIGHT, LIGHT, LIGHT_NIGHT, NEUTRALS, paletteOptions,
+  type SetColor, type Shade,
 } from "../ui/color-controls.ts";
 import { nearestColorName, randomNamedColor } from "../ui/colors.ts";
 import { optionStrip } from "../ui/controls.ts";
 import { cardTone, families, readable, swatch, VERSION } from "../ui/palette.ts";
+import { modeOf } from "../board/theme-scope.ts";
 
 type BorderChoice = "" | NonNullable<FolioNodeData["border"]>;
 type Tone = typeof families[number]["tones"][number];
@@ -67,7 +69,7 @@ function isBlankText(text: string|undefined) {
 }
 
 /** A preset canvas colour ('1'–'6') as CSS, or a custom colour as given. */
-const presetColor = (value: string|undefined) => (/^[1-6]$/.test(String(value)) ? CLASSIC()[Number(value) - 1][1] : safeColor(value) || '');
+const presetColor = (value: string|undefined) => (/^[1-6]$/.test(String(value)) ? classicColor(Number(value)) : safeColor(value) || '');
 
 function svg<K extends keyof SVGElementTagNameMap>(parent: Element, tag: K, attributes: Record<string,string|number> = {}) {
   const el = parent.ownerDocument.createElementNS(SVG, tag);
@@ -97,7 +99,7 @@ function palette(node: CanvasNode) {
     const [, fill, accent, ink] = LIGHT()[index];
     return { fill, accent, ink };
   }
-  const accent = index !== -1 ? CLASSIC()[index][1] : safeColor(node.color);
+  const accent = index !== -1 ? classicColor(index + 1) : safeColor(node.color);
   if (accent.toUpperCase() === GRAPHITE) return { accent, fill: '#EDEDED', ink: GRAPHITE };
   if (NEUTRALS().some(([, value]) => value === accent.toUpperCase())) return { accent, fill: accent };
   if (!accent) return {};
@@ -106,6 +108,16 @@ function palette(node: CanvasNode) {
     fill: `color-mix(in srgb, ${accent} 46%, var(--background-primary))`,
     ink: `color-mix(in srgb, ${accent} 71%, var(--text-normal))`,
   };
+}
+
+/**
+ * The dark-mode shade of a soft numbered colour or of graphite: these are plugin colours, so the dark
+ * mode gets values of its own rather than a mix with the background.
+ */
+function softNight(node: CanvasNode): Shade | undefined {
+  if (cardTone(node)) return undefined;
+  if (/^[1-6]$/.test(node.color ?? '')) return node.folio?.palette === 'classic' ? undefined : LIGHT_NIGHT[Number(node.color) - 1];
+  return safeColor(node.color).toUpperCase() === GRAPHITE ? GRAPHITE_NIGHT : undefined;
 }
 
 function defaultBorder(kind: string, node: CanvasNode | null = null) {
@@ -119,7 +131,7 @@ function isBarePicture(node: CanvasNode) {
 }
 
 function borderPaint(node: CanvasNode) {
-  return safeColor(node.folio?.borderColor) || (cardTone(node) ? 'var(--folio-card-accent)' : GRAPHITE);
+  return safeColor(node.folio?.borderColor) || (cardTone(node) ? 'var(--folio-card-accent)' : 'var(--folio-frame-line)');
 }
 
 function cardBorder(host: HTMLElement, node: CanvasNode, kind: string) {
@@ -158,6 +170,7 @@ function fontColorValue(node: CanvasNode, kind: string, colors = palette(node)) 
 function paintColors(card: HTMLElement, node: CanvasNode, kind: string) {
   const folio = node.folio || {};
   const tone = kind !== 'mindmap' && cardTone(node);
+  const night = kind !== 'mindmap' ? softNight(node) : undefined;
   for (const key of ['fill', 'neutralFill', 'automaticInk', 'recipe']) delete card.dataset[key];
   card.style.removeProperty('color');
   for (const key of ['fill', 'accent', 'ink', 'body']) {
@@ -168,15 +181,14 @@ function paintColors(card: HTMLElement, node: CanvasNode, kind: string) {
   if (tone) {
     card.dataset.recipe = 'true';
     for (const [key, value] of Object.entries(tone.night)) card.style.setProperty('--folio-night-' + key, value);
+  } else if (night) {
+    for (const [key, value] of Object.entries(night)) card.style.setProperty('--folio-night-' + key, value);
   }
   const colors = kind === 'mindmap' ? {} : palette(node);
-  // A recipe keeps both its day and night colours; the stylesheet picks one for the theme.
-  const prefix = tone ? '--folio-day-' : '--folio-card-';
+  // A recipe or a soft colour keeps both its day and night colours; the stylesheet picks one for the mode.
+  const prefix = tone || night ? '--folio-day-' : '--folio-card-';
   for (const [token, value] of Object.entries(colors)) if (typeof value === 'string') card.style.setProperty(prefix + token, value);
-  if (colors.fill) {
-    const soft = colors.accent?.toUpperCase() === GRAPHITE || (/^[1-6]$/.test(node.color ?? '') && folio.palette !== 'classic');
-    card.dataset.fill = soft ? 'soft' : 'defined';
-  }
+  if (colors.fill) card.dataset.fill = night ? 'soft' : 'defined';
   const textColor = fontColorValue(node, kind, colors);
   card.toggleAttribute('data-explicit-ink', Boolean(folio.fontColor && textColor !== 'auto'));
   if (tone && (!folio.fontColor || textColor === 'auto')) {
@@ -184,7 +196,7 @@ function paintColors(card: HTMLElement, node: CanvasNode, kind: string) {
   } else if (textColor === 'auto' && colors.ink) card.dataset.automaticInk = 'true';
   else if (folio.fontColor && textColor !== 'auto') card.style.color = textColor;
   const neutralFill = colors.fill?.toUpperCase();
-  if (!tone && NEUTRALS().some(([, fill]) => fill === neutralFill)) card.dataset.neutralFill = neutralFill;
+  if (!tone && !night && NEUTRALS().some(([, fill]) => fill === neutralFill)) card.dataset.neutralFill = neutralFill;
 }
 
 function applyAppearance(card: HTMLElement, node: CanvasNode, kind: string) {
@@ -250,7 +262,7 @@ function colorRibbon(parent: HTMLElement, role: string, { background, current, l
   const footer = element(field, 'div', 'folio-ribbon-row');
   const recent = element(footer, 'div', 'folio-ribbon-recent');
   const status = element(footer, 'span', 'folio-ribbon-status');
-  const dark = parent.ownerDocument.body.classList.contains('theme-dark');
+  const dark = modeOf(parent) === 'dark';
   const bg = background || (dark ? '#1C1C1C' : '#FFFFFF');
   const shade: (tone:Tone)=>string = tone => swatch(tone, role, bg, foreground);
   const initial = current && /^#[\da-f]{6}$/i.test(current) && families.flatMap(g => g.tones).find(t => shade(t) === current.toUpperCase());
@@ -441,7 +453,8 @@ function cardColors(drawer: HTMLElement, node: Pick<CanvasNode,"color"|"folio">,
   colorField(drawer, t("card.cardColor"), { value: string(node.color), variant: node.folio?.palette || 'light' }, [
     ['', [['', t("card.defaultColor")]]],
     [t("card.lightColors"), [...numbered(LIGHT(), 'light', t("card.lightColors")), [GRAPHITE, t("card.graphiteGray"), '#EDEDED']]],
-    [t("card.classic"), [...numbered(CLASSIC(), 'classic', t("card.classic")), ...paletteOptions(NEUTRALS(), t("card.classic"))]],
+    [t("card.classic"), [...numbered(CLASSIC().map(([name], i) => [name, classicColor(i + 1)]), 'classic', t("card.classic")),
+      ...paletteOptions(NEUTRALS(), t("card.classic"))]],
   ], change, { hideLegend: true });
 }
 

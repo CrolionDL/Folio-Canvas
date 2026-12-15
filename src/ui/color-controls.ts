@@ -4,14 +4,24 @@ import { button, control, element } from "./buttons.ts";
 
 export type SetColor = (value: string, variant?: string) => boolean | void;
 type ColorOptions = { hideLegend?: boolean, empty?: string, customLabel?: string, defaultColor?: string };
+// Name, then fill, edge and ink in the light mode.
 const LIGHT = () => [
   [t("color.white"), '#FFFFFF', '#D6D9DF', '#4B505A'], [t("color.gray"), '#F2F3F5', '#C4C8D0', '#4B505A'],
   [t("color.mistBlue"), '#E9F0F7', '#AFC4D8', '#35566F'], [t("color.sageGreen"), '#ECF3EE', '#B0C9B8', '#3F5F4A'],
   [t("color.grayViolet"), '#F1EEF7', '#C2B7D6', '#574A78'], [t("color.warmSand"), '#F8F2E9', '#D8C5AB', '#6B563B'],
 ];
+type Shade = { fill: string, accent: string, ink: string };
+/** The dark-mode fill, edge and ink of the soft numbered colours 1–6, in LIGHT's order. */
+const LIGHT_NIGHT: Shade[] = [
+  ['#26282C', '#4A4D55', '#E9EBED'], ['#303339', '#515760', '#CBD2DE'], ['#293646', '#455E78', '#B4D3F1'],
+  ['#293A32', '#465F52', '#B8DDC2'], ['#353144', '#5B5270', '#D3C4EF'], ['#3E3828', '#6B5F3D', '#EBD495'],
+].map(([fill, accent, ink]) => ({ fill, accent, ink }));
 const CLASSIC = () => [[t("color.red"), '#E95854'], [t("color.orange"), '#E69035'], [t("color.yellow"), '#D3AD28'],
   [t("color.green"), '#45A66A'], [t("color.teal"), '#36A9AE'], [t("color.violet"), '#9866D9']];
 const GRAPHITE = '#595959';
+const GRAPHITE_NIGHT: Shade = { fill: '#2E2E2E', accent: '#8A8A8A', ink: '#D0D0D0' };
+/** Classic colour `n` (1–6) as the scheme paints it: the official value unless the board follows the theme. */
+const classicColor = (n: number) => `var(--folio-classic-${n}, ${CLASSIC()[n - 1][1]})`;
 const NEUTRALS = () => [[t("color.white"), '#FFFFFF'], [t("color.black"), '#000000']];
 
 function paletteOptions(colors: string[][], variant: string) {
@@ -65,4 +75,5 @@ function surfaceColors(parent: HTMLElement, title: string, current: string | nul
   ], change, options);
 }
 
-export { LIGHT, CLASSIC, GRAPHITE, NEUTRALS, paletteOptions, colorField, surfaceColors };
+export { LIGHT, LIGHT_NIGHT, CLASSIC, classicColor, GRAPHITE, GRAPHITE_NIGHT, NEUTRALS, paletteOptions, colorField, surfaceColors };
+export type { Shade };

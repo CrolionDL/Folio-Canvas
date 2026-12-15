@@ -29,6 +29,7 @@ import * as filesModule from "./files.ts";
 import * as gestures from "./gestures.ts";
 import * as menus from "./menus.ts";
 import { mountMinimap } from "./minimap.ts";
+import { applyCanvasTheme, clearCanvasTheme } from "./theme-scope.ts";
 import * as selection from "./selection.ts";
 import { formatCombo, resolveShortcuts } from "./shortcuts.ts";
 import * as sizing from "./sizing.ts";
@@ -116,6 +117,8 @@ class Board {
   declare space: boolean;
   declare map: ReturnType<typeof mountMinimap>;
   declare resizeObs: ResizeObserver;
+  /** Follows Obsidian switching between light and dark. */
+  declare themeObs: MutationObserver;
   declare tooltipEl?: HTMLDivElement | null;
   declare hideTooltip?: (() => void);
   declare resolvedFor?: Record<string, string>;
@@ -463,6 +466,8 @@ class Board {
       }
     });
     this.resizeObs.observe(this.stage);
+    this.themeObs = new MutationObserver(() => applyCanvasTheme(this.host, this.prefs.canvasTheme));
+    this.themeObs.observe(this.dom.body, { attributes: true, attributeFilter: ["class"] });
     this.refresh();
     this.fit();
   }
@@ -1756,6 +1761,8 @@ class Board {
     this.closeToolMenus();
     this.endGesture?.();
     this.resizeObs.disconnect();
+    this.themeObs.disconnect();
+    clearCanvasTheme(this.host);
     this.map.destroy();
     for (const v of this.items.values()) v.ctrl?.dispose?.();
     this.items.clear();

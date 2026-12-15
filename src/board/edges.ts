@@ -192,7 +192,8 @@ export function paintEdges(board: Board, edges: CanvasEdge[]) {
     const r = board.routes.get(e.id);
     if (!r) continue;
     const colors = e.folio?.palette === "light" ? inks : classic;
-    const color = colors[Number(e.color) - 1] || e.color || "#595959";
+    // Graphite, stored as its hex value, is the default line: it takes the mode's own shade.
+    const color = colors[Number(e.color) - 1] || (e.color && e.color.toUpperCase() !== "#595959" ? e.color : "var(--folio-edge-line)");
     const ends = [["from", "none"], ["to", "arrow"]].filter(([side, fallback]) => (e[side + "End"] ?? fallback) === "arrow")
       .map(([side]) => {
         const isTo = side === "to";
