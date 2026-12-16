@@ -32,7 +32,7 @@ async function verify(expectedPath, sample) {
     created = [],
     leaves = [];
   const previous = app.workspace.activeLeaf;
-  const prefix = "Folio-QA-" + crypto.randomUUID().slice(0, 8);
+  const prefix = "工程/Folio-QA-" + crypto.randomUUID().slice(0, 8);
   const check = (pass, message) => {
     if (!pass) throw Error(message);
     report.push(message);
@@ -151,7 +151,7 @@ async function verify(expectedPath, sample) {
       ["目录", "metadata"],
     ]) {
       const reference = app.vault.getAbstractFileByPath(
-        "基准/" + name + ".canvas",
+        "工程/基准/" + name + ".canvas",
       );
       check(!!reference, "Baseline sample present: " + name);
       if (!reference) continue;

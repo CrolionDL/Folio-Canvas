@@ -46,7 +46,7 @@ async function prepare(token, vault) {
     id, type: "text", x: index * 250, y: index * 135, width: 220, height: 110,
     text: index ? "参照" : "起始", folio: { kind: "text" },
   }));
-  const file = await app.vault.create("Folio-Accept-" + token + ".canvas", JSON.stringify({ nodes, edges: [] }));
+  const file = await app.vault.create("工程/Folio-Accept-" + token + ".canvas", JSON.stringify({ nodes, edges: [] }));
   const entry = { previous, file, pressed: [], wheels: [], listeners: new AbortController() };
   window[token] = entry;
   await plugin.openBoard(file);

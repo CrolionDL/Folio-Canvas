@@ -53,7 +53,7 @@ async function open(expectedVault, token, name, source) {
   let file = state.files.get(name);
   if (!file) {
     if (typeof source !== "string") source = JSON.stringify(source, null, 2) + "\n";
-    file = await app.vault.create("Folio-Accept-" + token + "-" + name + ".canvas", source);
+    file = await app.vault.create("工程/Folio-Accept-" + token + "-" + name + ".canvas", source);
     state.files.set(name, file);
   }
   await plugin.openBoard(file);

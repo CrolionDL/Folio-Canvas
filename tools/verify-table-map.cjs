@@ -55,7 +55,7 @@ async function exercise(expectedPath, fixtures, requested) {
   const plugin = app.plugins.plugins["folio-canvas"];
   if (!plugin) throw Error("Enable Folio Canvas in the dedicated vault.");
   const previous = app.workspace.activeLeaf;
-  const prefix = "Folio-Table-Map-" + crypto.randomUUID().slice(0, 8);
+  const prefix = "工程/Folio-Table-Map-" + crypto.randomUUID().slice(0, 8);
   const files = [];
   const leaves = new Set();
   const results = [];
@@ -443,8 +443,8 @@ async function exercise(expectedPath, fixtures, requested) {
 
   let originalSource, originalText, sourceText, sourceCopy;
   async function openSource() {
-    originalSource = app.vault.getAbstractFileByPath("基准/混合基准.canvas");
-    check(originalSource, "测试库缺少基准/混合基准.canvas");
+    originalSource = app.vault.getAbstractFileByPath("工程/基准/混合基准.canvas");
+    check(originalSource, "测试库缺少工程/基准/混合基准.canvas");
     originalText = await app.vault.read(originalSource);
     sourceText = fixtures.mixed;
     sourceCopy = await sample("legacy", sourceText);
@@ -469,10 +469,10 @@ async function exercise(expectedPath, fixtures, requested) {
 async function prepareTrustedRename(expectedPath, token, mixed) {
   if (app.vault.adapter.getBasePath() !== expectedPath) throw Error("Unexpected vault.");
   const plugin = app.plugins.plugins["folio-canvas"];
-  const source = app.vault.getAbstractFileByPath("基准/混合基准.canvas");
+  const source = app.vault.getAbstractFileByPath("工程/基准/混合基准.canvas");
   const raw = await app.vault.read(source);
   const previous = app.workspace.activeLeaf;
-  const file = await app.vault.create("Folio-Table-Map-" + token + ".canvas", mixed);
+  const file = await app.vault.create("工程/Folio-Table-Map-" + token + ".canvas", mixed);
   window[token] = { previous, file, source, raw };
   await plugin.openBoard(file);
   const view = plugin.views().find(item => item.session?.file === file);

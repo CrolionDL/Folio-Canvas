@@ -6,9 +6,35 @@ const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-function runBrowser(html, suite) {
+// Run before creating a profile or replacing any screenshot output.
+function checkedBrowser() {
   const chrome = process.env.CHROME_BIN ||
     (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "chromium");
+  if (process.platform !== "darwin") return chrome;
+  const advice = "Request approval to run the browser command outside the sandbox. Do not retry in the same environment.";
+  if (process.env.CODEX_SANDBOX === "seatbelt") {
+    throw new Error("Chrome cannot start in the macOS Codex sandbox. " + advice);
+  }
+  // Antigravity denied this exact stat even with --user-data-dir set to a temporary folder.
+  if (path.basename(chrome) === "Google Chrome") {
+    try {
+      fs.statSync(path.join(os.homedir(), "Library/Application Support/Google/Chrome/Crashpad"));
+    } catch (error) {
+      if (error.code === "EPERM" || error.code === "EACCES") {
+        throw new Error("Chrome Crashpad access denied (" + error.code + "). " + advice);
+      }
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  return chrome;
+}
+
+function runBrowser(html, suite) {
+  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+    console.log("Usage: node " + path.basename(process.argv[1]) + " [--en | --both]");
+    return;
+  }
+  const chrome = checkedBrowser();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "folio-browser-"));
   try {
     const fixture = path.join(profile, "test.html");
@@ -35,4 +61,4 @@ function runBrowser(html, suite) {
   }
 }
 
-module.exports = { runBrowser };
+module.exports = { runBrowser, checkedBrowser };

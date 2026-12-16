@@ -133,7 +133,7 @@ function boot(token, expectedVault, grid, palette, map, appearance) {
   }
   async function open(name) {
     await close();
-    if (!files.has(name)) files.set(name, await app.vault.create(token + "-" + name + ".canvas",
+    if (!files.has(name)) files.set(name, await app.vault.create("工程/" + token + "-" + name + ".canvas",
       JSON.stringify({ nodes: fixtures[name], edges: [] })));
     current = files.get(name);
     await plugin.openBoard(current);

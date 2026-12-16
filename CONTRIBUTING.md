@@ -28,6 +28,14 @@ npm run test:browser
 
 `npm run check` is what the release workflow runs: type check, ESLint (including the Obsidian community rules and sentence case for `src/i18n/en.ts`), a zero limit on Chinese literals outside `src/i18n/zh.ts` (`npm run lint:cjk` lists them by file), unit tests and a build. Two builds from the same source must produce byte-identical files. `npm run test:browser` runs the board and table suites in both languages in a local Chrome or Chromium. Each browser script defaults to Chinese and accepts `--en` or `--both`. The English board suite checks DOM text and labels with English-only fixtures. For a custom browser, set `CHROME_BIN` to pick the browser. `fixtures/` holds synthetic canvases used by the tests.
 
+`npm run check` includes `npm run check:market`. Pass `-- --list` to the latter to see file locations. It flags CSS `:has()`, TypeScript `globalThis` (including type references) and native `createElement` calls above the per-file limits in `tools/check-market.cjs`. Reduce the corresponding limit when removing an existing use. Run the directory’s **Review branch** preview on the candidate commit for the official results.
+
+On macOS, run `npm run test:browser` from a regular terminal. In Codex and Antigravity, request approval outside the agent sandbox **before the first launch**, including probes, screenshots and GIF recordings. A temporary profile does not isolate Chrome from all macOS application registration and Crashpad access checks.
+
+For custom Node scripts, call `require("./tests/browser-runner.cjs").checkedBrowser()` from the project root to get the browser executable before creating a temporary profile or clearing previous output. Handle help flags first. If Chrome crashes or times out, inspect stderr and macOS crash reports before another launch. Do not retry in the same restricted environment, switch suites to probe permissions or add `--no-sandbox`.
+
+**Resume the original task after a sandbox block.** When preflight blocks a sandboxed launch or diagnostics confirm a sandbox restriction, immediately request approval for the original command outside the sandbox. Use `sandbox_permissions: "require_escalated"` in Codex or `BypassSandbox: true` in Antigravity. Do not wait for a follow-up prompt. Once approved, run the command with the original working directory and arguments, verify the results or generated assets, and complete the remaining work. If approval is denied or unavailable, finish independent checks and report the blocker and outstanding work. If the approved command fails, diagnose that failure before taking further action.
+
 `npm run perf:renames` measures reference maintenance after renames on synthetic vaults in memory (up to 100,000 files and 500 canvases). Pass `--root` with a checkout of another commit to measure it with the same scenarios, and `--json` and `--compare` to check that both leave identical canvas text and that no scenario writes more often. Timings are for comparison on one machine, not test thresholds.
 
 ### Interface strings
@@ -62,6 +70,8 @@ node tools/verify-feedback.cjs /path/to/TestVault
 node tools/verify-folder-routing.cjs /path/to/TestVault    # needs no canvas open
 node tools/verify-paint.cjs /path/to/TestVault [themes]    # needs Python 3 with Pillow
 ```
+
+Create an `工程/` folder in the test vault for desktop automation. Put read-only compatibility fixtures in `工程/基准/` and editable palette examples in `展示/样例/`. Keep manual acceptance, demos and personal trials separate from automation.
 
 Each script creates its own temporary canvases and removes them afterwards. Scripts that send keyboard or pointer input need the test vault's window in front, so run them one at a time. `tools/verify-renames.cjs` renames files across a whole vault: run it only in an empty vault made for it. `tools/perf-renames-obsidian.cjs` times reference maintenance in the same kind of vault: it writes thousands of synthetic notes and canvases into one temporary folder, swaps the builds given with `--builds`, keeps the window in front and removes the folder afterwards. `tools/palette-board.cjs "/path/to/TestVault/Colors.canvas"` writes a canvas that shows every slot of the official colour scheme, each with a code to refer to it by; it leaves an existing canvas alone unless given `--force`.
 

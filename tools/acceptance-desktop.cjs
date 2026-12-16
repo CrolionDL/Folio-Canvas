@@ -32,15 +32,15 @@ async function exercise(expectedPath, canonicalMixed, only) {
   const plugin = app.plugins.plugins["folio-canvas"];
   if (!plugin) throw Error("Enable Folio Canvas in the dedicated vault.");
   const previous = app.workspace.activeLeaf;
-  const prefix = "Folio-Accept-" + crypto.randomUUID().slice(0, 8);
+  const prefix = "工程/Folio-Accept-" + crypto.randomUUID().slice(0, 8);
   const results = [];
   const files = [];
   const leaves = new Set();
   const blank = '{"nodes":[],"edges":[]}';
   const fixtures = {
-    text: "基准/旧文本与色票.canvas",
-    directory: "基准/目录.canvas",
-    mixed: "基准/混合画布.canvas",
+    text: "工程/基准/旧文本与色票.canvas",
+    directory: "工程/基准/目录.canvas",
+    mixed: "工程/基准/混合画布.canvas",
   };
   let view;
   const expect = (value, message) => { if (!value) throw Error(message); };
@@ -765,9 +765,9 @@ async function prepareMap(expectedPath, token) {
   const plugin = app.plugins.plugins["folio-canvas"];
   if (!plugin) throw Error("Enable Folio Canvas in the dedicated vault.");
   const previous = app.workspace.activeLeaf;
-  const reference = app.vault.getAbstractFileByPath("基准/混合画布.canvas");
+  const reference = app.vault.getAbstractFileByPath("工程/基准/混合画布.canvas");
   const raw = await app.vault.read(reference);
-  const file = await app.vault.create("Folio-Accept-" + token + "-minimap.canvas", raw);
+  const file = await app.vault.create("工程/Folio-Accept-" + token + "-minimap.canvas", raw);
   let leaf;
   try {
     await plugin.openBoard(file);

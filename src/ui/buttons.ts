@@ -1,10 +1,5 @@
-function element<K extends keyof HTMLElementTagNameMap>(parent: Element, tag: K, className?: string | null, value?: string) {
-  const el = parent.ownerDocument.createElement(tag);
-  if (className) el.className = className;
-  if (value !== undefined) el.textContent = value;
-  parent.append(el);
-  return el;
-}
+import { el as element } from "./elements.ts";
+
 function control<T extends HTMLElement>(el: T) {
   el.dataset.canvasControl = 'true';
   el.addEventListener('pointerdown', (event) => event.stopPropagation());

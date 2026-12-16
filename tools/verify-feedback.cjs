@@ -78,7 +78,7 @@ async function inside(vault, token, step, at) {
     g.fillStyle = "#4a7";
     g.fillRect(0, 0, 200, 100);
     const bytes = Uint8Array.from(atob(sheet.toDataURL("image/png").split(",")[1]), c => c.charCodeAt(0));
-    const picture = await app.vault.createBinary(token + "-picture.png", bytes.buffer);
+    const picture = await app.vault.createBinary("工程/" + token + "-picture.png", bytes.buffer);
     state.files.push(picture);
     const data = { nodes: [
       { id: "outer", type: "group", x: 0, y: 0, width: 520, height: 420, label: "外层群组" },
@@ -91,7 +91,7 @@ async function inside(vault, token, step, at) {
       { id: "above", type: "text", x: 1000, y: 0, width: 200, height: 80, text: "上方卡片" },
       { id: "near", type: "group", x: 960, y: 120, width: 320, height: 160, label: "靠近上方卡片的群组" },
     ], edges: [] };
-    const file = await app.vault.create(token + "-feedback.canvas", JSON.stringify(data, null, 2) + "\n");
+    const file = await app.vault.create("工程/" + token + "-feedback.canvas", JSON.stringify(data, null, 2) + "\n");
     state.files.push(file);
     await plugin.openBoard(file);
     state.view = plugin.views().find(v => v.file === file);

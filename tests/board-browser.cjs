@@ -5,25 +5,10 @@ const path = require("node:path");
 const { runBrowser } = require("./browser-runner.cjs");
 const { bundleSources } = require("./bundle-src.cjs");
 
+const { installDomHelpers } = require("./browser-dom.cjs");
 const root = path.resolve(__dirname, "..");
 
 function shimObsidian() {
-  HTMLElement.prototype.createEl = function (tag, options = {}) {
-    const el = this.ownerDocument.createElement(tag);
-    for (const [key, value] of Object.entries(options.attr || {})) el.setAttribute(key, value);
-    if (options.cls) el.className = options.cls;
-    if (options.text) el.textContent = options.text;
-    if (options.type) el.type = options.type;
-    if (options.placeholder) el.placeholder = options.placeholder;
-    this.append(el);
-    return el;
-  };
-  HTMLElement.prototype.createDiv = function (options) { return this.createEl("div", options); };
-  HTMLElement.prototype.createSpan = function (options) { return this.createEl("span", options); };
-  HTMLElement.prototype.empty = function () { this.replaceChildren(); };
-  HTMLElement.prototype.addClass = function (name) { this.classList.add(name); };
-  HTMLElement.prototype.setText = function (value) { this.textContent = value; };
-
   class Menu {
     constructor() { this.items = []; }
     addItem(configure) {
@@ -47,7 +32,10 @@ function shimObsidian() {
   const notices = [];
   class Notice { constructor(message) { notices.push(message); } }
   const Platform = { isMacOS: /Mac/.test(navigator.platform) };
-  return { FileView: class {}, Menu, Notice, notices, Platform, TFile: class {}, Modal: class {}, FuzzySuggestModal: class {} };
+  class PluginSettingTab {
+    constructor() { this.containerEl = document.createElement("div"); }
+  }
+  return { PluginSettingTab, getLanguage: () => document.documentElement.lang, FileView: class {}, Menu, Notice, notices, Platform, TFile: class {}, Modal: class {}, FuzzySuggestModal: class {} };
 }
 
 async function exerciseBoard() {
@@ -1555,6 +1543,41 @@ async function exerciseBoard() {
       equal(name(cell),"Changed","changed accessible name");
       equal(external.getAttribute("aria-label"),"Canvas tool","canvas tool changed");
     } finally { observer.disconnect(); editor.dispose(); pane.remove(); external.remove(); }
+  });
+
+  await scenario("settings rows wrap tiles and keep the background picker inside a narrow panel", () => {
+    const { FolioSettingTab } = window.folioModules.settings;
+    const { t } = window.folioModules.i18n;
+    const tab = new FolioSettingTab({}, { manifest: { name: "Folio" }, settings: { language, canvasTheme: "system" } });
+    const pane = tab.containerEl;
+    pane.style.cssText = "width:316px;position:fixed;top:0;left:0";
+    document.body.append(pane);
+    try {
+      const groups = tab.getSettingDefinitions();
+      const render = (page, field) => {
+        pane.dataset.page = page;
+        const group = pane.createDiv({ cls: "fc-page-" + page });
+        const settingEl = group.createDiv({ cls: "setting-item" });
+        settingEl.style.display = "flex";
+        settingEl.createDiv({ cls: "setting-item-info" });
+        const controlEl = settingEl.createDiv({ cls: "setting-item-control" });
+        const row = groups.flatMap(g => g.items).find(item => item.name === t(field));
+        row.render({ settingEl, controlEl, addDropdown: () => controlEl.createEl("select") });
+        return settingEl;
+      };
+      const languageRow = render("general", "settings.language.name");
+      equal(getComputedStyle(languageRow).alignItems, "center", "language field lost its alignment");
+      for (const [page, field] of [["cards", "settings.defaultFontSize"], ["canvas", "settings.grid"],
+        ["canvas", "settings.canvasTheme"], ["canvas", "settings.backgroundColor"]]) {
+        const row = render(page, field);
+        equal(getComputedStyle(row).flexWrap, "wrap", field + " tiles do not wrap");
+        equal(getComputedStyle(row.querySelector(".setting-item-control")).maxWidth, "100%", field + " control width");
+      }
+      const picker = pane.querySelector(".fc-ground-picker");
+      check(picker.getBoundingClientRect().right <= pane.getBoundingClientRect().right, "background picker overflowed");
+    } finally {
+      pane.remove();
+    }
   });
 
   await scenario("settings navigation covers the host inset and stays above scrolling choices", () => {
@@ -3203,9 +3226,30 @@ async function exerciseBoard() {
 
   await scenario("pasted screenshots and dropped files become attachment cards", async () => {
     const { board, session, saved, stage } = mount({ nodes: [], edges: [] });
-    const until = async (ready, message) => {
-      for (let i = 0; i < 100 && !ready(); i++) await new Promise(resolve => setTimeout(resolve, 10));
-      check(ready(), message);
+    // Paste and drop dispatch synchronously but the import includes media decoding and vault writes.
+    const importFiles = board.importFiles.bind(board);
+    let pending;
+    board.importFiles = (...args) => {
+      pending = importFiles(...args);
+      return pending;
+    };
+    const imported = async (count, message) => {
+      check(pending, "no attachment import started");
+      // Keep virtual time yielding to native Blob reads while awaiting the actual import.
+      const start = performance.now();
+      let timer;
+      const timeout = new Promise((_, reject) => {
+        timer = setInterval(() => {
+          if (performance.now() - start >= 5000) reject(new Error(message + " (import timed out)"));
+        }, 10);
+      });
+      try {
+        await Promise.race([pending, timeout]);
+      } finally {
+        clearInterval(timer);
+        pending = undefined;
+      }
+      equal(session.doc.data.nodes.length, count, message);
     };
     const canvas = document.createElement("canvas");
     canvas.width = 200;
@@ -3216,12 +3260,19 @@ async function exerciseBoard() {
     const paste = new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true });
     stage.dispatchEvent(paste);
     check(paste.defaultPrevented, "image paste was not handled");
-    await until(() => session.doc.data.nodes.length === 1, "pasted image did not become a card");
+    await imported(1, "pasted image did not become a card");
     const [image] = session.doc.data.nodes;
     check(/^Attachments\/Pasted image \d{14}\.png$/.test(image.file), "pasted image was not named like Obsidian: " + image.file);
     equal([image.type, image.width, image.height], ["file", 200, 100], "pasted image card did not take the picture's shape");
     equal(saved[0], [image.file, blob.size], "pasted image bytes were not stored");
 
+    // Simulate an attachment write slower than the former one-second polling limit.
+    const vault = board.view.app.vault;
+    const write = vault.createBinary.bind(vault);
+    vault.createBinary = async (path, bytes) => {
+      if (path.endsWith("chart.png")) await new Promise(resolve => setTimeout(resolve, 1200));
+      return write(path, bytes);
+    };
     const files = new DataTransfer();
     files.items.add(new File(["# Plan"], "Plan: v1.md", { type: "text/markdown" }));
     files.items.add(new File([blob], "chart.png", { type: "image/png" }));
@@ -3229,8 +3280,9 @@ async function exerciseBoard() {
     const dropped = new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true, clientX: p.x, clientY: p.y });
     document.elementFromPoint(p.x, p.y).dispatchEvent(dropped);
     check(dropped.defaultPrevented, "file drop was not handled");
-    await until(() => session.doc.data.nodes.length === 3, "dropped files did not become cards");
+    await imported(3, "dropped files did not become cards");
     const [plan, chart] = session.doc.data.nodes.slice(1);
+    equal(saved.slice(1), [[plan.file, 6], [chart.file, blob.size]], "dropped file bytes were not stored");
     equal([plan.file, chart.file], ["Attachments/Plan v1.md", "Attachments/chart.png"], "dropped files were not stored under safe names");
     check(chart.x >= plan.x + plan.width, "dropped files were not laid out in a row");
     equal([...board.selected].sort(), [plan.id, chart.id].sort(), "dropped cards were not selected");
@@ -3560,9 +3612,13 @@ async function exerciseBoard() {
     check(getComputedStyle(card).outlineStyle === "none", "an unpicked map has an outline");
     board.select(["map"]);
     check(getComputedStyle(card).outlineStyle === "solid", "a picked map shows no line round it");
-    frame("map").querySelector(".folio-map-topic").dataset.active = "true";
+    const topic = frame("map").querySelector(".folio-map-topic");
+    topic.querySelector(".folio-map-topic-text").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    equal(topic.dataset.active, "true", "topic click did not select the topic");
     check(getComputedStyle(card).outlineStyle === "none", "the map's line stayed while a topic was chosen");
     board.select([]);
+    board.select(["map"]);
+    equal(getComputedStyle(card).outlineStyle, "solid", "reselecting the map kept a stale topic highlight");
   });
 
   await scenario("a card changed by another card (a calendar moving its to-do) redraws", () => {
@@ -3940,7 +3996,7 @@ async function exerciseBoard() {
   result.textContent = JSON.stringify({ passed, errors });
 }
 
-const modules = bundleSources({ settingNames: "./plugin/settings-labels.ts", cardSettings: "./plugin/card-settings.ts", toolSettings: "./plugin/tool-settings.ts", i18n: "./i18n/index.ts", board: "./board/board.ts", view: "./plugin/canvas-view.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
+const modules = bundleSources({ settings: "./plugin/settings.ts", settingNames: "./plugin/settings-labels.ts", cardSettings: "./plugin/card-settings.ts", toolSettings: "./plugin/tool-settings.ts", i18n: "./i18n/index.ts", board: "./board/board.ts", view: "./plugin/canvas-view.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
 const css = ["board", "cards", "table"].map(name => fs.readFileSync(path.join(root, "src", name + ".css"), "utf8")).join("\n");
 const html = '<!doctype html><meta charset="utf-8"><style>' + css + `
 :root { --background-primary: #fff; --background-secondary: #f4f4f4; --background-modifier-border: #bec1cb;
@@ -3949,6 +4005,7 @@ body { margin: 0; font-family: system-ui; }
 #fixture { width: 1050px; height: 660px; }
 .fixture-menu { position: fixed; inset: 60px auto auto 8px; z-index: 9999; background: white; }
 </style><div id="fixture" class="fc-view"></div><pre id="result"></pre><script>
+(${installDomHelpers.toString()})();
 window.obsidianShim = (${shimObsidian.toString()})();
 ${modules}
 window.folioRequire = (name) => name === "obsidian" ? window.obsidianShim : window.folioModules[name.replace("./", "")];

@@ -3,7 +3,7 @@
 // (A1, B3, …) to talk about it by. Switch Obsidian between light and dark to compare the two official
 // sets; set the colour scheme to "Follow theme" to see the theme's colours.
 //
-//   node tools/palette-board.cjs "/path/to/TestVault/配色/Folio 官方配色.canvas" [--force]
+//   node tools/palette-board.cjs "/path/to/TestVault/展示/配色/Folio 官方配色.canvas" [--force]
 //
 // An existing canvas is left alone unless --force is given, so edits made on the board survive.
 const fs = require("node:fs");

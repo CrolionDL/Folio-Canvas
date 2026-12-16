@@ -194,8 +194,7 @@ export function startCrop(board: Board, id: string) {
 /** The system's own file dialog: one file, or null when it was closed without one. */
 export function pickFile(board: Board, accept: string): Promise<File | null> {
   return new Promise((resolve) => {
-    const input = board.dom.createElement("input");
-    input.type = "file";
+    const input = board.dom.body.createEl("input", { type: "file" });
     if (accept) input.accept = accept;
     input.hidden = true;
     let done = false;
@@ -207,7 +206,6 @@ export function pickFile(board: Board, accept: string): Promise<File | null> {
     };
     input.addEventListener("change", () => finish(input.files?.[0]));
     input.addEventListener("cancel", () => finish(null));
-    board.dom.body.appendChild(input);
     input.click();
   });
 }

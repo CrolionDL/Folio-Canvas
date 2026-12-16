@@ -112,9 +112,7 @@ class GifPlayer {
     bar.setAttribute("role", "toolbar");
     bar.setAttribute("aria-label", t("widget.gifPlayback"));
     const make = (label: string, icon: string, run: () => unknown): HTMLButtonElement => {
-      const button = doc.createElement("button");
-      button.type = "button";
-      button.className = "folio-gif-button";
+      const button = bar.createEl("button", { type: "button", cls: "folio-gif-button" });
       button.setAttribute("aria-label", label);
       button.title = label;
       if (icon) this.ui.icon?.(button, icon);
@@ -123,15 +121,12 @@ class GifPlayer {
         run();
       });
       this.ui.control?.(button);
-      bar.append(button);
       return button;
     };
     make(t("widget.previousFrame"), "chevron-left", () => this.step(-1));
     this.playButton = make(t("widget.pause"), "pause", () => (this.playing ? this.pause() : this.play()));
     make(t("widget.nextFrame"), "chevron-right", () => this.step(1));
-    this.counter = doc.createElement("span");
-    this.counter.className = "folio-gif-count";
-    bar.append(this.counter);
+    this.counter = bar.createSpan({ cls: "folio-gif-count" });
     this.rateButton = make(t("widget.playbackSpeed"), "", () => this.setRate(RATES[(RATES.indexOf(this.rate) + 1) % RATES.length]));
     this.rateButton.classList.add("folio-gif-rate");
     this.ui.control?.(bar);

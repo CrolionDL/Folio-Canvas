@@ -8,7 +8,7 @@ const vault = process.argv[2];
 if (!vault || !path.isAbsolute(vault) || fs.realpathSync(vault) !== vault || path.basename(vault) !== "FolioCanvas-TestVault")
   throw Error("Expected the dedicated FolioCanvas-TestVault");
 const cli = process.env.OBSIDIAN_CLI || "/Applications/Obsidian.app/Contents/MacOS/obsidian-cli";
-const prefix = "Folio-Route-" + crypto.randomUUID();
+const prefix = "工程/Folio-Route-" + crypto.randomUUID();
 
 async function exercise(root, prefix) {
   const w = app.workspace, vault = app.vault, plugin = app.plugins.plugins["folio-canvas"];

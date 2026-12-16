@@ -6,7 +6,7 @@ const path = require("node:path");
 const { CanvasDocument } = require("../src/core/document.ts");
 const { families, swatch, VERSION } = require("../src/ui/palette.ts");
 
-const samplePath = "样例/配色验收 · 七组 57 色.canvas";
+const samplePath = "展示/样例/配色验收 · 七组 57 色.canvas";
 const paper = "#FFFFFF";
 const uses = ["日常笔记", "人文阅读", "自然观察", "研究汇报", "创意发散", "深色强调", "进度管理"];
 

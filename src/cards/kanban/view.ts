@@ -131,8 +131,7 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
   }
 
   function editItem(entry: HTMLElement, label: HTMLElement, value: string, done: (value: string) => void) {
-    const input = ui.control(doc.createElement("textarea"));
-    input.className = "folio-kb-input";
+    const input = ui.control(entry.createEl("textarea", { cls: "folio-kb-input" }));
     input.value = value;
     input.rows = 1;
     input.setAttribute("aria-label", t("widget.cardContent"));
@@ -173,9 +172,8 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
   }
 
   function editTitle(title: Element, ci: number, value: string) {
-    const input = ui.control(doc.createElement("input"));
-    input.type = "text";
-    input.className = "folio-kb-title-input";
+    if (!title.parentElement) return;
+    const input = ui.control(title.parentElement.createEl("input", { type: "text", cls: "folio-kb-title-input" }));
     input.value = value;
     input.setAttribute("aria-label", t("widget.columnName"));
     title.replaceWith(input);

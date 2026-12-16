@@ -1,3 +1,4 @@
+import type { ViewWindow } from "../types/host.ts";
 export type PopupAnchor = {
   left: number;
   top: number;
@@ -18,7 +19,7 @@ type PopupOptions = {
  * room, clamped inside `within`.
  */
 function positionPopup(panel: HTMLElement, anchor: PopupAnchor, { within, side = "below", relativeTo, gap = 6, preferredRoom }: PopupOptions = {}) {
-  const win = (panel.ownerDocument.defaultView as Window & typeof globalThis);
+  const win = (panel.ownerDocument.defaultView as ViewWindow);
   const bounds = within?.getBoundingClientRect();
   const left = Math.max(0, bounds?.left ?? 0) + 6;
   const right = Math.min(win.innerWidth, bounds?.right ?? win.innerWidth) - 6;

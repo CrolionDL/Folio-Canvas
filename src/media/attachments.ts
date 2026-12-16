@@ -1,3 +1,4 @@
+import type { ViewWindow } from "../types/host.ts";
 import type { TAbstractFile, TFile } from "obsidian";
 import type { Point, Rect, CanvasNode } from "../types/canvas.ts";
 
@@ -107,7 +108,7 @@ function layoutRow(sizes: MediaSize[], at: Point): Rect[] {
 }
 
 /** Natural size of an image or video, from a Blob or a URL. Resolves null when unknown. */
-function measureMedia(win: Window & typeof globalThis, kind: string, source: string | Blob, timeout: number = 2500): Promise<MediaSize | null> {
+function measureMedia(win: ViewWindow, kind: string, source: string | Blob, timeout: number = 2500): Promise<MediaSize | null> {
   if (kind !== "image" && kind !== "video") return Promise.resolve(null);
   return new Promise((resolve) => {
     const url = typeof source === "string" ? source : win.URL.createObjectURL(source);

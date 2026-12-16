@@ -16,7 +16,7 @@ async function measure(expectedVault, sizes, generate) {
   if (app.vault.adapter.getBasePath() !== expectedVault) throw Error("Unexpected test vault");
   const plugin = app.plugins.plugins["folio-canvas"];
   if (!plugin) throw Error("Folio Canvas is disabled");
-  const prefix = "Folio-Perf-" + crypto.randomUUID().slice(0, 8);
+  const prefix = "工程/Folio-Perf-" + crypto.randomUUID().slice(0, 8);
   const files = [];
   const previous = app.workspace.activeLeaf;
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -34,7 +34,7 @@ async function inside(vault, token, step) {
   const pause = ms => new Promise(r => setTimeout(r, ms));
   const check = (ok, message) => { if (!ok) throw Error(message); };
   async function canvas(name, data) {
-    const file = await app.vault.create(token + "-" + name + ".canvas", JSON.stringify(data, null, 2) + "\n");
+    const file = await app.vault.create("工程/" + token + "-" + name + ".canvas", JSON.stringify(data, null, 2) + "\n");
     state.files.push(file);
     await plugin.openBoard(file);
     const view = plugin.views().find(v => v.file === file);
@@ -188,7 +188,7 @@ async function inside(vault, token, step) {
   });
 
   await scenario("F-11 opening a canvas shown natively reuses its tab", async () => {
-    const file = await app.vault.create(token + "-native.canvas", JSON.stringify({ nodes: [
+    const file = await app.vault.create("工程/" + token + "-native.canvas", JSON.stringify({ nodes: [
       { id: "a", type: "text", x: 0, y: 0, width: 200, height: 80, text: "原生" }], edges: [] }) + "\n");
     state.files.push(file);
     const leaf = app.workspace.getLeaf("tab");

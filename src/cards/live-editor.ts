@@ -179,9 +179,7 @@ function createLiveEditor(app: ObsidianApp & { embedRegistry?: EmbedRegistry }, 
   const Base = resolveEditorClass(app);
   if (!Base) return null;
   const doc = parent.ownerDocument;
-  const dom = doc.createElement("div");
-  dom.className = ("folio-live-editor " + className).trim();
-  parent.append(dom);
+  const dom = parent.createDiv({ cls: ("folio-live-editor " + className).trim() });
   const listeners: Record<string, Set<EventListener>> = { input: new Set(), select: new Set() };
   const emit: (type: "input" | "select") => void = (type) => {
     for (const listener of listeners[type]) listener(new Event(type));

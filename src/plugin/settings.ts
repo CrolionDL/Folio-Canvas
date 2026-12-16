@@ -56,6 +56,7 @@ class FolioSettingTab extends PluginSettingTab {
       name,
       ...(desc ? { desc } : {}),
       render: (setting: import("obsidian").Setting) => {
+        setting.settingEl.addClass("fc-tile-setting");
         optionStrip(setting.controlEl, { tiles: true, ...options(prefs()) });
       },
     });
@@ -119,6 +120,7 @@ class FolioSettingTab extends PluginSettingTab {
           aliases: ["Language", DICTIONARIES.zh["settings.language.name"] as string],
           render: (setting: import("obsidian").Setting) => {
             const host = LANGUAGE_NAMES[resolveLanguage("auto", getLanguage())];
+            setting.settingEl.addClass("fc-dropdown-setting");
             setting.addDropdown((dropdown) => dropdown
               .addOption("auto", t("settings.language.auto", { language: host }))
               .addOption("en", LANGUAGE_NAMES.en)
@@ -181,6 +183,7 @@ class FolioSettingTab extends PluginSettingTab {
           {
             name: t("settings.defaultFontSize"), desc: t("settings.fontHelp"),
             render: (setting: Setting) => {
+              setting.settingEl.addClass("fc-tile-setting");
               redrawSize = () => {
                 setting.controlEl.empty();
                 optionStrip<number>(setting.controlEl, {
@@ -257,6 +260,7 @@ class FolioSettingTab extends PluginSettingTab {
             name: t("settings.canvasTheme"),
             desc: t("settings.canvasThemeHelp"),
             render: (setting: import("obsidian").Setting) => {
+              setting.settingEl.addClass("fc-tile-setting");
               themeStrip(setting.controlEl, prefs().canvasTheme, set("canvasTheme"));
             },
           },
@@ -264,6 +268,7 @@ class FolioSettingTab extends PluginSettingTab {
             name: t("settings.backgroundColor"),
             desc: t("settings.backgroundHelp"),
             render: (setting: import("obsidian").Setting) => {
+              setting.settingEl.addClass("fc-tile-setting");
               backgroundStrip(setting.controlEl, prefs().background || "", set("background"));
             },
           },

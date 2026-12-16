@@ -389,7 +389,7 @@
 /* A picked map has no border of its own to light up and no handles (its size follows its topics):
    an accent line round its box shows it is picked. While one of its topics is chosen, that topic's
    own highlight shows instead. */
-.fc-mindmap-frame.is-picked:not(:has(.folio-map-topic[data-active='true'])) > .fc-card {
+.fc-mindmap-frame.is-picked > .fc-card:not(.has-active-topic) {
   outline: calc(1.5px / var(--fc-zoom, 1)) solid var(--interactive-accent);
   outline-offset: 0;
   border-radius: 8px;
@@ -776,9 +776,9 @@
 .fc-settings .fc-option-strip[data-tiles='true'] button.fc-option { min-width: 64px; }
 /* A row of samples keeps its full width: the description wraps beside it, and where both do not
    fit, the samples move under the description instead of squeezing their tiles together. */
-.fc-settings .setting-item:has(> .setting-item-control .fc-option-strip[data-tiles='true']) { flex-wrap: wrap; row-gap: 10px; }
-.fc-settings .setting-item:has(> .setting-item-control .fc-option-strip[data-tiles='true']) > .setting-item-info { flex: 1 1 220px; }
-.fc-settings .setting-item-control:has(.fc-option-strip[data-tiles='true']) { flex: 0 0 auto; margin-left: auto; }
+.fc-settings .setting-item.fc-tile-setting { flex-wrap: wrap; row-gap: 10px; }
+.fc-settings .setting-item.fc-tile-setting > .setting-item-info { flex: 1 1 220px; }
+.fc-settings .fc-tile-setting > .setting-item-control { flex: 0 0 auto; margin-left: auto; }
 .fc-settings-lead { margin: 0 0 12px; color: var(--text-muted); font-size: var(--font-ui-small); }
 /* Placement previews for kanban, calendar and checklist cards. */
 .fc-place-preview[data-kind='kanban'] .fc-place-sample { display: flex; flex-direction: row; align-items: flex-start; gap: 6%; }
@@ -1330,6 +1330,7 @@
 }
 .fc-option-block input.fc-ground-picker { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .fc-option-block.has-ground-picker { position: relative; }
+.fc-settings .fc-option-block input.fc-ground-picker { inset-inline-end: 0; bottom: 0; }
 .fc-tool-popover.fc-background-panel { width: 316px; }
 
 /* The style tools share the normal focus, hover and hit area of the middle section. */
@@ -1448,7 +1449,7 @@
   outline: 2px solid var(--fc-ui-tint);
   outline-offset: -2px;
 }
-.fc-settings .setting-item-control:has(.fc-option-strip) { max-width: 100%; }
+.fc-settings :is(.fc-tile-setting, .fc-card-defaults) > .setting-item-control { max-width: 100%; }
 /* The host can make a setting narrower than the sum of the tile minimums.
    Allow natural line breaks here while keeping fixed grids in canvas popovers. */
 .fc-settings .setting-item-control .fc-option-strip { display: flex; box-sizing: border-box; }
@@ -1475,7 +1476,7 @@
 .fc-settings .fc-defaults .fc-default-preview { padding: 18px; margin: 0; }
 .fc-settings .fc-defaults .fc-region-head .fc-option-block { margin: 0 0 0 auto; }
 .fc-settings .fc-defaults { container-type: inline-size; }
-.fc-settings .fc-page-general .setting-item:has(.setting-item-control select) { align-items: center; }
+.fc-settings .fc-page-general .setting-item.fc-dropdown-setting { align-items: center; }
 .fc-settings .setting-item-control select {
   box-sizing: border-box;
   min-height: 34px;

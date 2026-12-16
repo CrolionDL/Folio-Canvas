@@ -237,12 +237,10 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   }
 
   function inlineInput(host: HTMLElement, value: string, label: string, done: (value:string)=>void) {
-    const input = ui.control(doc.createElement("input"));
-    input.type = "text";
-    input.className = "folio-cal-input";
+    host.empty();
+    const input = ui.control(host.createEl("input", { type: "text", cls: "folio-cal-input" }));
     input.value = value;
     input.setAttribute("aria-label", label);
-    host.replaceChildren(input);
     ui.state.editing = true;
     let finished = false;
     const finish = (commit: boolean) => {

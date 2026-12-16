@@ -1,70 +1,89 @@
 # Folio Canvas
 
-Folio Canvas is a desktop plugin for Obsidian. Open an existing `.canvas` file, arrange notes and files on the same board, and connect related ideas. You can turn an outline into a mind map, track work on a Kanban board, and see dated tasks on a calendar.
+Turn your existing Obsidian `.canvas` files into a visual workspace for thinking, planning, and sketching — with **mind maps, Markdown tables, Kanban boards, calendars, containers, and freehand drawing** on the same board, without breaking your original files.
 
 [简体中文](#简体中文)
 
-## Working on the canvas
+![Folio Canvas overview](assets/hero-board.png)
 
-- **Navigate and select.** By default, drag on empty space to select cards. Hold Space and drag to pan. Double-click empty space to create a card of your preferred type.
-- **Connect and arrange.** Draw curved, straight or elbow connections. Line cards up in a row, column or grid, or sort them by name, file path or the order in which you added them.
-- **Reuse content.** Drag a paragraph onto the canvas to make a separate card or into another note to merge it. Paste a spreadsheet range as an editable table or a screenshot as a local attachment.
+## Highlights
 
-## Card types
+### Drag paragraphs to split and merge
+Working through rough notes? Grab any paragraph handle and drop it onto empty space to spin off a new card, or drop it onto another note to merge them seamlessly.
 
-The **Cards** settings page groups 17 card types by purpose. A **Note** stores its text in the canvas. A **Vault note** points to a Markdown file in your vault.
+![Drag paragraphs to split and merge](assets/demo-drag-split.gif)
 
-| Category | Card type | What you can do |
-| --- | --- | --- |
-| Text | Note | Write and edit Markdown in Obsidian’s live preview. Drag paragraphs to reorder or separate them. |
-| Text | Text | Place borderless headings, labels and annotations beside other cards. Adjust the font, size and alignment. |
-| Text | Sticky note | Capture a short reminder on a colored card. Choose the background, corners and shadow. |
-| Text | Callout | Highlight a warning or decision. Use Obsidian callout syntax such as `> [!tip]` to format the message. |
-| Text | Checklist | Add Markdown tasks, check them off on the board and include due dates for the calendar. |
-| Structured | Table | Edit cells, insert or delete rows and columns, set alignment and cell colors, and exchange ranges with Excel. The table is stored as Markdown. |
-| Structured | Mind map | Build branches from an outline, move or collapse topics, and add boundaries and summaries. Choose from 7 layouts and 12 themes. |
-| Structured | Kanban | Name and reorder columns, drag tasks between them and mark items complete. Column headings and tasks are stored as Markdown. |
-| Structured | Calendar | Switch between week and month views. Add events, set priorities and show dated tasks from other text cards on the same canvas. |
-| Files and links | Vault note | Show the title, body or both. Open the source note in the current tab or a new one. |
-| Files and links | Other attachment | Embed PDFs and Bases, play audio and video, or show a compact file card. Choose the display mode by file type. |
-| Files and links | Image | Crop or flip the displayed image, lock its aspect ratio, add a caption and control GIF playback. |
-| Files and links | Web link | Open a URL from a card. Choose whether to show the domain, an available title and a full or shortened address. |
-| Other | Container | Keep cards in a vertical sequence. Insert or reorder cards and apply typography to the text cards inside. |
-| Other | Group | Move related cards together while keeping their relative positions. Nest groups and edit individual cards inside them. |
-| Other | Color swatch | Pick or generate a color, give it a name and description, and copy its hex code. |
-| Other | Drawing | Sketch with a pen or highlighter, adjust stroke width and color, erase strokes and continue an existing sketch. |
+### Turn ideas into mind maps
+Build structured branches right on the canvas, group topics with boundaries and summaries, switch between 7 layouts and 12 themes, or drag any branch out onto the board to make it its own mind map.
 
-To put a task on the calendar, add a line such as `- [ ] Review draft 📅 2026-12-18` to a text card on the same canvas. With task collection enabled, it appears on December 18. To keep a card's tasks on one calendar when the canvas has several, draw a line between the card and that calendar: a connected card's tasks show only on the calendars it connects to.
+![Mind map boundaries, layouts, and themes](assets/demo-mindmap.gif)
+
+### Edit Markdown tables — and paste from Excel
+Paste a range straight from Excel or Google Sheets to create a clean Markdown table. Edit cells inline, highlight statuses with fill colors, and add rows or columns with one click.
+
+![Paste and style Markdown tables](assets/demo-table.gif)
+
+### Track tasks on calendars — with focused connections
+Write dated tasks like `- [ ] Ship v1.0 📅 2026-12-18` in any text card and see them automatically appear in week or month view. Have multiple calendars on one board? Connect a card to a specific calendar so its tasks appear only there.
+
+![Calendar task sync and selective binding](assets/demo-calendar.gif)
+
+### Organize cards effortlessly with containers
+Drop loose cards into a container to stack and align them vertically in any order — resize the container and every card inside adjusts together, or style all text cards in one click.
+
+![Container auto-stacking](assets/demo-container.gif)
+
+### Sketch and annotate directly on the board
+Pick up the **Pen** or **Highlighter** to underline key points, circle priorities, or sketch quick flows right over your cards — with smooth stroke width, easy erasing, and full undo support.
+
+![Freehand pen and highlighter annotations](assets/demo-drawing.gif)
+
+## 17 card types at a glance
+
+Everything lives on one infinite board. A **Note** stores text directly in the canvas, while a **Vault note** links to a Markdown file in your vault.
+
+| Card | What you can do |
+| --- | --- |
+| **Note** | Write Markdown with Obsidian’s live preview, check off tasks, and drag paragraphs to reorder, split, or merge. |
+| **Text** | Add borderless headings, labels, and callout captions anywhere on the board with custom font, size, and alignment. |
+| **Sticky note** | Capture quick reminders on colored cards with customizable background, corners, and shadows. |
+| **Callout** | Spotlight key decisions or warnings using standard Obsidian callout syntax such as `> [!tip]`. |
+| **Checklist** | Track Markdown to-dos directly on the canvas and add due dates to sync them with calendars. |
+| **Table** | Edit cells inline, resize or color cells, add rows and columns, and copy/paste ranges with Excel or Google Sheets. |
+| **Mind map** | Grow branches from an outline, collapse or detach topics, add boundaries and summaries, and pick from 7 layouts and 12 themes. |
+| **Kanban** | Create and reorder columns, drag tasks across stages, and check items off — all stored cleanly as Markdown. |
+| **Calendar** | View schedules by week or month, add prioritized events, and collect dated tasks from text cards on the same canvas. |
+| **Vault note** | Embed an existing Markdown note from your vault (title, body, or both) and open the source note in one click. |
+| **Other attachment** | Preview PDFs and Bases, play audio and video inline, or display compact file cards based on file type. |
+| **Image** | Crop, flip, lock aspect ratio, add captions, zoom in with a lightbox viewer, and control GIF playback speed. |
+| **Web link** | Save bookmarks as clean cards showing domain, title, and full or shortened URLs. |
+| **Container** | Stack cards in a neat vertical flow, insert new text between cards, and style all text cards inside together. |
+| **Group** | Keep related cards moving together while preserving their layout; nest groups and double-click to edit cards inside. |
+| **Color swatch** | Pick or generate colors, name and annotate them, and copy hex codes with a click. |
+| **Drawing** | Sketch with pen and highlighter, adjust stroke width and color, erase strokes, or continue an existing drawing anytime. |
 
 ## Getting started
 
-1. Install **Folio Canvas** from *Settings → Community plugins* and enable it.
-2. Right-click a `.canvas` file and choose **Open with Folio Canvas**.
-3. Place cards from the floating toolbar. Use the split and more options menu to open the built-in Canvas. It may rewrite the file even without edits. Test on a copy first.
+1. Install and enable **Folio Canvas** in Obsidian (**Settings → Community plugins**).
+2. Right-click any `.canvas` file and choose **Open with Folio Canvas**.
+3. Place cards from the floating toolbar, or double-click empty space to create your default card.
 
-## Settings
+> **Tip:** Want certain folders to open in Folio Canvas automatically? Add them under **Settings → Folio Canvas → General**. You can also switch back to Obsidian’s built-in Canvas from the tab’s **More options** menu (test on a copy first, as the built-in Canvas may rewrite files even without edits).
 
-- **General** sets the interface language, the card created by double-clicking and how pasted text is handled.
-- **Cards** lets you preview each type and set defaults for new cards. Existing cards and copies keep their settings. Sample content stays in the preview. The table row count includes the header. Pasted ranges keep their original dimensions.
-- **Canvas** controls connections, arrangement spacing, navigation, colors and the grid.
-- **Toolbar** lets you reorder tools and move them between the toolbar and the **More** menu by dragging or using buttons.
-- **Hotkeys** lets you find commands by name or key and change their shortcuts.
-- **About** shows the plugin version and author.
+## Make it yours
 
-## Language
+- **Custom toolbar & shortcuts** — Drag tools between the floating toolbar and the **More** menu, and remap any shortcut to match your workflow.
+- **Per-card defaults with live preview** — Set your preferred colors, fonts, layouts, and initial sizes for each of the 17 card types before you create them.
+- **Independent canvas theme & color schemes** — Toggle Light/Dark mode for the canvas alone, and choose between Folio’s curated palette or your Obsidian theme colors.
+- **English & Simplified Chinese** — Follows Obsidian’s interface language by default, or switch manually in settings.
 
-Open **Settings → Folio Canvas → General → Language** to follow Obsidian or choose English or Simplified Chinese. By default, all Chinese variants, including Traditional Chinese, use Simplified Chinese. Other languages use English.
+## Compatible & private by design
 
-Open boards update when you switch languages. If you are editing, finish or cancel the edit to let the board redraw. Calendars always start on Monday. Dates and name sorting follow the interface language.
-
-New canvases and cards use the current language for their default names and headings. Switching languages leaves existing content, including swatch names and calendar titles, unchanged.
-
-## Files and privacy
-
-- Opening and closing a canvas in Folio without editing it leaves the file unchanged. Edits keep fields that Folio Canvas does not know.
-- Damaged files open read-only. If a file changes on disk while you edit, your edits go to a conflict copy.
-- Renaming or moving files and folders can scan all canvases in the vault and update references, including in closed files. For about three seconds after a rename, Folio wraps the vault’s process method to avoid duplicate Canvas link updates. Folder routing wraps the workspace leaf’s view setter when configured.
-- Folio stores attachments locally and accesses the clipboard for copy and paste. It collects no telemetry and makes no direct network requests. Obsidian may load external content embedded in notes.
+- **Non-destructive `.canvas` files** — Opening and closing a board without editing leaves your file untouched. Edits preserve any unknown fields from other tools, and renaming or moving files in your vault keeps canvas links up to date.
+- **Built-in safety nets** — Damaged files open safely in read-only mode. If a file is modified externally while you are editing, your changes are saved to a conflict copy so nothing is lost.
+- **100% local** — Attachments stay in your vault, with zero telemetry and no direct network requests.
+- **Vault access** — Folio lists files and folders for pickers. When you rename or move files or folders, it checks canvas references across the vault and can update affected boards even when they are closed.
+- **Clipboard** — Folio reads the clipboard when you paste and writes to it when you copy or cut. Copied cards can include their contents and file paths. Folio does not monitor the clipboard in the background or upload its contents.
 
 ## Acknowledgements
 
@@ -72,76 +91,101 @@ Parts of the design and implementation draw on [Director Canvas](https://github.
 
 ## License
 
-[MIT](LICENSE) · Development: [CONTRIBUTING.md](CONTRIBUTING.md)
+[MIT](LICENSE) · Development & contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ---
 
 ## 简体中文
 
-Folio Canvas 是适用于 Obsidian 桌面端的画布插件。直接打开库里已有的 `.canvas` 文件，就能在同一张画布上整理笔记、引用文件、连接想法。你可以把大纲转成脑图，用看板跟进任务，再通过日历查看到期事项。
+[English](#folio-canvas)
 
-### 画布操作
+**Folio Canvas** 是适用于 Obsidian 桌面端的画布插件。直接打开库里已有的 `.canvas` 文件，就能在同一张画布上使用 **思维导图、Markdown 表格、看板、日历、容器和自由手绘**，随时整理想法、推进项目，同时无损兼容原有文件。
 
-- **选择与移动**　默认按住鼠标左键在空白处拖动可框选卡片，按住空格键拖动可平移画布。双击空白处可新建预设类型的卡片。
-- **连线与排列**　用曲线、直线或折线连接卡片。选中多张卡片后，可以排成一行、一列或网格，也可以按名称、加入顺序或文件路径排序。
-- **整理已有内容**　把段落拖到画布空白处可拆成独立卡片，拖进另一张文本卡片可合并内容。从 Excel 复制的单元格区域可粘贴成可编辑表格，粘贴的截图会保存为本地附件。
+![Folio Canvas 总览](assets/hero-board.png)
 
-### 卡片类型
+### 核心亮点
 
-「卡片」设置页将 17 种卡片分为 4 类。其中，「文本」的内容保存在画布里，「库内笔记」引用库中已有的 Markdown 文件。
+#### 段落拖拽，随手拆分与合并
+整理零散笔记时，不必反复复制粘贴：选中文本卡后，直接拖动任意段落左侧的手柄，拖到空白处立即拆成新卡片，拖进另一张卡片即可合并。
 
-| 分类 | 卡片类型 | 主要能力 |
-| --- | --- | --- |
-| 文字 | 文本 | 使用 Obsidian 实时预览编辑 Markdown，拖动段落调整顺序或拆分内容。 |
-| 文字 | 无框文字 | 在画布上放置标题、标签和旁注，可调整字体、字号和对齐方式。 |
-| 文字 | 便签 | 用有底色的卡片记录临时想法或提醒，可调整背景色、圆角和阴影。 |
-| 文字 | 提示框 | 突出显示注意事项或关键结论，支持 `> [!tip]` 等 Obsidian 提示框语法。 |
-| 文字 | 待办清单 | 添加 Markdown 任务，直接在画布上勾选完成，填写到期日期后可在日历中查看。 |
-| 结构 | 表格 | 编辑单元格、增删行列、调整对齐和底色，与 Excel 双向复制粘贴选区。表格正文以 Markdown 保存。 |
-| 结构 | 脑图 | 从大纲生成分支，移动或折叠主题，添加外框和概要。提供 7 种布局和 12 种主题样式。 |
-| 结构 | 看板 | 自定义列名和顺序，跨列拖动任务，勾选完成状态。列标题和任务以 Markdown 保存。 |
-| 结构 | 日历 | 切换周视图和月视图，添加日程、标记重要程度，汇总同一画布其他文字卡片中带日期的待办。 |
-| 文件与链接 | 库内笔记 | 选择显示标题、正文或两者，在当前标签页或新标签页中打开源笔记。 |
-| 文件与链接 | 其他附件 | 嵌入 PDF 和 Base 文件，播放音频和视频。可按附件类型选择嵌入预览或仅显示文件卡片。 |
-| 文件与链接 | 图片 | 裁剪或翻转画布中的图片，锁定宽高比、添加说明，控制 GIF 播放。 |
-| 文件与链接 | 网页链接 | 点击卡片打开网页，可选择显示域名、已有标题，以及完整或简化的网址。 |
-| 其他 | 容器 | 将卡片纵向排列，在指定位置插入或调整顺序，统一设置容器内文字卡片的字体样式。 |
-| 其他 | 群组 | 保留卡片之间的相对位置并整体移动，支持嵌套群组，也可以单独编辑组内卡片。 |
-| 其他 | 色卡 | 选取或随机生成颜色，记录名称和说明，复制十六进制色值。 |
-| 其他 | 手绘 | 用钢笔或荧光笔绘制，调整笔宽和颜色，擦除笔画，或在已有手绘上继续绘制。 |
+![段落拖拽拆分与合并](assets/demo-drag-split.gif)
 
-例如，在文字卡片中写下 `- [ ] 评审初稿 📅 2026-12-18`，同一画布上的日历开启待办汇总后，就能在 12 月 18 日看到这项任务。画布上有多个日历时，用连线把卡片连到某个日历，这张卡片的待办就只出现在相连的日历上。
+#### 大纲变脑图，自由切换布局与主题
+在画布上快速生长思维导图分支，为重点分支加上外框与概要；支持 7 种布局与 12 套主题一键切换，也能把任意分支直接拖出拆成独立脑图。
 
-### 开始使用
+![脑图外框、布局与主题切换](assets/demo-mindmap.gif)
 
-1. 在「设置 → 第三方插件」中安装并启用 **Folio Canvas**。
-2. 在文件列表右键点击画布，选择「用 Folio Canvas 打开」。
-3. 从浮动工具栏放置卡片。标题栏「分屏与更多选项」可切回原生画布。即使不编辑，原生画布也可能写回文件，建议先用副本测试。
+#### 可编辑 Markdown 表格，与 Excel 顺滑互贴
+从 Excel 或在线表格复制选区，在画布上粘贴即可生成整洁的 Markdown 表格。支持单元格直接编辑、底色标注状态，以及一键增删行列。
 
-### 设置
+![粘贴并美化 Markdown 表格](assets/demo-table.gif)
 
-- **常规**　选择界面语言，设置双击空白处新建的卡片类型和粘贴文本的处理方式。
-- **卡片**　按类型预览并设置新建卡片的默认值。已有卡片和副本保留原样，示例内容只用于预览。表格总行数包含表头，粘贴表格时保留来源的行列数。
-- **画布**　设置连线、排列间距、画布操作、配色和网格。
-- **工具栏**　拖动或点击按钮调整工具顺序，在工具栏与「更多」菜单之间移动工具。
-- **快捷键**　按命令名称或按键搜索，修改快捷键。
-- **关于**　查看插件版本和作者信息。
+#### 日历自动汇总待办，连线即可定向绑定
+在任意文字卡里写下带日期的任务（如 `- [ ] 发布 v1.0 📅 2026-12-18`），即可自动汇总到日历的周视图或月视图中，并支持直接勾选或改期。画布上有多个日历时，拉一条连线就能让卡片的待办只出现在指定日历上。
 
-### 界面语言
+![日历汇总待办与连线定向绑定](assets/demo-calendar.gif)
 
-在「设置 → Folio Canvas → 常规 → 语言」中选择跟随 Obsidian、English 或简体中文。默认跟随 Obsidian。宿主为中文（含繁体中文）时显示简体中文，其他语言显示英文。
+#### 容器自动排版，随时拖拽整理顺序
+把零散卡片拖进容器，即可按落点自动纵向对齐并调整顺序；调整容器宽度时内部卡片同步适配，还能一键统一设置容器内文字卡片的字体样式。
 
-切换后已打开的画布会刷新。正在编辑时，完成或取消编辑后再刷新。日历始终从周一开始，日期显示和名称排序跟随界面语言。
+![容器自动排版](assets/demo-container.gif)
 
-新建画布和卡片时，默认名称、标题和表头使用当时的界面语言。切换语言会保留已有内容，包括文件里保存的色卡名称和日历标题。
+#### 自由手绘与荧光笔批注
+随时拿起右侧的**画笔**或**荧光笔**，在卡片上方画箭头、圈出重点或高亮关键结论——支持笔宽与颜色调节、橡皮擦除，以及随时回到已有笔迹上继续绘制。
 
-### 文件与隐私
+![自由手绘与荧光笔批注](assets/demo-drawing.gif)
 
-- 仅用 Folio 打开和关闭画布不会改动文件。编辑时保留插件不认识的字段。
-- 损坏的文件以只读方式打开；编辑期间文件被外部修改时，你的编辑会存为冲突副本。
-- 改名或移动文件、文件夹时，插件会扫描库内画布并更新引用，包括未打开的画布。为减少原生画布重复写回，插件在改名后约三秒内临时包装当前库的 Vault.process。配置指定文件夹后，插件会包装 WorkspaceLeaf.setViewState 来选择打开方式。
-- 附件保存在本地，复制和粘贴时使用剪贴板。插件不收集遥测数据，不主动发起网络请求。Obsidian 渲染笔记时可能加载内嵌的外部资源。
+### 17 种卡片一览
+
+所有内容都在同一张画布上协同工作。其中，**文本**卡片将内容直接保存在画布中，**库内笔记**则引用库里已有的 Markdown 文件。
+
+| 卡片 | 你可以用它来 |
+| --- | --- |
+| **文本** | 使用 Obsidian 实时预览编写 Markdown，直接勾选待办，拖动段落即可排序、拆分或合并。 |
+| **无框文字** | 在画布任意位置放置标题、标签与旁注，自由调整字体、字号与对齐方式。 |
+| **便签** | 用明快的彩色卡片记录灵感与提醒，支持自定义底色、圆角与阴影。 |
+| **提示框** | 使用 `> [!tip]` 等标准 Obsidian 提示框语法，突出显示关键结论或注意事项。 |
+| **待办清单** | 在画布上直接管理 Markdown 任务清单，填写日期后可自动同步至日历。 |
+| **表格** | 单元格内直接编辑、调整对齐与底色、一键增删行列，并与 Excel 双向复制粘贴选区。 |
+| **脑图** | 从大纲生成分支，支持折叠、拖拽拆分支、添加外框和概要，提供 7 种布局与 12 套主题。 |
+| **看板** | 自定义列名与顺序，跨列拖动任务卡片、勾选完成状态，底层以纯 Markdown 存储。 |
+| **日历** | 切换周视图与月视图，记录带重要程度的日程，自动汇总同一画布上其他卡片的带日期待办。 |
+| **库内笔记** | 嵌入库内已有 Markdown 笔记（可只显示标题、正文或两者），一键跳转到源笔记。 |
+| **其他附件** | 内嵌预览 PDF 与 Base 文件，直接播放音视频，或按文件类型显示简洁的文件卡片。 |
+| **图片** | 支持裁剪、翻转、锁定比例、添加说明、点击放大预览，并可控制 GIF 暂停与变速播放。 |
+| **网页链接** | 将网址保存为简洁卡片，灵活选择显示域名、标题以及完整或简化的链接。 |
+| **容器** | 将多张卡片自动纵向排布，在间隙快速插入文字，并统一调整容器内文字卡片的字体样式。 |
+| **群组** | 保持组内卡片的相对位置并整体移动，支持多层嵌套，双击即可直接编辑组内卡片。 |
+| **色卡** | 选取或随机生成配色，记录名称与说明，点击色值即可一键复制。 |
+| **手绘** | 使用钢笔与荧光笔在画布上自由批注与速写，随时擦除或继续绘制已有笔迹。 |
+
+### 几步上手
+
+1. 在 Obsidian「设置 → 第三方插件」中安装并启用 **Folio Canvas**。
+2. 在文件列表右键点击任意 `.canvas` 文件，选择「用 Folio Canvas 打开」。
+3. 从右侧浮动工具栏拖放或点击新建卡片，也可以直接双击画布空白处快速创建。
+
+> **小提示：** 在「设置 → Folio Canvas → 常规」中可指定某些文件夹默认用 Folio Canvas 打开。如需切回 Obsidian 原生画布，可点击标签页右上角「分屏与更多选项」切换（原生画布即使不编辑也可能写回文件，建议先用副本测试）。
+
+### 按你的习惯定制
+
+- **自由定制工具栏与快捷键** — 常用工具放外面、低频工具收进「更多」，并支持自定义所有命令快捷键。
+- **17 种卡片专属默认样式** — 带实时效果预览，提前配好你喜欢的字号、底色、表格尺寸或脑图主题。
+- **独立画布主题与官方配色** — 画布可独立切换浅色/深色模式，配色可选 Folio 官方方案或跟随当前 Obsidian 主题。
+- **中英文界面** — 默认跟随 Obsidian 语言，也可在设置中手动切换。
+
+### 文件安全与隐私承诺
+
+- **无损兼容 `.canvas` 文件** — 只看不改不会改动原文件；编辑时完整保留其他工具写入的未知字段；库内改名或移动文件时自动同步画布中的引用。
+- **多重防丢保护** — 遇到损坏文件时自动只读打开；若编辑期间文件被外部修改，本地改动会自动保存为同目录冲突副本，避免覆盖丢失。
+- **完全本地运行** — 所有附件均保存在你的本地库中，不收集任何遥测数据，也不主动发起网络请求。
+- **文件访问** — 选择文件或文件夹时，插件会列出库中的相应条目。重命名或移动文件、文件夹时，插件会检查全库画布的引用，并更新受影响的画布，包括未打开的画布。
+- **剪贴板** — 粘贴时读取剪贴板，复制或剪切时写入剪贴板。复制的卡片可能包含正文和文件路径。插件不会在后台持续读取剪贴板，也不会上传剪贴板内容。
 
 ### 致谢
 
 部分设计与实现参考了 [Director Canvas](https://github.com/yidachen-14/director-canvas)。
+
+### 开源协议
+
+[MIT](LICENSE) · 参与开发与构建说明：[CONTRIBUTING.md](CONTRIBUTING.md)

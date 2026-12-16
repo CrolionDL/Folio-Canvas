@@ -175,6 +175,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       picking ||= picked;
       layer ||= el.parentElement;
     }
+    host.classList.toggle("has-active-topic", Boolean(ctx.selected && selectedTopic && topicRects.has(selectedTopic)));
     if (layer) layer.dataset.picking = String(picking);
   }
 
@@ -1370,6 +1371,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     gif?.destroy();
     gif = null;
     media = {};
+    host.classList.remove("has-active-topic");
     host.replaceChildren();
     card = element(host, 'div', `folio-card folio-card-${safeKind}`);
     mountScrollThumb(card);

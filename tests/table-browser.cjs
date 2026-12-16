@@ -5,6 +5,7 @@ const path = require("node:path");
 const { runBrowser } = require("./browser-runner.cjs");
 const { bundleSources } = require("./bundle-src.cjs");
 
+const { installDomHelpers } = require("./browser-dom.cjs");
 const root = path.resolve(__dirname, "..");
 
 function exerciseTable() {
@@ -268,6 +269,7 @@ const html = '<!doctype html><meta charset="utf-8"><style>' +
   fs.readFileSync(path.join(root, "src", "table.css"), "utf8") +
   '#card { transform: scale(1.25); transform-origin: left top; }</style>' +
   '<div id="card"></div><pre id="result"></pre><script>' +
+  "(" + installDomHelpers.toString() + ")();\n" +
   bundleSources({ i18n: "./i18n/index.ts", editor: "./cards/table/editor.ts", surface: "./cards/table/surface.ts", model: "./cards/table/model.ts", document: "./core/document.ts" }) +
   "window.tableModule = window.folioModules.table;\nwindow.documentModule = window.folioModules.document;" +
   "\n(" + exerciseTable.toString() + ")();</script>";

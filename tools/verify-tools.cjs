@@ -11,7 +11,7 @@ async function exercise(expectedVault, widgets, scoped) {
   if (app.vault.adapter.getBasePath() !== expectedVault) throw Error("Unexpected test vault");
   const plugin = app.plugins.plugins["folio-canvas"];
   const previous = app.workspace.activeLeaf;
-  const prefix = "Folio-Tools-" + crypto.randomUUID().slice(0, 8);
+  const prefix = "工程/Folio-Tools-" + crypto.randomUUID().slice(0, 8);
   const files = new Set();
   const attachments = new Set();
   const leaves = new Set();
@@ -712,7 +712,7 @@ async function exercise(expectedVault, widgets, scoped) {
         const day = "2026-12-14";
         const calendar = {...note("calendar",500,0),folio:{kind:"calendar",days:{[day]:{image:prefix+".png"}}}};
         const v = await canvas("links",{nodes:[{id:"f",type:"file",x:0,y:0,width:200,height:100,file:f.path},n,calendar],edges:[]});
-        const context = {views:()=>[v],app:{vault:{getFiles:()=>[v.file]}}};
+        const context = Object.assign(Object.create(plugin), {views:()=>[v],app:{vault:{getFiles:()=>[v.file]}}});
         await plugin.updateReferences.call(context,f.path,prefix+"-new.md",{folder:false,resolve:key=>key===f.basename?f.path:null});
         await plugin.updateReferences.call(context,prefix+".png",prefix+"-new.png",{folder:false});
         await v.flush();
