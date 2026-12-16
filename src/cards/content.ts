@@ -42,6 +42,49 @@ export function measureNewNote(host: HTMLElement, apply: (height: number) => voi
   if (preview) noteMeasurements.set(preview, apply);
 }
 
+/**
+ * A selected card scrolls its Markdown when it runs past the card. Its scrollbar must not take room
+ * from the text then: diagrams sized to their box (Mermaid) would lay out again on every selection.
+ * So text that runs past the card keeps the scrollbar's gutter whether selected or not.
+ */
+const overflowWatchers = new WeakMap<Window, ResizeObserver>();
+const overflowQueue: Set<HTMLElement> = new Set();
+let overflowTimer = 0;
+function markOverflow(host: HTMLElement, over: boolean) {
+  if (over === (host.dataset.overflow === 'true')) return;
+  if (over) host.dataset.overflow = 'true';
+  else delete host.dataset.overflow;
+}
+const overflows = (host: HTMLElement) => host.scrollHeight > host.clientHeight + 1;
+/** Cards rendered together are measured together: every read first, then the writes, one layout. */
+function flushOverflow() {
+  overflowTimer = 0;
+  const hosts = [...overflowQueue].filter(host => host.isConnected);
+  overflowQueue.clear();
+  const states = hosts.map(host => overflows(host));
+  hosts.forEach((host, i) => markOverflow(host, states[i]));
+}
+function watchOverflow(host: HTMLElement, child: HTMLElement) {
+  const win = host.ownerDocument.defaultView;
+  if (!win) return;
+  overflowQueue.add(host);
+  if (!overflowTimer) overflowTimer = win.setTimeout(flushOverflow, 0);
+  if (!win.ResizeObserver) return;
+  let watcher = overflowWatchers.get(win);
+  if (!watcher) {
+    watcher = new win.ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const target = entry.target as HTMLElement;
+        const box = target.classList.contains('folio-card-rendered') ? target.parentElement : target;
+        if (box?.isConnected) markOverflow(box, overflows(box));
+      }
+    });
+    overflowWatchers.set(win, watcher);
+  }
+  watcher.observe(host);
+  watcher.observe(child);
+}
+
 function markdown(host: HTMLElement, source: string, ctx: CardContext, path: string = ctx.file?.path || '', inline: boolean = false) {
   host.textContent = source;
   if (!ctx.markdown || !source) return;
@@ -53,6 +96,7 @@ function markdown(host: HTMLElement, source: string, ctx: CardContext, path: str
     Promise.resolve(ctx.markdown(source, child, path, { inline })).then(() => {
       if (!host.isConnected || !child.childNodes.length) return;
       host.replaceChildren(child);
+      if (!inline) watchOverflow(host, child);
       const measure = noteMeasurements.get(host);
       if (measure) {
         noteMeasurements.delete(host);

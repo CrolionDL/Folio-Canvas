@@ -4,9 +4,40 @@ import { versionIssue } from "../core/schema.ts";
 import { Notice } from "obsidian";
 import { gridFromClipboard, tableFromGrid } from "../cards/table/model.ts";
 import { remapGroupExclusions } from "../layout/groups.ts";
-import type { CanvasData, CanvasEdge, Point } from "../types/canvas.ts";
+import type { CanvasData, CanvasEdge, CanvasNode, Point } from "../types/canvas.ts";
 import type { Board } from "./board.ts";
 import { clipboardType, extent, isInput, isTextKind, uid } from "./common.ts";
+
+/** The last keyboard paste on each board: pasting the same cards again at the same view steps them down. */
+const lastPaste: WeakMap<Board, { bundle: string, x: number, y: number, count: number }> = new WeakMap();
+const PASTE_STEP = 24;
+
+/**
+ * Where a paste with no point of its own goes: the middle of the view. Pasting the same cards there
+ * again, or where they would cover the cards they were copied from, steps them down and right.
+ */
+function pasteCenter(board: Board, bundle: string): Point {
+  const center = board.viewCenter();
+  const x = Math.round(center.x), y = Math.round(center.y);
+  const last = lastPaste.get(board);
+  let count = last && last.bundle === bundle && last.x === x && last.y === y ? last.count + 1 : 0;
+  let first: CanvasNode | undefined;
+  let bounds: ReturnType<typeof extent> | undefined;
+  try {
+    const nodes = (JSON.parse as (input: string) => CanvasData)(bundle).nodes;
+    first = nodes?.[0];
+    bounds = nodes?.length ? extent(nodes) : undefined;
+  } catch { /* the paste itself reports a broken bundle */ }
+  const covers = (n: number) => {
+    if (!first || !bounds) return false;
+    const dx = Math.round(x + n * PASTE_STEP - bounds.x - bounds.w / 2), dy = Math.round(y + n * PASTE_STEP - bounds.y - bounds.h / 2);
+    return board.nodes.some(node => node.x === first.x + dx && node.y === first.y + dy &&
+      node.width === first.width && node.height === first.height);
+  };
+  while (count < 50 && covers(count)) count++;
+  lastPaste.set(board, { bundle, x, y, count });
+  return { x: x + count * PASTE_STEP, y: y + count * PASTE_STEP };
+}
 
 export function clip(board: Board, type: string, e: ClipboardEvent, at?: Point) {
   if (e.defaultPrevented) return;
@@ -42,7 +73,7 @@ export function clip(board: Board, type: string, e: ClipboardEvent, at?: Point) 
   }
   if (bundle) {
     try {
-      board.insertFragment(bundle, at);
+      board.insertFragment(bundle, at ?? pasteCenter(board, bundle));
     } catch (error) {
       new Notice(error instanceof DocumentIssue ? t(error.code, error.params) : (error as Error).message);
     }

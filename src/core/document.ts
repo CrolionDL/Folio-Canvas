@@ -251,6 +251,8 @@ class CanvasDocument {
   declare data: CanvasData;
   declare issue: DocumentIssue | "";
   declare tree?: JsonSpan;
+  /** The text the spans in `tree` index: `source`, or `{}` for a file with no content yet. */
+  declare parsed: string;
 
   constructor(source: string) {
     this.undoStack = [];
@@ -261,8 +263,11 @@ class CanvasDocument {
     this.source = source;
     this.data = {};
     this.issue = "";
+    // A canvas file freshly created by Obsidian (or any tool) is empty: JSON Canvas
+    // reads that as a canvas with no nodes. It stays byte-identical until the first edit.
+    this.parsed = source.trim() ? source : "{}";
     try {
-      const indexed = indexJson(source);
+      const indexed = indexJson(this.parsed);
       this.data = indexed.value;
       this.tree = indexed.tree;
       this.issue = inspect(this.data);
@@ -282,7 +287,7 @@ class CanvasDocument {
         const slice = (
           ((tree as JsonSpan).parts as Map<string | number, JsonSpan>).get(index) as JsonSpan
         );
-        return [this.source.slice(slice.start, slice.end)];
+        return [this.parsed.slice(slice.start, slice.end)];
       });
     const keys = ((this.tree as JsonSpan).parts as Map<string | number, JsonSpan>);
     const nodes = pick(this.data.nodes, keys.get("nodes"), (n) =>
@@ -324,12 +329,10 @@ class CanvasDocument {
     if (problem) throw problem;
     markExtensionEdit(this.data, next);
     const root = this.tree as JsonSpan;
-    const body = rewrite(this.source, root, this.data, next, connectionRenderer(this.source, root, this.data, next));
-    const source =
-      this.source.slice(0, (this.tree as JsonSpan).start) +
-      body +
-      this.source.slice((this.tree as JsonSpan).end);
-    if (source === this.source) return false;
+    const text = this.parsed;
+    const body = rewrite(text, root, this.data, next, connectionRenderer(text, root, this.data, next));
+    const source = text.slice(0, root.start) + body + text.slice(root.end);
+    if (source === text) return false;
     if (history) {
       this.undoStack.push(typeof base === "string" ? base : this.source);
       if (this.undoStack.length > 80) this.undoStack.shift();

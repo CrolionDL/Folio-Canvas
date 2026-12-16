@@ -77,6 +77,8 @@ export interface CardContext {
   markdown?: (text: string, element: HTMLElement, path?: string, options?: { inline?: boolean }) => Promise<void>;
   renderTable: (host: HTMLElement, node: CanvasNode, context: CardContext) => ReturnType<typeof import("../cards/table/editor.ts").renderTable>;
   nodes?: () => CanvasNode[];
+  /** The canvas's lines, native and Folio's own: which cards are connected to which. */
+  links?: () => Array<Pick<import("./canvas.ts").CanvasEdge, "fromNode" | "toNode">>;
   zoom?: () => number;
   grow?: (height: number) => void;
   /** Whether a text card is as tall as its rendered text (no blank kept under it). */
@@ -140,6 +142,7 @@ export interface CalendarUi extends CardUi {
   change(edit: (data: FolioNodeData) => void): void;
   view: (edit: (data: FolioNodeData) => void) => void;
   nodes(): CanvasNode[];
+  links(): Array<Pick<import("./canvas.ts").CanvasEdge, "fromNode" | "toNode">>;
   select(): void;
   patchNode(id: string, fields: Partial<CanvasNode>): void;
   reveal(id: string): void;

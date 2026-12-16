@@ -3,7 +3,9 @@ import { center, clamp, contains, containsRect, isRect } from "./geometry.ts";
 
 type DropTarget = { id: string, index: number, y: number };
 type ColumnSlot = { index: number, y: number, preceding: number, body: boolean };
-type LayoutOptions = { drop?: Pick<DropTarget, "id" | "index">, resizeColumns?: boolean };
+/** `dragged`: the changed cards were dragged and let go. Without a `drop` they land where they
+ *  were let go, out of the container they were in, instead of returning to their place in it. */
+type LayoutOptions = { drop?: Pick<DropTarget, "id" | "index">, dragged?: boolean, resizeColumns?: boolean };
 type FindLastCanvasNodes = {
   findLast(predicate: (node: CanvasNode, index: number, array: CanvasNode[]) => boolean): CanvasNode | undefined;
 };
@@ -79,14 +81,14 @@ function columnDropTarget(nodes: CanvasNode[], movingIds: Iterable<string>, x: n
   return { id: column.id, index, y: (preceding + following) / 2 };
 }
 
-function layoutColumns(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedIds: Iterable<string>, { drop, resizeColumns = false }: LayoutOptions = {}): Set<string> {
+function layoutColumns(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedIds: Iterable<string>, { drop, dragged = false, resizeColumns = false }: LayoutOptions = {}): Set<string> {
   const directlyChanged: Set<string> = new Set(changedIds);
   const changed: Set<string> = new Set(directlyChanged);
   if (!changed.size) return changed;
   const beforeContents = columnContents(beforeNodes);
   const previousColumns: Map<string, CanvasNode> = new Map(beforeNodes.filter(isColumn).map(column => [column.id, column]));
   const indexes: Map<string, number> = new Map(afterNodes.map((node, index) => [node.id, index]));
-  const moving: CanvasNode[] = drop === undefined ? [] : afterNodes.filter(node =>
+  const moving: CanvasNode[] = drop === undefined && !dragged ? [] : afterNodes.filter(node =>
     changed.has(node.id) && node.type !== "group" && isRect(node)
   ).sort((a, b) => a.y - b.y || a.x - b.x);
   const movedIds: Set<string> = new Set(moving.map(node => node.id));

@@ -214,3 +214,21 @@ test("simultaneous swaps reuse only the matching connection across populated arr
   assert.match(doc.source, /"lines":\[\{"id":"x".*?"n":9007199254740993,/);
   assert.equal(doc.issue, "");
 });
+test("an empty or blank file opens as an empty canvas, keeps its bytes until edited, then writes valid JSON", () => {
+  for (const blank of ["", "\n", "  \r\n"]) {
+    const doc = new CanvasDocument(blank);
+    assert.equal(doc.issue, "");
+    assert.deepEqual(doc.data, {});
+    assert.equal(doc.edit(() => {}), false);
+    assert.equal(doc.source, blank);
+    assert.equal(doc.edit((d) => {
+      d.nodes = [{ id: "a", type: "text", text: "hi", x: 0, y: 0, width: 10, height: 10 }];
+      d.edges = [];
+    }), true);
+    assert.deepEqual(JSON.parse(doc.source).nodes.map((n) => n.id), ["a"]);
+    assert.match(doc.fragment(new Set(["a"])), /"id":"a"/);
+    doc.history();
+    assert.equal(doc.source, blank);
+    assert.equal(doc.issue, "");
+  }
+});

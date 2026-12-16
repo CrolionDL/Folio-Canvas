@@ -194,6 +194,9 @@ body.theme-dark,
 .folio-card[data-selected='true'] .folio-card-body[data-placeholder]:empty::before { content: attr(data-placeholder); color: var(--text-muted); }
 .folio-card[data-selected='true'] .folio-card-markdown,
 .folio-card[data-selected='true'] .folio-file-markdown { overflow: auto; }
+/* Text that runs past its card keeps room for the scrollbar selected or not, so selecting the card
+   does not narrow it (diagrams sized to their box would lay out again). */
+:is(.folio-card-markdown, .folio-file-markdown)[data-overflow='true'] { scrollbar-gutter: stable; }
 .folio-card-markdown .folio-card-rendered { white-space: normal; }
 .folio-card-rendered > :first-child { margin-top: 0; }
 .folio-card-rendered > :last-child { margin-bottom: 0; }
@@ -242,15 +245,17 @@ body.theme-dark,
 .folio-card-column .folio-group-label { padding: 0 12px; line-height: 43px; }
 .folio-card-group .folio-group-title.is-unlabelled:not(.folio-editing-host) { pointer-events: none; }
 /* The body: a band under the title as tall as its text (the board stacks the cards below it).
-   Without a body the band takes no room; while edited it follows the editor's height. */
+   Without a body the band takes no room; while edited it follows the editor's height. It stands
+   where the container's cards stand (12px in) with a text card's inner padding, so its text lines
+   up with theirs and its edit outline is as wide as they are. */
 .folio-column-description {
   position: absolute;
   top: 44px;
-  left: 0;
-  right: 0;
+  left: 12px;
+  right: 12px;
   height: var(--folio-column-body, 0px);
   box-sizing: border-box;
-  padding: 7px 12px;
+  padding: 5px 7px;
   overflow: hidden;
   color: inherit;
 }
@@ -262,14 +267,14 @@ body.theme-dark,
 .folio-column-description .folio-card-rendered { white-space: normal; }
 .folio-column-description.folio-editing-host {
   height: auto;
-  min-height: 36px;
-  padding-block: 7px;
+  min-height: 34px;
+  padding-block: 5px;
   overflow: visible;
   pointer-events: auto;
   background: var(--background-primary);
   outline: 1px solid var(--interactive-accent);
   outline-offset: -1px;
-  border-radius: 0 0 6px 6px;
+  border-radius: 6px;
 }
 
 /* Over the host's button background and shadow (button:not(.clickable-icon), :hover, :focus-visible). */

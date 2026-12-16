@@ -1,5 +1,5 @@
 import { language, locale, t } from "../../i18n/index.ts";
-import type { CalendarDayStyle, CalendarNote, CanvasNode, FolioNodeData } from "../../types/canvas.ts";
+import type { CalendarDayStyle, CalendarNote, CanvasEdge, CanvasNode, FolioNodeData } from "../../types/canvas.ts";
 import type { CalendarItem } from "../../types/card.ts";
 
 /**
@@ -10,7 +10,8 @@ import type { CalendarItem } from "../../types/card.ts";
  * Canvas shows something readable.
  *
  * To-dos in other text cards that carry a due date in the Tasks plugin form
- * (`- [ ] text 📅 2026-10-21`) appear on their day too.
+ * (`- [ ] text 📅 2026-10-21`) appear on their day too: on every calendar, or, for a card connected
+ * to calendars by lines, only on those.
  */
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -202,16 +203,46 @@ function taskLines(text: string|undefined) {
   return out;
 }
 
+type Link = Pick<CanvasEdge, "fromNode" | "toNode">;
+
+/**
+ * The calendars each card is connected to by a line (either way, native or Folio's own). A card
+ * with to-dos connected to a calendar belongs to it: its dated to-dos show only on the calendars
+ * it connects to.
+ */
+function calendarLinks(nodes: CanvasNode[], links: Link[] = []) {
+  const calendars = new Set(nodes.filter(n => n.folio?.kind === "calendar").map(n => n.id));
+  const bound: Map<string, Set<string>> = new Map();
+  for (const { fromNode, toNode } of links) {
+    if (!fromNode || !toNode || fromNode === toNode) continue;
+    for (const [card, calendar] of [[fromNode, toNode], [toNode, fromNode]]) {
+      if (!calendars.has(calendar) || calendars.has(card)) continue;
+      const set = bound.get(card) ?? new Set();
+      set.add(calendar);
+      bound.set(card, set);
+    }
+  }
+  return bound;
+}
+
+/** The dated to-dos of other cards a calendar shows: those connected to it, and, unless it collects
+ *  none (`collectTasks: false`), those of cards connected to no calendar. */
+function calendarTasks(node: CanvasNode, nodes: CanvasNode[] = [], links: Link[] = []) {
+  const bound = calendarLinks(nodes, links);
+  const collect = node.folio?.collectTasks !== false;
+  return nodes.filter(other => other.id !== node.id)
+    .filter(other => bound.has(other.id) ? (bound.get(other.id) as Set<string>).has(node.id) : collect)
+    .flatMap(datedTasks);
+}
+
 /** Everything a calendar shows: its notes and the dated to-dos in other cards, by day. */
-function calendarItems(node: CanvasNode, nodes: CanvasNode[] = []) {
+function calendarItems(node: CanvasNode, nodes: CanvasNode[] = [], links: Link[] = []) {
   const { notes } = readCalendar(node.folio, node.text);
   const items: CalendarItem[] = notes.map((note) => ({
     key: note.id, date: note.date, label: note.text || t("widget.untitled"), color: note.color,
     importance: note.importance, done: note.done === true, note,
   }));
-  if (node.folio?.collectTasks !== false) {
-    for (const other of nodes) if (other.id !== node.id) items.push(...datedTasks(other));
-  }
+  items.push(...calendarTasks(node, nodes, links));
   const visible = node.folio?.showDone === false ? items.filter(item => !item.done) : items;
   return visible.sort((a, b) => byDate(a, b) || a.label.localeCompare(b.label));
 }
@@ -232,7 +263,7 @@ function withDone(note: CalendarNote, done: boolean) {
 }
 
 export {
-  addDays, calendarItems, calendarPatch, calendarText, cleanDay, datedTasks, DAY_FIELDS, IMPORTANCE,
+  addDays, calendarItems, calendarLinks, calendarPatch, calendarTasks, calendarText, cleanDay, datedTasks, DAY_FIELDS, IMPORTANCE,
   calendarFormat, weekdayLabels, isISO, monthLabel, monthStart, moveTaskDate, newCalendarFields, noteId, notesOf, plain, readCalendar,
   setOrRemove, stepAnchor, taskLines, todayISO, toggleTaskLine, visibleDays, weekday, weekLabel,
   weekStart, withDone, withField,

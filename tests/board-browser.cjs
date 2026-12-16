@@ -155,6 +155,9 @@ async function exerciseBoard() {
   function hostBar(selection) {
     const bar = active.host.querySelector('.fc-context-tools[data-selection="' + selection + '"]');
     check(bar && bar.offsetWidth > 0, "missing visible contextual toolbar for " + selection);
+    const style = getComputedStyle(bar);
+    check(style.position === "absolute" && style.borderTopStyle === "solid",
+      "the contextual toolbar lost its floating box: " + style.position + " " + style.borderTopStyle);
     return bar;
   }
 
@@ -236,6 +239,42 @@ async function exerciseBoard() {
       document.querySelector(".fixture-menu")?.remove();
     }
   }
+
+  await scenario("an empty canvas file opens for editing and writes a canvas on its first card", async () => {
+    const { board, session, scheduled, getDisk } = mount("");
+    check(board.stage && !active.host.querySelector(".fc-readonly"), "an empty file opened read-only");
+    equal(session.doc.source, "", "opening an empty file changed it");
+    board.add("note");
+    await Promise.all(scheduled);
+    const saved = JSON.parse(getDisk());
+    equal(saved.nodes.length, 1, "the first card did not reach the empty file");
+  });
+
+  await scenario("selecting a card whose Markdown runs past it keeps the text's width", async () => {
+    const markdown = (text, el) => new Promise((resolve) => setTimeout(() => {
+      el.createEl("p", { text: "Diagram" });
+      const art = el.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
+      art.setAttribute("viewBox", "0 0 400 300");
+      art.setAttribute("width", "100%");
+      art.style.display = "block";
+      el.append(art);
+      resolve();
+    }, 5));
+    const style = document.head.appendChild(document.createElement("style"));
+    style.textContent = "#fixture ::-webkit-scrollbar { width: 12px; } #fixture ::-webkit-scrollbar-thumb { background: #999; }";
+    try {
+      const { board } = mount({ nodes: [note("m", 0, 0, "```mermaid\ngraph\n```", { width: 300, height: 160 })], edges: [] }, { markdown });
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const body = frame("m").querySelector(".folio-card-body");
+      equal(body.dataset.overflow, "true", "a card whose text runs past it was not marked");
+      const before = body.clientWidth;
+      board.select(["m"]);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      equal([getComputedStyle(body).overflowY, body.clientWidth], ["auto", before], "selecting the card narrowed its text");
+    } finally {
+      style.remove();
+    }
+  });
 
   await scenario("node edits on a canvas without nodes preserve the raw document until insertion", () => {
     const raw = '{ "thirdParty": { "n": 9007199254740993123 }, "folio": {"lines":[]} }';
@@ -543,8 +582,15 @@ async function exerciseBoard() {
     equal(clones.length, 5, "bundle paste created an incorrect node count");
     const remapped = new Map(bundle.nodes.map((node, index) => [node.id, clones[index].id]));
     check(clones.every(node => !initial.nodes.some(original => original.id === node.id)), "bundle paste reused a node ID");
-    equal(clones.map(node => [node.x, node.y]), bundle.nodes.map(node => [node.x + 32, node.y + 32]),
+    const shift = { x: clones[0].x - bundle.nodes[0].x, y: clones[0].y - bundle.nodes[0].y };
+    equal(clones.map(node => [node.x, node.y]), bundle.nodes.map(node => [node.x + shift.x, node.y + shift.y]),
       "bundle paste changed a member relative to its group");
+    // A keyboard paste lands in the middle of the view, not beside the originals.
+    const view = active.board.viewCenter();
+    const pasted = { x: Math.min(...clones.map(n => n.x)), y: Math.min(...clones.map(n => n.y)),
+      r: Math.max(...clones.map(n => n.x + n.width)), b: Math.max(...clones.map(n => n.y + n.height)) };
+    check(Math.abs((pasted.x + pasted.r) / 2 - view.x) <= 1 && Math.abs((pasted.y + pasted.b) / 2 - view.y) <= 1,
+      "bundle paste did not centre on the view: " + JSON.stringify({ pasted, view }));
     const copiedEdges = model.edges.slice(initial.edges.length);
     equal(copiedEdges.map(edge => [edge.fromNode, edge.toNode, edge.label]),
       bundle.edges.map(edge => [remapped.get(edge.fromNode), remapped.get(edge.toNode), edge.label]),
@@ -552,7 +598,7 @@ async function exerciseBoard() {
     equal(new Set(model.edges.map(edge => edge.id)).size, model.edges.length, "bundle reused an edge ID");
     const copiedFree = model.folio.lines[1];
     equal([copiedFree.fromNode, copiedFree.toNode, copiedFree.folio.to.x, copiedFree.folio.to.y],
-      [remapped.get("b"), "", 382, 252], "bundle paste left the free endpoint behind");
+      [remapped.get("b"), "", 350 + shift.x, 220 + shift.y], "bundle paste left the free endpoint behind");
     equal(selectedIds(), clones.map(node => node.id).sort(), "paste did not select copied nodes");
     await Promise.all(scheduled);
     equal(getDisk(), session.doc.source, "bundle edits did not reach FileSession");
@@ -1046,6 +1092,49 @@ async function exerciseBoard() {
     // A narrower container narrows its cards.
     active.board.patch("column", { width: 200 });
     equal(["a", "b", between].map(id => findNode(id).width), [176, 176, 176], "cards did not follow the container's width");
+  });
+
+  await scenario("cards leave a container by a drag, and text brought in matches the body and added text", async () => {
+    const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+    const { board, host, session } = mount({ nodes: [
+      { ...group("column", 0, 0, 260, 200, "Container"), folio: { kind: "column", description: "Body", descriptionHeight: 34 } },
+      { id: "in", type: "text", text: "Inside", x: 12, y: 90, width: 236, height: 34, folio: { kind: "text" } },
+      { id: "free", type: "text", text: "Free", x: 420, y: 40, width: 250, height: 140, folio: { kind: "text" } },
+    ], edges: [] });
+    const drag = (from, to) => {
+      pointer("pointerdown", from);
+      document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, buttons: 1, clientX: to.x, clientY: to.y }));
+      document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, buttons: 0, clientX: to.x, clientY: to.y }));
+    };
+    // The body's text stands where the cards' text stands, and its band is as wide as they are.
+    const body = frame("column").querySelector(".folio-column-description").getBoundingClientRect();
+    const card = frame("in").getBoundingClientRect();
+    check(Math.abs(body.left - card.left) < 1 && Math.abs(body.width - card.width) < 1,
+      "the container body is not as wide as its cards: " + JSON.stringify([body.left, body.width, card.left, card.width]));
+    const inset = (el) => parseFloat(getComputedStyle(el).paddingLeft);
+    equal(inset(frame("column").querySelector(".folio-column-description")), inset(frame("in").querySelector(".folio-card-body")),
+      "the container body's text does not line up with its cards' text");
+
+    // A tall text card dragged in takes its lines' height, as text added there does.
+    selectAt(point(frame("free"), .2, .2));
+    drag(point(frame("free"), .2, .2), point(frame("column"), .5, .92));
+    await tick();
+    const brought = findNode("free");
+    check(brought.width === 236 && brought.height < 48, "text dragged into the container kept its height: " + JSON.stringify(brought));
+    const settled = session.doc.source;
+
+    // Picked on its own, a card dragged out lands where it was let go, and the container closes up.
+    board.select([]);
+    selectAt(point(frame("in")));
+    selectAt(point(frame("in")));
+    equal(selectedIds(), ["in"], "a second press did not pick the card inside the container");
+    const out = point(active.stage, .7, .8);
+    drag(point(frame("in")), out);
+    const left = findNode("in");
+    check(left.x > 260 && !host.querySelector(".fc-column-drop:not([hidden])"), "the card dragged out went back into the container: " + JSON.stringify(left));
+    equal(findNode("free").y, 90, "the container did not close up after the card left");
+    board.history(false);
+    equal(session.doc.source, settled, "undo did not put the card back in the container");
   });
 
   await scenario("drawing tool previews strokes, saves vectors, highlights, and erases with undo", () => {
@@ -3038,7 +3127,11 @@ async function exerciseBoard() {
     const route = board.routes.get(copy.id);
     const free = session.doc.data.folio.lines[1];
     const freeRoute = board.routes.get(free.id);
-    equal([route.fromNodeId, route.toNodeId, freeRoute.x2, freeRoute.y2], [copy.fromNode, copy.toNode, 397, 272],
+    const [original, pasted] = [session.doc.data.nodes[0], session.doc.data.nodes.at(-groupedLinks.nodes.length)];
+    const shift = { x: pasted.x - original.x, y: pasted.y - original.y };
+    check(shift.x || shift.y, "the paste covered the group it was copied from");
+    const end = groupedLinks.folio.lines[0].folio.to;
+    equal([route.fromNodeId, route.toNodeId, freeRoute.x2, freeRoute.y2], [copy.fromNode, copy.toNode, end.x + shift.x, end.y + shift.y],
       "copied edge ends fell out of sync with the copied group");
   });
 
@@ -3173,6 +3266,22 @@ async function exerciseBoard() {
     rightClick(cell);
     check(document.querySelector(".fc-table-menu"), "a picked table did not open its own menu");
     key("Escape", {}, document.querySelector(".fc-table-menu button"));
+  });
+
+  await scenario("fit to content keeps a text card's width and takes its wrapped text's height", () => {
+    const long = "这是一段很长的文字，".repeat(12);
+    const { board } = mount({ nodes: [
+      { id: "d", type: "text", text: long, x: 0, y: 0, width: 250, height: 60, folio: { kind: "text" } },
+      { id: "m", type: "text", text: long, x: 0, y: 300, width: 420, height: 60, folio: { kind: "text" } },
+      note("s", 600, 0, "短", { width: 250, height: 200 }),
+    ], edges: [] });
+    board.fitSelectedToContent(["d", "m", "s"]);
+    const [d, m, s] = ["d", "m", "s"].map(findNode);
+    equal([d.width, m.width, s.width], [250, 420, 250], "fit to content changed a text card's width");
+    check(d.height > 60 && m.height > 60 && d.height > m.height, "fit did not take the wrapped text's height: " + JSON.stringify([d.height, m.height]));
+    check(s.height < 80, "fit left blank under short text: " + s.height);
+    const body = frame("d").querySelector(".folio-card-body");
+    check(body.scrollHeight <= body.clientHeight + 1, "the fitted card still cuts off its text");
   });
 
   await scenario("a double click picks the topmost card under the pointer however deep, and a text card goes on to edit", () => {
@@ -3399,6 +3508,18 @@ async function exerciseBoard() {
     check(frame("todo").textContent.includes("2026-12-15"), "the to-do did not render");
     board.patch("todo", { text: "- [ ] 走查 📅 2026-12-17" }, { redraw: true });
     check(frame("todo").textContent.includes("2026-12-17"), "the card kept its old rendering after another card changed it");
+  });
+
+  await scenario("a to-do card connected to a calendar shows on that calendar only", () => {
+    const calendar = (id, x) => ({ id, type: "text", x, y: 0, width: 420, height: 380, text: "### 📅 " + id,
+      folio: { kind: "calendar", anchor: "2026-12-01" } });
+    const { board } = mount({ nodes: [calendar("one", 0), calendar("two", 460), note("todo", 0, 420, "- [ ] 验收 📅 2026-12-15")], edges: [] });
+    const shows = (id) => Boolean(frame(id).querySelector('.folio-cal-cell[data-date="2026-12-15"] .folio-cal-chip.is-task'));
+    equal([shows("one"), shows("two")], [true, true], "an unconnected to-do did not show on both calendars");
+    board.commit((d) => { d.edges.push({ id: "bind", fromNode: "todo", toNode: "two" }); });
+    equal([shows("one"), shows("two")], [false, true], "a to-do connected to one calendar still showed on the other");
+    board.history(false);
+    equal([shows("one"), shows("two")], [true, true], "undoing the line did not give the to-do back to both calendars");
   });
 
   await scenario("card borders run along the card's edge, not inside its fill (F-10)", () => {

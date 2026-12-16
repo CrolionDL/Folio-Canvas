@@ -78,3 +78,27 @@ test('localized calendar headings start with Monday in both languages', context 
   assert.equal(cal.monthLabel('2026-12-01'), 'December 2026');
   assert.match(cal.weekLabel('2026-12-30'), /Dec 28.*Jan 3/);
 });
+
+test('a card connected to calendars by lines shows its dated to-dos only on those calendars', () => {
+  const a = { id: 'a', type: 'text', folio: { kind: 'calendar' } };
+  const b = { id: 'b', type: 'text', folio: { kind: 'calendar', collectTasks: false } };
+  const bound = { id: 't1', type: 'text', text: '- [ ] 绑定 📅 2026-12-20' };
+  const free = { id: 't2', type: 'text', text: '- [ ] 未绑定 📅 2026-12-21' };
+  const nodes = [a, b, bound, free];
+  const labels = (calendar, links) => cal.calendarItems(calendar, nodes, links).map((i) => i.label);
+  // No lines: every collecting calendar shows every dated to-do; one that collects none shows none.
+  assert.deepEqual(labels(a, []), ['绑定', '未绑定']);
+  assert.deepEqual(labels(b, []), []);
+  // Bound to b (by a native edge or a Folio line, either way round): only b shows it, even though b
+  // collects no unbound to-dos; a keeps the unbound one.
+  for (const link of [{ fromNode: 't1', toNode: 'b' }, { fromNode: 'b', toNode: 't1' }]) {
+    assert.deepEqual(labels(a, [link]), ['未绑定']);
+    assert.deepEqual(labels(b, [link]), ['绑定']);
+  }
+  // Bound to both, and lines between calendars or with a free end bind nothing.
+  const both = [{ fromNode: 't1', toNode: 'a' }, { fromNode: 't1', toNode: 'b' }, { fromNode: 'a', toNode: 'b' }, { fromNode: 't2', toNode: '' }];
+  assert.deepEqual(labels(a, both), ['绑定', '未绑定']);
+  assert.deepEqual(labels(b, both), ['绑定']);
+  // A line to an ordinary card does not bind.
+  assert.deepEqual(labels(b, [{ fromNode: 't1', toNode: 't2' }]), []);
+});

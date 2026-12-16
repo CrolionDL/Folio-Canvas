@@ -141,17 +141,17 @@
 .fc-status:empty {
   display: none;
 }
-.fc-context-tools,
 /* A canvas with a theme of its own shows its text in that theme's colour. */
 .fc-theme-scope { color: var(--text-normal); }
 /* In the dark mode the floating surfaces sit one step above the canvas, as Obsidian's own menus do:
    on the canvas colour itself they would melt into it. */
-[data-folio-mode='dark'] :is(.fc-tools, .fc-status, .fc-tool-popover, .fc-search-panel, .fc-view-tools,
+[data-folio-mode='dark'] :is(.fc-tools, .fc-status, .fc-context-tools, .fc-tool-popover, .fc-search-panel, .fc-view-tools,
   .fc-minimap, .fc-pen-dock, .fc-crop-bar, .folio-slash-menu, .folio-card-popover, .fc-table-menu, .fc-cellbar) {
   background: var(--background-secondary);
   border-color: var(--background-modifier-border-hover);
   box-shadow: 0 6px 20px rgb(0 0 0 / 45%), 0 1px 3px rgb(0 0 0 / 40%);
 }
+.fc-context-tools,
 .fc-tool-popover {
   position: absolute;
   box-sizing: border-box;

@@ -928,6 +928,7 @@ class Board {
           },
           markdown: (text, el, path) => this.view.markdown(text, el, path),
           nodes: () => this.nodes,
+          links: () => [...(this.data.edges || []), ...(this.data.folio?.lines || [])],
           patchNode: (id, fields) => this.patch(id, fields, { redraw: true }),
           grow: (height) => {
             const current = this.nodes.find((node) => node.id === n.id);
@@ -1079,12 +1080,19 @@ class Board {
   fitToContent(id: string, side: string) {
     return sizing.fitToContent(this, id, side);
   }
-  /** Fits each selected card (or `ids`) to its content, as one undo step. */
+  /**
+   * Fits each selected card (or `ids`) to its content, as one undo step. A text card keeps its width
+   * (the width it was made with, or the one it was given since) and takes its wrapped text's height;
+   * a double click on its side edge widens it to its lines instead.
+   */
   fitSelectedToContent(ids: string[] = [...this.selected]) {
     const targets = ids.filter((id) => this.items.has(id));
     if (!targets.length) return false;
     const depth = this.session.doc.undoStack.length;
-    for (const id of targets) this.fitToContent(id, "se");
+    for (const id of targets) {
+      const node = this.items.get(id)?.node;
+      this.fitToContent(id, node?.type === "text" && TEXT_FIT_KINDS.has(node.folio?.kind || "note") ? "s" : "se");
+    }
     // Several cards fitted undo together: keep only the step taken before the first.
     const stack = this.session.doc.undoStack;
     if (stack.length > depth + 1) stack.splice(depth + 1);

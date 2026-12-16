@@ -30,7 +30,7 @@ import {
   type ActiveEditor, type EditOptions, type EditorInput, type SaveEdit, AUTHORING, authoringShortcut,
   editorSubmissions, markdownEdit, SLASH_COMMANDS, textCaret,
 } from "./authoring.ts";
-import { calendarPatch, datedTasks, taskLines, toggleTaskLine } from "./calendar/model.ts";
+import { calendarPatch, calendarTasks, taskLines, toggleTaskLine } from "./calendar/model.ts";
 import { renderCalendar } from "./calendar/view.ts";
 import { markdown, navigateFile, renderFile, renderGroup, renderLink, renderText } from "./content.ts";
 import { renderDrawing } from "./drawing.ts";
@@ -1338,6 +1338,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       panel: (type, label, anchor, render) => showTools(type, label, anchor, render),
       closePanel: () => closeTools(),
       nodes: () => ctx.nodes?.() || [],
+      links: () => ctx.links?.() || [],
       patchNode: (id, fields) => ctx.patchNode?.(id, fields),
       reveal: (id) => ctx.reveal?.(id),
       presetColor,
@@ -1349,9 +1350,10 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     };
   }
 
-  /** Dated to-dos in other cards, so a calendar redraws when one of them changes. */
+  /** Dated to-dos the calendar shows from other cards, so it redraws when one of them (or a line
+   *  binding a card to it) changes. */
   function datedTaskSignature() {
-    return JSON.stringify((ctx.nodes?.() || []).filter((n) => n.id !== node.id).flatMap(datedTasks)
+    return JSON.stringify(calendarTasks(node, ctx.nodes?.() || [], ctx.links?.() || [])
       .map(({ key, date, label, done, color }) => [key, date, label, done, color]));
   }
 

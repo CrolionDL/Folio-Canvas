@@ -79,7 +79,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   const grid = ui.el(body, "div", "folio-cal-grid");
   grid.dataset.mode = mode;
   const byDay: Map<string, CalendarItem[]> = new Map();
-  for (const item of calendarItems(node, ui.nodes())) {
+  for (const item of calendarItems(node, ui.nodes(), ui.links())) {
     const list = byDay.get(item.date) || [];
     list.push(item);
     byDay.set(item.date, list);

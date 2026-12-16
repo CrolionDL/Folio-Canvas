@@ -34,7 +34,7 @@ The **Cards** settings page groups 17 card types by purpose. A **Note** stores i
 | Other | Color swatch | Pick or generate a color, give it a name and description, and copy its hex code. |
 | Other | Drawing | Sketch with a pen or highlighter, adjust stroke width and color, erase strokes and continue an existing sketch. |
 
-To put a task on the calendar, add a line such as `- [ ] Review draft 📅 2026-12-18` to a text card on the same canvas. With task collection enabled, it appears on December 18.
+To put a task on the calendar, add a line such as `- [ ] Review draft 📅 2026-12-18` to a text card on the same canvas. With task collection enabled, it appears on December 18. To keep a card's tasks on one calendar when the canvas has several, draw a line between the card and that calendar: a connected card's tasks show only on the calendars it connects to.
 
 ## Getting started
 
@@ -110,7 +110,7 @@ Folio Canvas 是适用于 Obsidian 桌面端的画布插件。直接打开库里
 | 其他 | 色卡 | 选取或随机生成颜色，记录名称和说明，复制十六进制色值。 |
 | 其他 | 手绘 | 用钢笔或荧光笔绘制，调整笔宽和颜色，擦除笔画，或在已有手绘上继续绘制。 |
 
-例如，在文字卡片中写下 `- [ ] 评审初稿 📅 2026-12-18`，同一画布上的日历开启待办汇总后，就能在 12 月 18 日看到这项任务。
+例如，在文字卡片中写下 `- [ ] 评审初稿 📅 2026-12-18`，同一画布上的日历开启待办汇总后，就能在 12 月 18 日看到这项任务。画布上有多个日历时，用连线把卡片连到某个日历，这张卡片的待办就只出现在相连的日历上。
 
 ### 开始使用
 

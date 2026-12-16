@@ -1,6 +1,6 @@
 import { isBlankText } from "../cards/appearance.ts";
 import { mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
-import { columnDropTarget, layoutColumns } from "../layout/columns.ts";
+import { columnContents, columnDropTarget, layoutColumns } from "../layout/columns.ts";
 import { fitGroups } from "../layout/groups.ts";
 import { locksRatio } from "../media/attachments.ts";
 import type { CanvasEdge, CanvasNode, FolioNodeData, Point, Rect } from "../types/canvas.ts";
@@ -147,6 +147,7 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
       if (!v.x && !v.y) return board.lines();
       const merge = mergeAt(p);
       if (merge && single) return board.mergeIntoNote(single.id, merge.id);
+      const contained = new Set([...columnContents(board.nodes).values()].flat().map(n => n.id));
       board.commitNodes((d) => {
         for (const n of d.nodes)
           if (ids.has(n.id)) {
@@ -156,10 +157,12 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
         fitGroups(
           board.nodes,
           d.nodes,
-          layoutColumns(board.nodes, d.nodes, ids, { drop: dropAt(p) ?? undefined }),
+          layoutColumns(board.nodes, d.nodes, ids, { drop: dropAt(p) ?? undefined, dragged: !dragContainer }),
           { movedIds: ids },
         );
       });
+      // Text brought into a container from outside takes its lines' height, as text written there does.
+      if (!dragContainer) for (const id of ids) if (!contained.has(id)) board.fitColumnText(id);
     },
   );
 }
