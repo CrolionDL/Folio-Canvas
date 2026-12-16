@@ -3,7 +3,7 @@ import { Notice } from "obsidian";
 import { isBlankText } from "../cards/appearance.ts";
 import { renderCard } from "../cards/render.ts";
 import { renderTable } from "../cards/table/editor.ts";
-import { columnContents, layoutColumns } from "../layout/columns.ts";
+import { columnContents, columnHeader, layoutColumns } from "../layout/columns.ts";
 import { fitGroups, groupMembers, titleRoom } from "../layout/groups.ts";
 import { type ShapeGeometry as Route, routeEdges } from "../layout/routing.ts";
 import { isVaultFile, fitSize, measureMedia, mediaKind } from "../media/attachments.ts";
@@ -93,7 +93,6 @@ class Board {
   declare columnDropMark: HTMLDivElement;
   declare columnHint: HTMLDivElement;
   declare columnPlus: HTMLButtonElement;
-  declare columnTab: HTMLButtonElement;
   declare resizeFrame: HTMLDivElement;
   declare connectDots: HTMLDivElement;
   declare connectDot: HTMLDivElement;
@@ -197,35 +196,21 @@ class Board {
     this.bindEdgeEvents();
     this.columnDropMark = this.world.createDiv({ cls: "fc-column-drop" });
     this.columnDropMark.hidden = true;
-    // A picked container offers to add text: resting on a gap between its cards shows an insertion
-    // line with a round + on it (a click adds text there), and a tab hangs under its bottom edge to
-    // add text at the end. Both keep their size on screen at any zoom; neither changes the container.
+    // A picked container offers to add text: resting on a gap between its cards, above the first,
+    // or below the last shows an insertion line with a round + kept inside the container frame.
     this.columnHint = this.world.createDiv({ cls: "fc-column-hint" });
     this.columnHint.hidden = true;
     this.columnPlus = this.world.createEl("button", { cls: "fc-column-plus", attr: { type: "button", "aria-label": t("board.addTextHere"), "data-canvas-control": "true" } });
     toolIcon(this.columnPlus, "plus");
     this.columnPlus.hidden = true;
-    this.columnTab = this.world.createEl("button", { cls: "fc-column-add-tab", attr: { type: "button", "data-canvas-control": "true" } });
-    toolIcon(this.columnTab, "plus");
-    this.columnTab.createSpan({ text: t("board.addText") });
-    this.columnTab.hidden = true;
-    for (const button of [this.columnPlus, this.columnTab]) {
-      button.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); });
-      button.addEventListener("dblclick", (e) => e.stopPropagation());
-    }
+    this.columnPlus.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); });
+    this.columnPlus.addEventListener("dblclick", (e) => e.stopPropagation());
     this.columnPlus.addEventListener("click", (e) => {
       e.stopPropagation();
       const slot = this.columnPlusSlot;
       this.hideColumnHint();
       if (!slot) return;
       this.insertColumnText(slot.column.id, slot.index);
-    });
-    this.columnTab.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const column = this.pickedColumn();
-      if (!column) return;
-      this.columnTab.hidden = true;
-      this.insertColumnText(column.id, (columnContents(this.nodes).get(column.id) || []).length);
     });
     this.bind(this.stage, "pointermove", (e) => this.paintColumnHint(e));
     this.bind(this.stage, "pointerdown", (e) => { if (!this.columnPlus.contains((e.target as Node | null))) this.hideColumnHint(); }, { capture: true });
@@ -1120,23 +1105,11 @@ class Board {
     this.resizeFrame.hidden = !bounds || this.gesture || this.penMode || this.connecting;
     if (bounds) this.paintBounds(this.resizeFrame, { x: bounds.x, y: bounds.y, width: bounds.w, height: bounds.h });
     this.positionConnectDots();
-    this.positionColumnTab();
   }
   /** The container picked on its own, if that is the selection. */
   pickedColumn() {
     if (this.selected.size !== 1) return null;
     return this.nodes.find((n) => this.selected.has(n.id) && n.type === "group" && n.folio?.kind === "column") || null;
-  }
-  /** The add-text tab under a picked container's bottom edge; gone while it moves or is edited. */
-  positionColumnTab() {
-    if (!this.columnTab) return;
-    const column = this.pickedColumn();
-    const el = column && this.items.get(column.id)?.el;
-    const busy = !column || this.gesture || this.penMode || this.connecting || this.placement ||
-      el?.querySelector("[data-editing='true'], .folio-live-editor, textarea, input");
-    this.columnTab.hidden = !!busy;
-    if (busy) return;
-    Object.assign(this.columnTab.style, { left: column.x + column.width / 2 + "px", top: column.y + column.height + "px" });
   }
   mountConnectDots() {
     return edgesModule.mountConnectDots(this);
@@ -1221,8 +1194,8 @@ class Board {
     });
     this.placePreview.hidden = false;
   }
-  columnSlot(e: MouseEvent, options: {end?:boolean} = {}) {
-    return creation.columnSlot(this, e, options);
+  columnSlot(e: MouseEvent) {
+    return creation.columnSlot(this, e);
   }
   hideColumnHint() {
     this.columnHint.hidden = this.columnPlus.hidden = true;
@@ -1235,8 +1208,12 @@ class Board {
     // Drawn at canvas scale, the line goes when too far out to read.
     if (!slot || this.camera.z < 0.35) return this.hideColumnHint();
     const width = Math.max(8, slot.column.width - 24);
-    Object.assign(this.columnHint.style, { left: slot.column.x + 12 + "px", top: slot.y + "px", width: width + "px" });
-    Object.assign(this.columnPlus.style, { left: slot.column.x + slot.column.width / 2 + "px", top: slot.y + "px" });
+    const radius = 11 / this.camera.z;
+    const minY = slot.column.y + columnHeader(slot.column);
+    const maxY = Math.max(minY, slot.column.y + slot.column.height - radius);
+    const y = Math.min(slot.y, maxY);
+    Object.assign(this.columnHint.style, { left: slot.column.x + 12 + "px", top: y + "px", width: width + "px" });
+    Object.assign(this.columnPlus.style, { left: slot.column.x + slot.column.width / 2 + "px", top: y + "px" });
     this.columnPlusSlot = slot;
     this.columnHint.hidden = this.columnPlus.hidden = false;
   }
@@ -1254,7 +1231,7 @@ class Board {
     this.select([id]);
   }
   columnDoubleClick(e: MouseEvent) {
-    const slot = this.columnSlot(e, { end: true });
+    const slot = this.columnSlot(e);
     if (!slot) return false;
     e.preventDefault();
     e.stopPropagation();

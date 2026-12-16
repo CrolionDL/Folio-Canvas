@@ -298,9 +298,7 @@ export function positionContext(board: Board) {
   const height = toolbar.offsetHeight;
   const center = (Math.max(0, left) + Math.min(w, right)) / 2;
   let above = top - gap - height;
-  // Under a picked container hangs its add-text tab: below, the toolbar goes past it.
-  const tab = !r && board.columnTab && !board.columnTab.hidden ? board.columnTab.getBoundingClientRect().height + 8 : 0;
-  const below = bottom + gap + tab;
+  const below = bottom + gap;
   // Keep clear of the creation toolbar on whichever side it sits.
   const side = board.toolbar.dataset.side || "right";
   const bar = board.toolbar.hidden ? null : {

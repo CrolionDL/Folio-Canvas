@@ -1252,49 +1252,29 @@
   border-top: calc(2px / var(--fc-zoom, 1)) solid color-mix(in srgb, var(--interactive-accent) 55%, transparent);
   border-radius: 99px;
 }
-/* The + on the insertion line and the tab under a picked container: screen-sized at any zoom. */
-.fc-stage button.fc-column-plus,
-.fc-stage button.fc-column-add-tab {
+/* The + on the insertion line inside a picked container: screen-sized at any zoom. */
+.fc-stage button.fc-column-plus {
   position: absolute;
   z-index: 11;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0;
-  border: 0;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
-  cursor: pointer;
-  font: inherit;
-}
-.fc-stage button.fc-column-plus[hidden],
-.fc-stage button.fc-column-add-tab[hidden] { display: none; }
-.fc-stage button.fc-column-plus {
   width: 22px;
   height: 22px;
+  margin: 0;
   padding: 0;
+  border: 0;
   border-radius: 50%; /* the host's button corners would square it off */
   background: var(--interactive-accent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
   color: var(--text-on-accent, #fff);
+  cursor: pointer;
+  font: inherit;
   transform: translate(-50%, -50%) scale(calc(1 / var(--fc-zoom, 1)));
 }
+.fc-stage button.fc-column-plus[hidden] { display: none; }
 .fc-stage button.fc-column-plus:hover { background: var(--interactive-accent-hover, var(--interactive-accent)); }
 .fc-stage button.fc-column-plus svg { width: 14px; height: 14px; stroke-width: 2.2; }
-.fc-stage button.fc-column-add-tab {
-  gap: 4px;
-  height: 24px;
-  padding: 0 10px 0 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 35%, transparent), 0 2px 5px rgb(0 0 0 / 8%);
-  color: color-mix(in srgb, var(--interactive-accent) 88%, var(--text-normal));
-  font-size: 12px;
-  white-space: nowrap;
-  /* Just clear of the bottom edge and its resize handle. */
-  transform: translate(-50%, calc(8px / var(--fc-zoom, 1))) scale(calc(1 / var(--fc-zoom, 1)));
-  transform-origin: 50% 0;
-}
-.fc-stage button.fc-column-add-tab:hover { background: color-mix(in srgb, var(--interactive-accent) 20%, var(--background-primary)); }
-.fc-stage button.fc-column-add-tab svg { width: 13px; height: 13px; }
 
 /* Fit to content in the size panel: a row of its own, its key at the far end. */
 .fc-tool-popover button.fc-fit-content-choice { display: flex; align-items: center; gap: 8px; margin-top: 8px; }

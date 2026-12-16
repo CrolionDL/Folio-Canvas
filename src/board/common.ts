@@ -197,7 +197,7 @@ const arrangeCommands = () => [
 // Buttons that show the board's own tooltip (name and key) instead of the host's.
 const TIPPED = ".fc-tool-button, [data-fc-tip]";
 // Screen-sized labels that follow every zoom step, even while the rest of the board waits.
-const LIVE_ZOOM = ".folio-group-title, .folio-media-zoom, .folio-gif-bar, .fc-column-plus, .fc-column-add-tab";
+const LIVE_ZOOM = ".folio-group-title, .folio-media-zoom, .folio-gif-bar, .fc-column-plus";
 const TEXT_CREATE_KINDS = ["note", "text", "sticky", "callout", "checklist"];
 const isTextKind = (kind: string): kind is "note"|"text"|"sticky"|"callout"|"checklist" => TEXT_CREATE_KINDS.includes(kind);
 const isEdgeRoute = (route: string): route is EdgeRoute => route === "straight" || route === "curve" || route === "elbow";

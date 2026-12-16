@@ -86,7 +86,7 @@ export function paintPlacePreview(board: Board, kind: string|Partial<CanvasNode>
  * (its body, while it has none). Near a card's top or bottom edge counts too, since the gaps are
  * narrow; the end below the last card is the tab's. A container not picked offers nothing.
  */
-export function columnSlot(board: Board, e: MouseEvent, { end = false }: {end?:boolean}) {
+export function columnSlot(board: Board, e: MouseEvent) {
   if (e.buttons || board.connecting || board.connectionClick || board.penMode || board.placement || board.space) return null;
   const column = board.pickedColumn();
   if (!column) return null;
@@ -100,7 +100,6 @@ export function columnSlot(board: Board, e: MouseEvent, { end = false }: {end?:b
   if (p.x < column.x || p.x > column.x + column.width || p.y < column.y + columnHeader(column) - 4 || p.y > column.y + column.height) return null;
   if (member && p.y > member.y + 8 && p.y < member.y + member.height - 8) return null;
   const slot = columnSlotAt(board.nodes, column, p.y);
-  if (!end && slot.index >= members.length && members.length) return null;
   return { column, ...slot };
 }
 

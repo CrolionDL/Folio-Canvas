@@ -1052,13 +1052,12 @@ async function exerciseBoard() {
       : new PointerEvent(type, { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, buttons: 0, ...init }));
     const hint = host.querySelector(".fc-column-hint");
     const plus = host.querySelector(".fc-column-plus");
-    const tab = host.querySelector(".fc-column-add-tab");
-    // A container passed over offers nothing; picked, it hangs its add tab under its bottom edge.
+    check(!host.querySelector(".fc-column-add-tab"), "a container still mounted an external add tab");
+    // A container passed over offers nothing; picked, it shows no external controls.
     at(point(frame("column"), .8, .9), "pointermove");
-    check(hint.hidden && plus.hidden && tab.hidden, "an unselected container offered to add text");
+    check(hint.hidden && plus.hidden, "an unselected container offered to add text");
     active.board.select(["column"]);
-    check(!tab.hidden && tab.getBoundingClientRect().top >= frame("column").getBoundingClientRect().bottom,
-      "a picked container hung no add tab under its bottom edge");
+    check(hint.hidden && plus.hidden, "picking a container showed an insertion control before hover");
 
     // Above the first card: text as the first card (a container holds only cards, no body).
     const top = point(frame("column"), .8, 50 / 300);
@@ -1071,12 +1070,19 @@ async function exerciseBoard() {
     await tick();
     check(!findNode(first), "the empty first card stayed");
     active.board.select(["column"]);
-    // Below the last card: new text, which goes again when left empty, with its undo step.
+    // Below the last card: an in-container insertion line and +, which add text at the end.
     const below = point(frame("column"), .8, .9);
     at(below, "pointermove");
-    check(plus.hidden, "the end below the last card offered a + besides the tab");
+    equal([hint.hidden, plus.hidden], [false, false], "the end below the last card did not offer the insertion line and +");
+    const colBox = frame("column").getBoundingClientRect();
+    const hintBox = hint.getBoundingClientRect();
+    const plusBox = plus.getBoundingClientRect();
+    check(hintBox.left >= colBox.left && hintBox.right <= colBox.right && hintBox.top >= colBox.top && hintBox.bottom <= colBox.bottom,
+      "the bottom insertion line extended outside the container");
+    check(plusBox.left >= colBox.left && plusBox.right <= colBox.right && plusBox.top >= colBox.top && plusBox.bottom <= colBox.bottom,
+      "the bottom + button extended outside the container");
     const depth = session.doc.undoStack.length;
-    tab.click();
+    plus.click();
     const added = selectedIds()[0];
     const card = findNode(added);
     equal([card.folio.kind, card.x, card.y, card.width], ["text", 12, 200, 236], "the added text is not the container's next full-width item");

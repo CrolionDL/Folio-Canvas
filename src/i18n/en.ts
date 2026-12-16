@@ -405,7 +405,6 @@ export const en = {
   "board.sortHint": "Click the same sort option again to reverse the order.",
   "board.canvasTools": "Canvas tools",
   "board.addTextHere": "Add text here",
-  "board.addText": "Add text",
   "board.releaseToMergeIntoNote": "Release to merge into note",
   "board.thisCardIsTemporarilyReadOnly": "This card is temporarily read-only",
   "board.placement": " · Click to place, Esc to cancel",

@@ -406,7 +406,6 @@ export const zh: Dictionary = {
   "board.sortHint": "同一排序再点一次会倒序。",
   "board.canvasTools": "画布工具",
   "board.addTextHere": "在此处添加文字",
-  "board.addText": "添加文字",
   "board.releaseToMergeIntoNote": "放开以并入文本",
   "board.thisCardIsTemporarilyReadOnly": "暂以只读方式保留此卡片",
   "board.placement": " · 点击放置，Esc 取消",
