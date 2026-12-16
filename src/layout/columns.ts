@@ -2,7 +2,7 @@ import type { CanvasNode } from "../types/canvas.ts";
 import { center, clamp, contains, containsRect, isRect } from "./geometry.ts";
 
 type DropTarget = { id: string, index: number, y: number };
-type ColumnSlot = { index: number, y: number, preceding: number, body: boolean };
+type ColumnSlot = { index: number, y: number, preceding: number };
 /** `dragged`: the changed cards were dragged and let go. Without a `drop` they land where they
  *  were let go, out of the container they were in, instead of returning to their place in it. */
 type LayoutOptions = { drop?: Pick<DropTarget, "id" | "index">, dragged?: boolean, resizeColumns?: boolean };
@@ -17,8 +17,9 @@ const COLUMN_MIN_HEIGHT = 100;
 function isColumn(node: CanvasNode | null | undefined): node is CanvasNode & {type:"group", folio:{kind:"column"}} {
   return node?.type === "group" && node.folio?.kind === "column" && (isRect(node) as boolean);
 }
-/** A container's body band: as tall as its text measured when last edited (`folio.descriptionHeight`);
- *  a body written before that was measured keeps the old fixed band. No body, no band. */
+/** The body band of a container written before containers held only cards (`folio.description`):
+ *  as tall as its text measured when last edited (`folio.descriptionHeight`), else the old fixed
+ *  band. No body, no band. Shown as it was until it is turned into the container's first card. */
 function columnBodyHeight(node: CanvasNode | null | undefined): number {
   if (typeof node?.folio?.description !== "string" || !node.folio.description.trim()) return 0;
   const measured = Number(node.folio.descriptionHeight);
@@ -30,8 +31,8 @@ function columnHeader(node: CanvasNode | null | undefined): number {
 
 /**
  * Where a container's content stream takes something new at height `y`: its slot among the
- * cards (`index`) and the middle of that gap (`y`). `body` is true above the first card of a
- * container with no body yet, where a double click starts the body instead.
+ * cards (`index`) and the middle of that gap (`y`). A container holds only cards: above the
+ * first one, new text is the first card.
  */
 function columnSlotAt(nodes: CanvasNode[], column: CanvasNode, y: number): ColumnSlot {
   const members = columnContents(nodes).get(column.id) ?? [];
@@ -43,7 +44,6 @@ function columnSlotAt(nodes: CanvasNode[], column: CanvasNode, y: number): Colum
     index,
     y: (preceding + following) / 2,
     preceding,
-    body: !columnBodyHeight(column) && index === 0,
   };
 }
 

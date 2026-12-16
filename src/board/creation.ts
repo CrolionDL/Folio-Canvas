@@ -4,7 +4,7 @@ import { t } from "../i18n/index.ts";
 import { newSwatchFields } from "../cards/appearance.ts";
 import { structureFields } from "../cards/initial.ts";
 import { measureTable } from "../cards/table/surface.ts";
-import { columnContents, columnHeader, columnSlotAt, layoutColumns } from "../layout/columns.ts";
+import { columnBodyHeight, columnContents, columnHeader, columnSlotAt, layoutColumns } from "../layout/columns.ts";
 import { fitGroups, groupFrame } from "../layout/groups.ts";
 import type { CanvasNode, CardData, Point } from "../types/canvas.ts";
 import { cardIcons } from "../ui/icons.ts";
@@ -121,6 +121,35 @@ export function insertColumnText(board: Board, columnId: string, index: number) 
   board.transientText = { id, depth: board.session.doc.undoStack.length };
   board.select([id]);
   board.items.get(id)?.ctrl?.edit?.();
+  return id;
+}
+
+/**
+ * The body of a container written before containers held only cards becomes its first text card,
+ * as one undo step, with the body's Markdown and height. Returns the card's id (null for a blank body).
+ */
+export function columnBodyToCard(board: Board, columnId: string) {
+  const column = board.nodes.find((n) => n.id === columnId);
+  const text = column?.folio?.description;
+  if (!column || typeof text !== "string") return null;
+  const id = text.trim() ? uid() : null;
+  const fields = board.cardFields("text");
+  board.commitNodes((d) => {
+    const before = board.nodes;
+    const index = d.nodes.findIndex((n) => n.id === columnId);
+    const folio = { ...d.nodes[index].folio };
+    delete folio.description;
+    delete folio.descriptionHeight;
+    d.nodes[index] = { ...d.nodes[index], folio };
+    if (id) d.nodes.push({
+      id, ...fields, text, folio: { ...fields.folio, markdown: true },
+      x: column.x + 12, y: column.y + columnHeader(column), width: Math.max(40, column.width - 24),
+      height: Math.max(34, columnBodyHeight(column)),
+    });
+    const changed = new Set([columnId, ...(id ? [id] : [])]);
+    fitGroups(before, d.nodes, layoutColumns(before, d.nodes, changed, id ? { drop: { id: columnId, index: 0 } } : {}));
+  });
+  if (id) board.fitColumnText(id);
   return id;
 }
 

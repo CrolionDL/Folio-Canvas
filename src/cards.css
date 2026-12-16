@@ -192,11 +192,27 @@ body.theme-dark,
 .folio-card-callout.folio-has-callout::before { display: none; }
 .folio-card-callout.folio-has-callout .folio-card-body { padding-left: 14px; }
 .folio-card[data-selected='true'] .folio-card-body[data-placeholder]:empty::before { content: attr(data-placeholder); color: var(--text-muted); }
+/* A selected card scrolls text that runs past it, without a scrollbar: one would take room from the
+   text and lay out again diagrams sized to their box (Mermaid). Only an editor shows a scrollbar. */
 .folio-card[data-selected='true'] .folio-card-markdown,
-.folio-card[data-selected='true'] .folio-file-markdown { overflow: auto; }
-/* Text that runs past its card keeps room for the scrollbar selected or not, so selecting the card
-   does not narrow it (diagrams sized to their box would lay out again). */
-:is(.folio-card-markdown, .folio-file-markdown)[data-overflow='true'] { scrollbar-gutter: stable; }
+.folio-card[data-selected='true'] .folio-file-markdown { overflow: auto; scrollbar-width: none; }
+.folio-card[data-selected='true'] :is(.folio-card-markdown, .folio-file-markdown)::-webkit-scrollbar { display: none; }
+/* Its stand-in (scroll-thumb.ts): floats over the text's right edge while it scrolls, takes no width. */
+.folio-scroll-thumb {
+  position: absolute;
+  z-index: 3;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--text-faint, rgba(0, 0, 0, .35));
+  opacity: 0;
+  transition: opacity .25s ease, width .12s ease;
+  cursor: default;
+  touch-action: none;
+}
+.folio-scroll-thumb.is-visible { opacity: .75; }
+.folio-scroll-thumb:hover, .folio-scroll-thumb.is-dragging { opacity: 1; width: 8px; }
+.folio-card:not([data-selected='true']) > .folio-scroll-thumb,
+.folio-card[data-editing='true'] > .folio-scroll-thumb { display: none; }
 .folio-card-markdown .folio-card-rendered { white-space: normal; }
 .folio-card-rendered > :first-child { margin-top: 0; }
 .folio-card-rendered > :last-child { margin-bottom: 0; }

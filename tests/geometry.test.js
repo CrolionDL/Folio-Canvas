@@ -351,7 +351,7 @@ test("collective resize keeps container members below the fixed title area", () 
   ]);
 });
 
-test("a container body is as tall as measured, and its free space gives slots between its cards", () => {
+test("an old container body is as tall as measured, and the free space gives slots between the cards", () => {
   const plain = group("column", 0, 0, 220, 200, "column");
   assert.equal(columnBodyHeight(plain), 0);
   const legacy = { ...plain, folio: { kind: "column", description: "说明" } };
@@ -369,11 +369,11 @@ test("a container body is as tall as measured, and its free space gives slots be
   assert.deepEqual(after.slice(1).map(dimensions), [[12, 187, 156, 40], [12, 239, 156, 60]]);
   assert.equal(after[0].height, 311);
 
-  // Without a body, the space above the first card starts the body; elsewhere text goes between cards.
-  { const { preceding, ...slot } = columnSlotAt(before, plain, 50); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 0, y: 50, body: true }); }
-  { const { preceding, ...slot } = columnSlotAt(before, plain, 100); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 1, y: 102, body: false }); }
-  { const { preceding, ...slot } = columnSlotAt(before, plain, 190); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 2, y: 180, body: false }); }
-  { const { preceding, ...slot } = columnSlotAt(after, after[0], 200); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 0, y: 181, body: false }); }
+  // A container holds only cards: above the first card, text goes first; elsewhere between cards.
+  { const { preceding, ...slot } = columnSlotAt(before, plain, 50); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 0, y: 50 }); }
+  { const { preceding, ...slot } = columnSlotAt(before, plain, 100); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 1, y: 102 }); }
+  { const { preceding, ...slot } = columnSlotAt(before, plain, 190); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 2, y: 180 }); }
+  { const { preceding, ...slot } = columnSlotAt(after, after[0], 200); assert.ok(Number.isFinite(preceding)); assert.deepEqual(slot, { index: 0, y: 181 }); }
 });
 
 test("route, floating and topic keys affect drawing while serialized values remain intact", () => {

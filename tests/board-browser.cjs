@@ -250,7 +250,7 @@ async function exerciseBoard() {
     equal(saved.nodes.length, 1, "the first card did not reach the empty file");
   });
 
-  await scenario("selecting a card whose Markdown runs past it keeps the text's width", async () => {
+  await scenario("a selected card scrolls Markdown that runs past it without a scrollbar or a narrower text", async () => {
     const markdown = (text, el) => new Promise((resolve) => setTimeout(() => {
       el.createEl("p", { text: "Diagram" });
       const art = el.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -260,17 +260,52 @@ async function exerciseBoard() {
       el.append(art);
       resolve();
     }, 5));
+    // Obsidian's scrollbars take room; so do these.
     const style = document.head.appendChild(document.createElement("style"));
     style.textContent = "#fixture ::-webkit-scrollbar { width: 12px; } #fixture ::-webkit-scrollbar-thumb { background: #999; }";
     try {
-      const { board } = mount({ nodes: [note("m", 0, 0, "```mermaid\ngraph\n```", { width: 300, height: 160 })], edges: [] }, { markdown });
+      const { board } = mount({ nodes: [
+        note("m", 0, 0, "```mermaid\ngraph\n```", { width: 300, height: 160 }),
+        note("edge", 400, 0, "```mermaid\ngraph\n```", { width: 300, height: 227 }),
+      ], edges: [] }, { markdown });
       await new Promise((resolve) => setTimeout(resolve, 80));
-      const body = frame("m").querySelector(".folio-card-body");
-      equal(body.dataset.overflow, "true", "a card whose text runs past it was not marked");
-      const before = body.clientWidth;
-      board.select(["m"]);
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      equal([getComputedStyle(body).overflowY, body.clientWidth], ["auto", before], "selecting the card narrowed its text");
+      for (const id of ["m", "edge"]) {
+        const body = frame(id).querySelector(".folio-card-body");
+        const art = body.querySelector("svg");
+        const size = () => [body.clientWidth, art.clientWidth, art.clientHeight];
+        const before = size();
+        equal(before[0], 300, "an unselected card kept room for a scrollbar");
+        for (const ids of [[id], [], [id], []]) {
+          board.select(ids);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          equal(size(), before, "selecting " + id + " changed the text's width or the diagram");
+        }
+        board.select([id]);
+        equal(getComputedStyle(body).overflowY, "auto", "a selected card does not scroll its text");
+        check(body.scrollHeight > body.clientHeight, "the text of " + id + " does not run past the card");
+        body.scrollTop = 20;
+        check(body.scrollTop > 0, "the selected card's text did not scroll");
+        // While it scrolls, a thumb floats over the right edge (no width taken) and can be dragged.
+        // (This browser runs on virtual time and sends no scroll event of its own.)
+        body.dispatchEvent(new Event("scroll"));
+        const thumb = frame(id).querySelector(".folio-scroll-thumb");
+        check(thumb && !thumb.hidden && thumb.classList.contains("is-visible"), "scrolling " + id + " showed no scroll thumb");
+        equal(body.clientWidth, before[0], "the scroll thumb took width from the text");
+        const card = frame(id).querySelector(".folio-card").getBoundingClientRect();
+        const t = thumb.getBoundingClientRect();
+        check(t.right <= card.right && t.right > card.right - 16 && t.height >= 24, "the scroll thumb is not along the card's right edge");
+        const start = body.scrollTop;
+        const p = { x: t.x + t.width / 2, y: t.y + t.height / 2 };
+        const camera = { ...board.camera };
+        thumb.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerId: 7, clientX: p.x, clientY: p.y }));
+        thumb.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, cancelable: true, pointerId: 7, clientX: p.x, clientY: p.y + 30 }));
+        thumb.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerId: 7, clientX: p.x, clientY: p.y + 30 }));
+        check(body.scrollTop > start, "dragging the scroll thumb did not scroll the text");
+        equal([findNode(id).x, findNode(id).y, board.camera, selectedIds()], [id === "m" ? 0 : 400, 0, camera, [id]], "dragging the scroll thumb moved the card or the canvas");
+        board.select([]);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        check(getComputedStyle(thumb).display === "none", "the scroll thumb stayed on an unselected card");
+      }
     } finally {
       style.remove();
     }
@@ -341,8 +376,10 @@ async function exerciseBoard() {
     content.scrollTop = content.scrollHeight;
     check(wheel(content, { deltaY: 20 }), "scrolling past the end reached the card's content");
     equal(board.camera, camera, "scrolling past the end of a picked card's content moved the canvas");
-    check(wheel(content, { deltaX: 20 }), "a sideways turn over a card that only scrolls up and down was not taken");
-    equal(board.camera.x, camera.x - 20, "a sideways turn over a picked card that cannot scroll sideways did not pan");
+    // A trackpad stroke drifts sideways now and then: over a picked card whose text scrolls, the board stays.
+    check(wheel(content, { deltaX: 20 }), "a sideways turn over a card that only scrolls up and down reached the page");
+    check(wheel(content, { deltaX: 20, deltaY: 6 }), "a mostly sideways turn over a scrolling card reached the page");
+    equal(board.camera, camera, "a sideways turn over a picked card whose text scrolls panned the canvas");
     content.scrollTop = 0;
     board.select([]);
     const top = board.camera.y;
@@ -868,28 +905,36 @@ async function exerciseBoard() {
     equal(session.doc.source,raw,"undo did not restore column geometry and styles");
   });
 
-  await scenario("container description is editable and the drag insertion bar follows the drop target", () => {
-    const { host } = mount({ nodes: [
-      { ...group("column", 0, 0, 220, 150, "Container"), folio: { kind: "column", foreign: 7 } },
+  await scenario("an old container body shows as it was and becomes the first card on a double click", () => {
+    const { host, session, board } = mount({ nodes: [
+      { ...group("column", 0, 0, 220, 150, "Container"), folio: { kind: "column", foreign: 7, description: "容器说明", descriptionHeight: 38 } },
+      { id: "inside", type: "text", text: "里面", x: 12, y: 94, width: 196, height: 34, folio: { kind: "text" } },
       note("member", 360, 40, "Move me"),
     ], edges: [] });
+    const raw = session.doc.source;
     const content = frame("column").querySelector(".folio-column-description");
+    check(content.textContent.includes("容器说明"), "an old container body was not shown");
+    equal(session.doc.source, raw, "opening an old container body changed the file");
     content.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
-    const input = content.querySelector("textarea");
-    check(input, "container body did not open an editor");
-    input.value = "容器说明";
-    key("Enter", { metaKey: true });
-    const saved = findNode("column").folio;
-    equal({ ...saved, descriptionHeight: undefined }, { kind: "column", foreign: 7, description: "容器说明" }, "container body did not save locally");
-    check(saved.descriptionHeight >= 20 && saved.descriptionHeight < 120, "container body height was not measured: " + saved.descriptionHeight);
+    const [card] = selectedIds();
+    const made = findNode(card);
+    equal(findNode("column").folio, { kind: "column", foreign: 7 }, "the body stayed on the container");
+    equal([made.text, made.folio.kind, made.folio.markdown, made.x, made.y, made.width], ["容器说明", "text", true, 12, 56, 196],
+      "the body did not become the container's first full-width card");
+    check(findNode("inside").y >= made.y + made.height + 12, "the card below did not make room");
+    check(frame(card).querySelector("textarea, .folio-live-editor"), "the new card did not start editing");
+    key("Escape");
+    board.history(false);
+    equal(session.doc.source, raw, "undo did not give the body back in one step");
+    // A dragged card goes in below the cards and shows where it lands.
     const source = point(frame("member"));
-    const target = point(frame("column"), .55, .87);
+    const target = point(frame("column"), .55, .9);
     pointer("pointerdown", source);
     pointer("pointermove", target);
     check(!host.querySelector(".fc-column-drop").hidden, "container did not show an insertion line");
     pointer("pointerup", target);
     check(host.querySelector(".fc-column-drop").hidden, "container insertion line remained after release");
-    check(findNode("member").y >= findNode("column").y + 44 + findNode("column").folio.descriptionHeight, "member overlapped the edited body");
+    check(findNode("member").y >= findNode("inside").y + findNode("inside").height, "member overlapped the cards");
   });
 
   await scenario("a double click on a card's edge fits the card to its content", () => {
@@ -1027,10 +1072,17 @@ async function exerciseBoard() {
     check(!tab.hidden && tab.getBoundingClientRect().top >= frame("column").getBoundingClientRect().bottom,
       "a picked container hung no add tab under its bottom edge");
 
-    // Above the first card of a container without a body: the body.
+    // Above the first card: text as the first card (a container holds only cards, no body).
     const top = point(frame("column"), .8, 50 / 300);
     at(top, "pointermove");
-    equal([hint.hidden, plus.hidden, plus.getAttribute("aria-label")], [false, false, ui("添加正文", "Add body text")], "space above the cards does not offer the body");
+    equal([hint.hidden, plus.hidden, plus.getAttribute("aria-label")], [false, false, ui("在此处添加文字", "Add text here")], "space above the cards does not offer text");
+    plus.click();
+    const first = selectedIds()[0];
+    equal([findNode(first).y, findNode("column").folio.description], [56, undefined], "the + above the cards did not add a first card");
+    key("Escape");
+    await tick();
+    check(!findNode(first), "the empty first card stayed");
+    active.board.select(["column"]);
     // Below the last card: new text, which goes again when left empty, with its undo step.
     const below = point(frame("column"), .8, .9);
     at(below, "pointermove");
@@ -2040,11 +2092,10 @@ async function exerciseBoard() {
     fit("s");
     const fitted = findNode("n");
     check(fitted.width === 160 && fitted.height < 300 && fitted.height >= 30, "bottom double-click did not fit the height: " + fitted.height);
+    // Every handle fits the same way as 适应内容大小: the width stays.
     board.select(["n"]);
     fit("w");
-    const widened = findNode("n");
-    check(widened.width > 160 && widened.x + widened.width === 660, "left double-click did not fit the width from the right edge: ");
-    check(widened.height < fitted.height, "fitting the width did not refit the height");
+    equal([findNode("n").x, findNode("n").width, findNode("n").height], [500, 160, fitted.height], "a left double-click did not fit like 适应内容大小");
     equal(session.doc.data.nodes.length, 2, "double-click created a card");
   });
 
@@ -3282,6 +3333,17 @@ async function exerciseBoard() {
     check(s.height < 80, "fit left blank under short text: " + s.height);
     const body = frame("d").querySelector(".folio-card-body");
     check(body.scrollHeight <= body.clientHeight + 1, "the fitted card still cuts off its text");
+    // A double click on any resize handle is the same fit: the width stays.
+    board.history(false);
+    for (const side of ["e", "se", "w", "s"]) {
+      board.select(["m"]);
+      const handle = frame("m").querySelector(`.fc-resize[data-side="${side}"]`);
+      check(handle, "no " + side + " handle on the selected card");
+      handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+      equal([findNode("m").x, findNode("m").width], [0, 420], "a double click on the " + side + " handle changed the width");
+      check(findNode("m").height > 60, "a double click on the " + side + " handle did not fit the height");
+      board.history(false);
+    }
   });
 
   await scenario("a double click picks the topmost card under the pointer however deep, and a text card goes on to edit", () => {

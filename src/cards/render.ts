@@ -45,6 +45,7 @@ import {
 } from "./mindmap/model.ts";
 import { drawMindmap, MAP_THEME_NAMES, mapExample } from "./mindmap/view.ts";
 import { markdownBlocks, moveBlock, takeBlock } from "./paragraphs.ts";
+import { mountScrollThumb } from "./scroll-thumb.ts";
 
 function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: CardContext) {
   let node = initialNode;
@@ -1161,7 +1162,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
           toolsForCard.push({ label: string(node.folio?.caption) ? t("card.editCaption") : t("card.addCaption"), icon: 'captions', run: editDescription });
           toolsForCard.push({ label: t("card.information"), icon: 'info', popup: true, run: (anchor) => showTools('info', t("card.information"), anchor, infoSettings) });
         }
-        if (kind === 'column') toolsForCard.push({ label: t("card.editContainerBody"), icon: 'align-left', run: editColumnBody });
+        if (kind === 'column' && typeof node.folio?.description === 'string')
+          toolsForCard.push({ label: t("card.containerBodyToCard"), icon: 'align-left', run: () => ctx.columnBodyToCard?.(true) });
       }
     }
     // The shared look of every card, in one order on every toolbar (the board puts these in the
@@ -1370,6 +1372,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     media = {};
     host.replaceChildren();
     card = element(host, 'div', `folio-card folio-card-${safeKind}`);
+    mountScrollThumb(card);
     card.dataset.kind = safeKind;
     // A card inside a container answers its first press through the container, whatever it holds
     // (a table's cells, a map's topics, a link): the press picks and drags the container.
@@ -1423,10 +1426,11 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
           markdown(element(columnBody, 'div', 'folio-column-text'), source, ctx);
           watchColumnBody();
         }
+        // Containers hold only cards now: an old body, double-clicked, becomes the first one.
         columnBody.addEventListener('dblclick', (event) => {
           if ((event.target as HTMLElement).closest('a,button,input,textarea,select')) return;
           event.stopPropagation();
-          editColumnBody();
+          ctx.columnBodyToCard?.(true);
         });
       }
     } else if (kind === 'file') {
@@ -1855,10 +1859,9 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
 
   // ---- Container body: a band under the title as tall as its text ----
 
-  /** The band's height for its content: the editor while editing, else the rendered text. */
+  /** The band's height for its rendered text. */
   function measureColumnBody() {
     if (!columnBody?.isConnected) return 0;
-    if (editor) return Math.ceil(columnBody.offsetHeight);
     const text = (columnBody.querySelector('.folio-column-text') as HTMLElement);
     if (!text) return 0;
     const style = getComputedStyle(columnBody);
@@ -1869,14 +1872,6 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (!height || Math.abs(height - columnBodyHeight(node)) <= 1) return;
     columnBody?.style.setProperty('--folio-column-body', height + 'px');
     patchFolio({ descriptionHeight: height }, { history: false, layout: true });
-  }
-  /** Leave `folio.descriptionHeight` as `value` (absent when undefined), quietly, restacking the cards. */
-  function setColumnBodyHeight(value: number | undefined) {
-    if (node.folio?.descriptionHeight === value) return;
-    const folio = { ...node.folio };
-    if (value === undefined) delete folio.descriptionHeight;
-    else folio.descriptionHeight = value;
-    patch({ folio }, { history: false, layout: true });
   }
   /**
    * The rendered body re-wraps when the container's width changes: fit the band then, and once
@@ -1899,40 +1894,6 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       fitColumnBody(measureColumnBody());
     });
     bodyWatch.observe(text);
-  }
-
-  function editColumnBody() {
-    if (!ctx.selected) ctx.select?.();
-    if (!columnBody) return false;
-    // Growing while typing is quiet; saving makes one undo step back to before the edit.
-    const mark = ctx.historyMark?.();
-    const original = node.folio?.descriptionHeight;
-    let measured = 0;
-    let saved = false;
-    const started = startEditor(columnBody, string(node.folio?.description), t("card.editContainerBody"), (description) => {
-      saved = true;
-      const text = description.trim() ? description : undefined;
-      const folio = { ...node.folio, description: text };
-      if (text && measured) folio.descriptionHeight = measured;
-      else delete folio.descriptionHeight;
-      patch({ folio }, { base: mark?.source });
-      bodyRefit = Boolean(text);
-    }, {
-      toolbar: true,
-      onInput: () => {
-        measured = measureColumnBody();
-        fitColumnBody(measured);
-      },
-      // Left without a change: the canvas returns to exactly how it was.
-      onFinish: () => {
-        if (!saved && !ctx.restoreMark?.(mark ?? null)) setColumnBodyHeight(original);
-      },
-    });
-    if (started) {
-      measured = measureColumnBody();
-      fitColumnBody(measured);
-    }
-    return started;
   }
 
   function edit() {
@@ -2074,7 +2035,6 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   if (ctx.editing) edit();
   return {
     edit,
-    editBody: () => cardKind(node) === 'column' && editColumnBody(),
     fitFields,
     columnGrowth() {
       if (table) return table.measure(true).height;

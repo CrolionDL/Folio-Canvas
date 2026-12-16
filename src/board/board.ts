@@ -144,7 +144,7 @@ class Board {
   declare endGesture?: (() => void) | null;
   declare hoverPort?: Connection | null;
   declare placement?: { kind: string; anchor: HTMLButtonElement; fields: CardFields; } | null;
-  declare columnPlusSlot?: { index: number; y: number; preceding: number; body: boolean; column: CanvasNode; } | null;
+  declare columnPlusSlot?: { index: number; y: number; preceding: number; column: CanvasNode; } | null;
   declare connectionStart?: Connection | null;
   declare penSketch?: string | null;
   declare penTarget?: string | null;
@@ -218,10 +218,7 @@ class Board {
       const slot = this.columnPlusSlot;
       this.hideColumnHint();
       if (!slot) return;
-      if (slot.body) {
-        this.select([slot.column.id]);
-        this.items.get(slot.column.id)?.ctrl?.editBody?.();
-      } else this.insertColumnText(slot.column.id, slot.index);
+      this.insertColumnText(slot.column.id, slot.index);
     });
     this.columnTab.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -900,6 +897,7 @@ class Board {
             for (const child of this.columnTextMembers(n.id)) this.items.get(child.id)?.ctrl?.previewInk(color);
           },
           // Quiet edits (no undo step) can be folded into the next step, or taken back entirely.
+          columnBodyToCard: (edit) => this.columnBodyToCard(n.id, edit),
           historyMark: () => ({ source: this.session.doc.source, depth: this.session.doc.undoStack.length }),
           restoreMark: (mark) => {
             const doc = this.session.doc;
@@ -1082,8 +1080,8 @@ class Board {
   }
   /**
    * Fits each selected card (or `ids`) to its content, as one undo step. A text card keeps its width
-   * (the width it was made with, or the one it was given since) and takes its wrapped text's height;
-   * a double click on its side edge widens it to its lines instead.
+   * (the width it was made with, or the one it was given since) and takes its wrapped text's height.
+   * A double click on a resize handle does the same.
    */
   fitSelectedToContent(ids: string[] = [...this.selected]) {
     const targets = ids.filter((id) => this.items.has(id));
@@ -1239,11 +1237,9 @@ class Board {
     const width = Math.max(8, slot.column.width - 24);
     Object.assign(this.columnHint.style, { left: slot.column.x + 12 + "px", top: slot.y + "px", width: width + "px" });
     Object.assign(this.columnPlus.style, { left: slot.column.x + slot.column.width / 2 + "px", top: slot.y + "px" });
-    this.columnPlus.setAttribute("aria-label", slot.body ? t("board.addBodyText") : t("board.addTextHere"));
     this.columnPlusSlot = slot;
     this.columnHint.hidden = this.columnPlus.hidden = false;
   }
-  /** A double click on a container's free space writes its body, or adds text at that slot. */
   /**
    * A double click picks what is under the pointer at once, however deep in groups or a container:
    * the topmost card there (or the group whose body it is). Caught before the card's own double
@@ -1263,14 +1259,18 @@ class Board {
     e.preventDefault();
     e.stopPropagation();
     this.hideColumnHint();
-    if (slot.body) {
-      this.select([slot.column.id]);
-      this.items.get(slot.column.id)?.ctrl?.editBody?.();
-    } else this.insertColumnText(slot.column.id, slot.index);
+    this.insertColumnText(slot.column.id, slot.index);
     return true;
   }
   insertColumnText(columnId: string, index: number) {
     return creation.insertColumnText(this, columnId, index);
+  }
+  /** Turns an old container body into the container's first text card; `edit` starts editing it. */
+  columnBodyToCard(columnId: string, edit: boolean = false) {
+    const id = creation.columnBodyToCard(this, columnId);
+    if (!id) return this.select([columnId]);
+    this.select([id]);
+    if (edit) this.items.get(id)?.ctrl?.edit?.();
   }
   add(kind: string | CardSeed, p?: Point, fields: CardFields = this.cardFields(kind)) {
     const port = this.viewport();
@@ -1333,7 +1333,9 @@ class Board {
    * A wheel turn over a card scrolls the card's own content only while the card is selected or being
    * edited; over any other card it pans the board. A picked card that scrolls along the turn's main
    * axis keeps the turn even at the end of its content, so the board does not start moving under it
-   * (`wheelHeld`). Outside cards (panels on the stage), content that can scroll keeps the turn.
+   * (`wheelHeld`), and so does one whose content scrolls on the other axis: a trackpad stroke drifts
+   * sideways now and then, and the board must not pan under text being scrolled. Outside cards
+   * (panels on the stage), content that can scroll keeps the turn.
    */
   wheelStaysInside(target: Element | null, dx: number, dy: number) {
     this.wheelHeld = false;
@@ -1346,7 +1348,7 @@ class Board {
     if (!owns) return false;
     const [ax, ay] = Math.abs(dx) >= Math.abs(dy) ? [dx, 0] : [0, dy];
     if (canScrollWithin(target, frame, ax, ay)) return true;
-    this.wheelHeld = scrollsAlong(target, frame, ax, ay);
+    this.wheelHeld = scrollsAlong(target, frame, dx, dy) || scrollsAlong(target, frame, dy, dx);
     return false;
   }
   isCanvasTool(target: EventTarget | null) {

@@ -122,10 +122,11 @@ export function mountResizeHandles(board: Board, parent: HTMLElement, id?: strin
       e.preventDefault();
       board.resize(id, side, e);
     });
+    // A double click on any handle is 适应内容大小: the same fit as the menu and its shortcut.
     handle.addEventListener("dblclick", (e) => {
       e.stopPropagation();
       e.preventDefault();
-      if (id) board.fitToContent(id, side);
+      board.fitSelectedToContent(id ? [id] : undefined);
     });
   }
 }

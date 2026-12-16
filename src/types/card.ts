@@ -91,6 +91,8 @@ export interface CardContext {
   boardOwnsPointer?: () => boolean;
   pressGoesOuter?: () => boolean;
   previewColumnInk?: (color: string | null) => void;
+  /** An old container's body becomes its first text card (`edit`: and starts editing it). */
+  columnBodyToCard?: (edit?: boolean) => void;
   historyMark?: () => HistoryMark;
   restoreMark?: (mark: HistoryMark | null) => boolean;
   removeIfBlank?: () => void;
