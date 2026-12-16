@@ -97,8 +97,7 @@ class GifPlayer {
 
   mount(): void {
     const doc = this.image.ownerDocument;
-    const canvas = doc.createElement("canvas");
-    canvas.className = this.image.className;
+    const canvas = doc.createDocumentFragment().createEl("canvas", { cls: this.image.className || undefined });
     canvas.width = this.image.naturalWidth || 1;
     canvas.height = this.image.naturalHeight || 1;
     canvas.style.cssText = this.image.style.cssText;
@@ -107,8 +106,7 @@ class GifPlayer {
     this.image.after(canvas);
     this.canvas = canvas;
 
-    const bar = doc.createElement("div");
-    bar.className = "folio-gif-bar";
+    const bar = doc.createDocumentFragment().createDiv({ cls: "folio-gif-bar" });
     bar.setAttribute("role", "toolbar");
     bar.setAttribute("aria-label", t("widget.gifPlayback"));
     const make = (label: string, icon: string, run: () => unknown): HTMLButtonElement => {

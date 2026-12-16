@@ -8,7 +8,6 @@ const DEFAULT_FONT = 13;
 const MIN_HEIGHT = 48;
 
 function renderInline(parent: HTMLElement, text: string) {
-  const doc = parent.ownerDocument;
   let rest = String(text);
   while (rest) {
     const match = INLINE.exec(rest);
@@ -18,26 +17,19 @@ function renderInline(parent: HTMLElement, text: string) {
     }
     if (match.index) parent.append(rest.slice(0, match.index));
     const [, both, bothText, bold, boldText, under, underText, em, emText, line, lineText, code, codeText, strike, strikeText] = match;
-    let el;
     if (both) {
-      el = doc.createElement("strong");
-      const inner = doc.createElement("em");
+      const strong = parent.createEl("strong");
+      const inner = strong.createEl("em");
       renderInline(inner, bothText);
-      el.append(inner);
     } else if (bold || under) {
-      el = doc.createElement("strong");
-      renderInline(el, boldText ?? underText);
+      renderInline(parent.createEl("strong"), boldText ?? underText);
     } else if (em || line) {
-      el = doc.createElement("em");
-      renderInline(el, emText ?? lineText);
+      renderInline(parent.createEl("em"), emText ?? lineText);
     } else if (code) {
-      el = doc.createElement("code");
-      el.textContent = codeText;
+      parent.createEl("code", { text: codeText });
     } else if (strike) {
-      el = doc.createElement("del");
-      renderInline(el, strikeText);
+      renderInline(parent.createEl("del"), strikeText);
     }
-    parent.append((el as HTMLElement));
     rest = rest.slice(match.index + match[0].length);
   }
 }
@@ -45,11 +37,8 @@ function renderInline(parent: HTMLElement, text: string) {
 /** Shared layout for visible tables and short-lived sizing probes. */
 function tableSurface(host: HTMLElement, node: CanvasNode) {
   const doc = host.ownerDocument;
-  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string) => {
-    const el = doc.createElement(tag);
-    if (className) el.className = className;
-    return el;
-  };
+  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string) =>
+    doc.createDocumentFragment().createEl(tag, className ? { cls: className } : undefined);
   const shell = make("div", "fc-table-card");
   shell.dataset.fcTable = "true";
   shell.tabIndex = 0;
@@ -120,10 +109,8 @@ function tableSurface(host: HTMLElement, node: CanvasNode) {
 
 /** Measure without installing controls, event listeners or observers. */
 function measureTable(world: HTMLElement, node: CanvasNode) {
-  const probe = world.ownerDocument.createElement("div");
-  probe.className = "fc-frame fc-measure-hidden";
+  const probe = world.createDiv({ cls: "fc-frame fc-measure-hidden" });
   probe.style.width = node.width + "px";
-  world.append(probe);
   try {
     const surface = tableSurface(probe, node);
     surface.drawRows(readTable(node), surface.initialFontSize, null);

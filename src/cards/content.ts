@@ -47,8 +47,7 @@ function markdown(host: HTMLElement, source: string, ctx: CardContext, path: str
   if (!ctx.markdown || !source) return;
   if (!inline) source = keepBlankLines(source);
   // Render into a detached child so a rejected render can never leave a half-rendered card.
-  const child = host.ownerDocument.createElement('div');
-  child.className = 'folio-card-rendered markdown-rendered';
+  const child = host.ownerDocument.createDocumentFragment().createDiv({ cls: 'folio-card-rendered markdown-rendered' });
   try {
     Promise.resolve(ctx.markdown(source, child, path, { inline })).then(() => {
       if (!host.isConnected || !child.childNodes.length) return;

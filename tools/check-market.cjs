@@ -4,15 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
 
-// Remaining native nodes need detached rendering, measurement or media lifecycle tests.
-// Keep separate limits so removing one occurrence cannot mask a regression in another file.
-const nativeLimits = new Map([
-  ["src/cards/appearance.ts", 1],
-  ["src/cards/content.ts", 1],
-  ["src/cards/table/surface.ts", 8],
-  ["src/media/attachments.ts", 1],
-  ["src/media/gif.ts", 2],
-]);
+// All directory review patterns are at zero. Keep the map so any regression fails immediately.
+const nativeLimits = new Map();
 const root = path.resolve(__dirname, "..");
 const counts = { createElement: 0, globalThis: 0, ":has()": 0 };
 const list = process.argv.includes("--list");
