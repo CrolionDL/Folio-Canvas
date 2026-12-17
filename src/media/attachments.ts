@@ -124,7 +124,7 @@ function measureMedia(win: ViewWindow, kind: string, source: string | Blob, time
       img.onerror = () => done(null);
       img.src = url;
     } else {
-      const video = win.document.createDocumentFragment().createEl("video");
+      const video = createEl("video");
       video.preload = "metadata";
       video.muted = true;
       video.onloadedmetadata = () => done({ width: video.videoWidth, height: video.videoHeight });

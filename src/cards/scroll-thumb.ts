@@ -44,8 +44,8 @@ export function mountScrollThumb(card: HTMLElement) {
 
   // Scroll events do not bubble: catch them on the way down to the scrolling text.
   card.addEventListener("scroll", (event) => {
-    const el = event.target as HTMLElement;
-    if (el instanceof (doc.defaultView?.HTMLElement ?? HTMLElement) && el.matches(SCROLLERS)) place(el);
+    const el = event.target as HTMLElement | null;
+    if (el?.nodeType === 1 && el.matches(SCROLLERS)) place(el);
   }, { capture: true, passive: true });
   thumb.addEventListener("pointerenter", () => { if (scroller) place(scroller); });
   // Pointing at a selected card whose text runs past it shows where the text is, briefly.

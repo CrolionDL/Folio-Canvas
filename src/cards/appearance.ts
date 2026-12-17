@@ -357,7 +357,7 @@ function surfaceHex(card: HTMLElement, prop: "backgroundColor"|"color" = 'backgr
   for (let el = (card as HTMLElement | null); el; el = el.parentElement) {
     const color = win.getComputedStyle(el)[prop];
     if (color === 'rgba(0, 0, 0, 0)' || color === 'transparent') continue;
-    const canvas = card.ownerDocument.createDocumentFragment().createEl('canvas');
+    const canvas = createEl('canvas');
     canvas.width = canvas.height = 1;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;

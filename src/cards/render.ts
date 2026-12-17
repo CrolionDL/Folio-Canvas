@@ -1385,12 +1385,11 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
           if (!match) continue;
           const before = text.slice(0, match.index);
           const after = text.slice(match.index + match[0].length);
-          const doc = item.ownerDocument;
-          const frag = doc.createDocumentFragment();
-          if (before) frag.append(doc.createTextNode(before));
-          frag.append(replacement);
-          if (after) frag.append(doc.createTextNode(after));
-          parent.replaceChild(frag, child);
+          const parts: Array<string | Node> = [];
+          if (before) parts.push(before);
+          parts.push(replacement);
+          if (after) parts.push(after);
+          child.replaceWith(...parts);
           return true;
         }
         if (child.nodeType === 1) {

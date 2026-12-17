@@ -43,7 +43,7 @@ function renderInline(parent: HTMLElement, text: string) {
 function tableSurface(host: HTMLElement, node: CanvasNode) {
   const doc = host.ownerDocument;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string) =>
-    doc.createDocumentFragment().createEl(tag, className ? { cls: className } : undefined);
+    createEl(tag, className ? { cls: className } : undefined);
   const shell = make("div", "fc-table-card");
   shell.dataset.fcTable = "true";
   shell.tabIndex = 0;
@@ -148,7 +148,7 @@ function tableSurface(host: HTMLElement, node: CanvasNode) {
     try {
       table.classList.remove("is-wrapped");
       table.classList.add("is-measuring");
-      table.style.width = "";
+      table.style.removeProperty("width");
       const natural = boxSize();
       if (!natural) return null;
       const limit = Math.max(MIN_WIDTH, Math.floor(maxWidth));

@@ -1172,8 +1172,7 @@ body.theme-dark,
   z-index: 2;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  column-gap: 4px;
-  row-gap: 3px;
+  gap: 3px 4px;
   pointer-events: none;
 }
 .folio-cal-cell {
