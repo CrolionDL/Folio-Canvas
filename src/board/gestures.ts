@@ -68,6 +68,16 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
     const target = noteAt(board.nodes, p.x, p.y, single.id);
     return target && !columnDropTarget(board.nodes, ids, p.x, p.y) ? target : null;
   };
+  // A lone mind map dropped on a topic of another map joins it there (⌥ just moves it).
+  const lonelyMap = single && single.folio?.kind === "mindmap" ? single : null;
+  let mapTarget: HTMLElement | null = null;
+  const markMap = (event: PointerEvent | null) => {
+    const next = lonelyMap && event && !event.altKey ? board.mapTargetAt(lonelyMap.id, event) : null;
+    if (next === mapTarget) return;
+    mapTarget?.classList.remove("is-reparent-target");
+    mapTarget = next;
+    mapTarget?.classList.add("is-reparent-target");
+  };
   const delta = (p: PointerLike) => {
     const q = board.point(p);
     const v = { x: Math.round(q.x - start.x), y: Math.round(q.y - start.y) };
@@ -110,17 +120,24 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
     board.stage.focus({ preventScroll: true });
   }, clearGhosts);
   if (copying) return;
+  // What moves together rises together over the other cards while it moves: a container (or group)
+  // with its cards, which otherwise keep their layers (containers under every card).
+  const lift = (on: boolean) => {
+    for (const k of ids) board.items.get(k)?.el.classList.toggle("is-drag-unit", on);
+  };
   board.track(
     e,
     (p) => {
       const v = delta(p);
+      lift(true);
       for (const k of ids) {
         const item = board.items.get(k);
         if (item) item.el.style.translate = v.x + "px " + v.y + "px";
       }
       const merge = mergeAt(p);
       board.paintMergeTarget(merge);
-      const drop = merge ? null : dropAt(p);
+      markMap(p);
+      const drop = merge || mapTarget ? null : dropAt(p);
       const column = drop && board.items.get(drop.id)?.node;
       board.columnDropMark.hidden = !column;
       if (column) Object.assign(board.columnDropMark.style, {
@@ -134,6 +151,10 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
       );
     },
     (p) => {
+      lift(false);
+      markMap(p);
+      const joining = mapTarget;
+      markMap(null);
       for (const k of ids) {
         const item = board.items.get(k);
         if (item) item.el.style.removeProperty("translate");
@@ -145,6 +166,7 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
         return onClick?.();
       }
       if (!v.x && !v.y) return board.lines();
+      if (joining && lonelyMap && board.mergeMap(lonelyMap.id, joining)) return;
       const merge = mergeAt(p);
       if (merge && single) return board.mergeIntoNote(single.id, merge.id);
       const contained = new Set([...columnContents(board.nodes).values()].flat().map(n => n.id));
@@ -163,6 +185,10 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
       });
       // Text brought into a container from outside takes its lines' height, as text written there does.
       if (!dragContainer) for (const id of ids) if (!contained.has(id)) board.fitColumnText(id);
+    },
+    () => {
+      lift(false);
+      markMap(null);
     },
   );
 }

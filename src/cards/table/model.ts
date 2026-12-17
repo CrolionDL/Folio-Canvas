@@ -120,13 +120,21 @@ function isMultipleCells(grid: string[][]) {
   return grid.length > 1 || (grid[0]?.length || 0) > 1;
 }
 
-function gridFromClipboard(dataTransfer: DataTransfer|null, parser?: DOMParser) {
+/**
+ * The cells on the clipboard: an HTML table, or tab-separated text. Pasted into a table, lines
+ * without tabs fill a column. `columns`: only a real table, as a new card on the board takes it,
+ * an HTML table or text with tab-separated columns; lines of ordinary text are not a table.
+ */
+function gridFromClipboard(dataTransfer: DataTransfer|null, parser?: DOMParser, { columns = false } = {}) {
   if (!dataTransfer) return null;
 
   const fromHtml = parseHtmlTable(dataTransfer.getData("text/html"), parser);
   if (fromHtml.length) return isMultipleCells(fromHtml) ? fromHtml : null;
 
-  const fromText = parseTsv(dataTransfer.getData("text/plain"));
+  const plain = dataTransfer.getData("text/plain");
+  if (columns && !plain.includes("\t")) return null;
+  const fromText = parseTsv(plain);
+  if (columns) return fromText.some(row => row.length > 1) ? fromText : null;
   return isMultipleCells(fromText) ? fromText : null;
 }
 

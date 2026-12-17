@@ -3,6 +3,7 @@ import { t } from "../i18n/index.ts";
 import { versionIssue } from "../core/schema.ts";
 import { Notice } from "obsidian";
 import { gridFromClipboard, tableFromGrid } from "../cards/table/model.ts";
+import { MAX_FIT_WIDTH } from "../cards/table/surface.ts";
 import { remapGroupExclusions } from "../layout/groups.ts";
 import type { CanvasData, CanvasEdge, CanvasNode, Point } from "../types/canvas.ts";
 import type { Board } from "./board.ts";
@@ -80,25 +81,29 @@ export function clip(board: Board, type: string, e: ClipboardEvent, at?: Point) 
     e.preventDefault();
     return;
   }
-  const grid = gridFromClipboard(e.clipboardData);
+  const grid = gridFromClipboard(e.clipboardData, undefined, { columns: true });
   if (grid) {
-    const vp = board.viewport(),
+    // The view less the tool rail: the table is centred in what is left and held to most of it.
+    const vp = board.openViewport(),
       id = uid();
+    // Centred where it goes, no wider than most of the view: past that its cells wrap.
+    const maxWidth = Math.max(320, Math.min(MAX_FIT_WIDTH, Math.floor(vp.width * 0.8)));
     board.insertCard({
       id,
-      x: Math.round(vp.x + vp.width * 0.35),
-      y: Math.round(vp.y + vp.height * 0.35),
+      x: 0,
+      y: 0,
       ...board.cardFields(tableFromGrid(grid)),
-      width: Math.min(900, Math.max(250, (grid[0]?.length || 2) * 110)),
+      width: Math.min(maxWidth, Math.max(250, (grid[0]?.length || 2) * 110)),
       height: 140,
-    }, true, at);
+    }, true, at ?? { x: vp.x + vp.width / 2, y: vp.y + vp.height / 2 }, { maxWidth });
     e.preventDefault();
   } else if (e.clipboardData?.files?.length) {
     e.preventDefault();
     void board.importFiles([...e.clipboardData.files], at || board.viewCenter());
-  } else if (at && plain) {
+  } else if (plain.trim()) {
+    // Plain text, one line or many, is the card chosen under 粘贴文字.
     const kind = isTextKind(board.prefs.pasteText) ? board.prefs.pasteText : "note";
-    board.add({ type: "text", text: plain, folio: board.createTextFolio(kind) }, at);
+    board.add({ type: "text", text: plain, folio: board.createTextFolio(kind) }, at ?? board.viewCenter());
     e.preventDefault();
   }
 }

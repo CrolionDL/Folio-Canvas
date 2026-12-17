@@ -6,7 +6,7 @@ import {
   cellHasMark, deleteColumns, deleteRows, gridFromClipboard, gridToHtml, gridToMarkdown, gridToTsv,
   pasteGrid, readTable, toggleCellMark, type FixedColumns,
 } from "./model.ts";
-import { DEFAULT_FONT, MAX_FONT, MIN_FONT, tableSurface } from "./surface.ts";
+import { DEFAULT_FONT, MAX_FONT, MIN_FONT, tableFitFields, tableSurface } from "./surface.ts";
 
 type TableSection = "all" | "structure" | "format" | "fill";
 type CellPoint = {
@@ -23,7 +23,7 @@ type CellRange = {
 function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").CanvasNode, ctx: import("../../types/card.ts").CardContext) {
   const doc = host.ownerDocument;
   const win = (doc.defaultView as ViewWindow);
-  const { make, shell, viewport, table, initialFontSize, drawRows, measure } = tableSurface(host, node);
+  const { make, shell, viewport, table, initialFontSize, drawRows, measure, fit: fitSize } = tableSurface(host, node);
   const handle = make("div", "fc-table-drag");
   handle.title = t("widget.dragTableCard");
   const addRow = makeAdder("row", t("widget.addRowBelow"), () => mutate(() => insertRow(model.grid.length)));
@@ -675,6 +675,13 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       action(t("widget.clearBackground"), () => updateColor(null), "eraser");
     }
 
+    // The card's own view and size, as in its card menu.
+    if (section === "all" && (ctx.zoomToCard || ctx.fitToContent)) {
+      divider();
+      if (ctx.zoomToCard) action(t("board.zoomToCard"), () => ctx.zoomToCard?.(), "fc-fit-selection");
+      if (ctx.fitToContent) action(t("board.fitToContent"), () => ctx.fitToContent?.(), "fc-fit-content");
+    }
+
     doc.body.append(panel);
     doc.addEventListener("pointerdown", onOutsidePress, true);
     positionPopup(panel, anchor, { within: host.closest(".fc-view"), gap: anchor.getBoundingClientRect ? 6 : 0 });
@@ -709,11 +716,19 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     beginEdit(point);
   });
   shell.addEventListener("contextmenu", event => {
+    if (event.target === editor?.input) {
+      event.stopPropagation();
+      return;
+    }
+    const point = pointAt(event.target);
+    // The cells' menu is for a cell of the table picked on its own. Anywhere else (the padding, a
+    // scrollbar, an add button), on a table not yet picked or in a wider selection, the board's
+    // card menu opens, with the card's own actions.
+    const fromKeyboard = event.button !== 2 && event.target === shell;
+    if (!ctx.isSelected() || (ctx.selectionSize?.() ?? 1) > 1 || (!point && !fromKeyboard)) return;
     event.stopPropagation();
-    if (event.target === editor?.input) return;
     event.preventDefault();
     chooseCard();
-    const point = pointAt(event.target);
     if (point && (!selection || !includes(getRange(), point))) setSelection(point, point);
     // From the keyboard (the menu key, on the table itself) the menu opens by the active cell.
     if (point) openMenu({ left: event.clientX, top: event.clientY, bottom: event.clientY });
@@ -743,6 +758,12 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
   return {
     getSelection: () => selection, setSelection,
     syncSelection, handleCopy, handlePaste, dispose, measure,
+    /** 适应内容大小: the whole size its cells take, wrapping past the width limit. */
+    fitFields: (maxWidth?: number) => {
+      if (editor) finishEdit();
+      const size = fitSize({ maxWidth });
+      return size ? tableFitFields(node, size) : null;
+    },
     closeTools: closeMenu,
     // Cell formatting lives in the floating cell bar; the card toolbar keeps card-level actions.
     getTools: () => [

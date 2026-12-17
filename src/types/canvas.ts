@@ -208,6 +208,8 @@ type KanbanData = { laneWidth?: number };
 
 export type TableData = {
   tableColumnWidth?: number;
+  /** The table is as wide as its card and its cells wrap (set when fitting hits the width limit). */
+  tableWrap?: boolean;
   cellBg?: Array<Array<string | null>>;
 };
 

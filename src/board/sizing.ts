@@ -1,5 +1,5 @@
 import { t } from "../i18n/index.ts";
-import { extractTopic, graftTopic, mindmapFromTopic, mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
+import { EXTRA_FIELDS, extractTopic, findTopic, graftTopic, mindmapFromTopic, mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
 import { columnContents, columnStackHeight, layoutColumns } from "../layout/columns.ts";
 import { fitGroups, groupFrame, groupMembers } from "../layout/groups.ts";
 import type { CanvasNode, MindmapData, Rect } from "../types/canvas.ts";
@@ -180,6 +180,58 @@ export function dropTopic(board: Board, sourceId: string, topicId: string, point
   });
   if (!split) return false;
   board.select([id]);
+  return true;
+}
+
+/** The topic of another mind map under the pointer, where a dragged map would join. */
+export function mapTargetAt(board: Board, sourceId: string, pointer: PointerLike) {
+  for (const el of board.dom.elementsFromPoint(pointer.clientX, pointer.clientY)) {
+    const topic = el.closest<HTMLElement>("[data-topic-id]");
+    const frame = topic?.closest<HTMLElement>(".fc-frame");
+    if (!topic || !frame || topic.dataset.summary === "true") continue;
+    if (frame.dataset.id === sourceId) continue;
+    return board.stage.contains(topic) ? topic : null;
+  }
+  return null;
+}
+
+/**
+ * A whole mind map dropped on a topic of another map joins it there, its central topic and all,
+ * and its card goes. Lines to the card now end at the map it joined. One undo step.
+ */
+export function mergeMap(board: Board, sourceId: string, targetEl: HTMLElement) {
+  const source = board.nodes.find(n => n.id === sourceId);
+  const mm = source && readMindmap(source.folio);
+  const targetId = targetEl.closest<HTMLElement>(".fc-frame")?.dataset.id;
+  const target = targetId && targetId !== sourceId ? board.nodes.find(n => n.id === targetId) : null;
+  const targetMap = target && readMindmap(target.folio);
+  const destination = targetEl.dataset.topicId;
+  if (!mm || !target || !targetMap || !destination) return false;
+  const extras = Object.fromEntries(EXTRA_FIELDS.filter(field => Array.isArray(mm[field])).map(field => [field, mm[field]]));
+  const grafted = graftTopic(targetMap, destination, mm.root, extras);
+  if (!grafted) return false;
+  const merged = board.commitNodes((d) => {
+    const current = d.nodes.find(n => n.id === target.id);
+    if (!current) return false;
+    Object.assign(current, mindmapPatch(target, targetMap, grafted));
+    for (const edge of [...(d.edges || []), ...(d.folio?.lines || [])]) {
+      for (const end of ["from", "to"] as const) {
+        if (edge[`${end}Node`] !== sourceId) continue;
+        edge[`${end}Node`] = target.id;
+        // A line to a topic keeps it if the topic kept its id; otherwise it ends at the card.
+        const topic = edge[`${end}Topic`];
+        if (typeof topic === "string" && !findTopic(grafted.root, topic)) delete edge[`${end}Topic`];
+      }
+    }
+    const loop = (edge: { fromNode?: string, toNode?: string, fromTopic?: string, toTopic?: string }) =>
+      edge.fromNode === target.id && edge.toNode === target.id && (!edge.fromTopic || edge.fromTopic === edge.toTopic);
+    if (d.edges) d.edges = d.edges.filter(edge => !loop(edge));
+    if (d.folio?.lines) d.folio.lines = d.folio.lines.filter(edge => !loop(edge));
+    d.nodes = d.nodes.filter(n => n.id !== sourceId);
+    fitGroups(board.nodes, d.nodes, layoutColumns(board.nodes, d.nodes, new Set([sourceId, target.id])));
+  });
+  if (!merged) return false;
+  board.select([target.id]);
   return true;
 }
 

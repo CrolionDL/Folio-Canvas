@@ -2435,7 +2435,9 @@ async function exerciseBoard() {
       const table = card.querySelector(".fc-table");
       const css = getComputedStyle(card);
       const padding = parseFloat(css.paddingTop) + parseFloat(css.paddingBottom);
-      equal(findNode(id).height, Math.max(48, table.offsetHeight + padding), "card kept excess vertical space");
+      // The table's box to the fraction of a pixel, so the card neither scrolls nor keeps space.
+      const scale = card.getBoundingClientRect().width / card.offsetWidth;
+      equal(findNode(id).height, Math.max(48, Math.ceil(table.getBoundingClientRect().height / scale + padding)), "card kept excess vertical space");
       return findNode(id).height;
     }
     toolbar(ui("表格", "Table"));
@@ -2449,6 +2451,218 @@ async function exerciseBoard() {
     board.history(true);
     board.select([session.doc.data.nodes.at(-1).id]);
     check(fittedTable() > height, "redo lost the fitted table height");
+  });
+
+  await scenario("pasted lines of text stay text, and a wide pasted table wraps inside the view without scrollbars (F-20, F-30, F-31)", async () => {
+    const tick = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
+    const { board, session } = mount({ nodes: [], edges: [] });
+    board.prefs.pasteText = "text";
+    active.stage.focus();
+    const lines = ui("第一行\n第二行\n第三行", "First line\nSecond line\nThird line");
+    check(clipboard("paste", { "text/plain": lines }, active.stage).handled, "lines of text did not paste");
+    const [made] = session.doc.data.nodes;
+    equal([made.type, made.folio?.kind, made.text], ["text", "text", lines], "lines of text without tabs did not become the chosen text card");
+    // The view less the tool rail on its side.
+    const view = board.openViewport();
+    check(view.width < board.viewport().width, "the open view does not leave out the tool rail");
+    const scrolls = (id) => {
+      const port = frame(id).querySelector(".fc-table-viewport");
+      return [port.scrollWidth - port.clientWidth, port.scrollHeight - port.clientHeight];
+    };
+    // Nine columns of long values: as wide as most of the view at most, centred in it, its cells wrapped.
+    board.select([]);
+    active.stage.focus();
+    const long = ui("一段比较长的单元格内容，会撑开整列", "a longer cell value that widens its column");
+    const grid = [Array.from({ length: 9 }, (_, i) => "C" + (i + 1)), ...[0, 1].map(() => Array(9).fill(long))];
+    check(clipboard("paste", { "text/plain": grid.map((row) => row.join("\t")).join("\n") }, active.stage).handled, "TSV did not paste");
+    await tick();
+    const wide = session.doc.data.nodes.at(-1);
+    const limit = Math.max(320, Math.min(900, Math.floor(view.width * .8)));
+    check(wide.folio.kind === "table" && wide.width <= limit + 1 && wide.folio.tableWrap === true,
+      "a wide pasted table was not held to the view: " + JSON.stringify([wide.width, limit, wide.folio.tableWrap]));
+    check(wide.x >= view.x - 1 && wide.x + wide.width <= view.x + view.width + 1, "the pasted table runs out of the view");
+    equal(scrolls(wide.id), [0, 0], "the wrapped table scrolls inside its card");
+    // Nine short columns, three rows: as wide as its cells, no scrollbar either way.
+    board.select([]);
+    active.stage.focus();
+    const short = [Array.from({ length: 9 }, (_, i) => "H" + (i + 1)), ...[1, 2].map((r) => Array.from({ length: 9 }, (_, i) => r + "." + i))];
+    check(clipboard("paste", { "text/plain": short.map((row) => row.join("\t")).join("\n") }, active.stage).handled, "short TSV did not paste");
+    await tick();
+    const small = session.doc.data.nodes.at(-1);
+    check(!small.folio.tableWrap, "a table that fits the view wrapped its cells");
+    equal(scrolls(small.id), [0, 0], "a 9 by 3 table scrolls inside its card");
+  });
+
+  await scenario("fit to content gives a table its cells' size: narrower, shorter, or wrapped at the limit (F-23)", () => {
+    const long = ui("很长的单元格内容。", "A long cell value. ").repeat(12);
+    const { board, host } = mount({ nodes: [
+      { id: "s", type: "text", x: 0, y: 0, width: 700, height: 400, text: "| a | b |\n| --- | --- |\n| 1 | 2 |", folio: { kind: "table" } },
+      { id: "l", type: "text", x: 0, y: 500, width: 300, height: 100, text: "| a | b |\n| --- | --- |\n| " + long + " | " + long + " |", folio: { kind: "table" } },
+    ], edges: [] });
+    const scrolls = (id) => {
+      const port = frame(id).querySelector(".fc-table-viewport");
+      return [port.scrollWidth - port.clientWidth, port.scrollHeight - port.clientHeight];
+    };
+    board.select(["s"]);
+    frame("s").querySelector('.fc-resize[data-side="e"]').dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    const s = findNode("s");
+    check(s.width < 300 && s.height < 120 && s.x === 0 && s.y === 0, "a small table in a big card did not close round its cells: " + JSON.stringify(s));
+    equal(scrolls("s"), [0, 0], "the fitted small table scrolls");
+    board.fitSelectedToContent(["l"]);
+    const l = findNode("l");
+    check(l.width <= 900 && l.width > 300 && l.folio.tableWrap === true, "a long table did not wrap at the width limit: " + JSON.stringify([l.width, l.folio]));
+    equal(scrolls("l"), [0, 0], "the fitted wrapped table scrolls");
+    board.history(false);
+    check(!findNode("l").folio?.tableWrap && findNode("l").width === 300, "undo did not restore the table's size and layout");
+    // Near the right of the view: the card widens only as far as the view, clear of the tool rail.
+    const view = board.openViewport();
+    const x = Math.round(view.x + view.width - 424);
+    board.patch("l", { x });
+    board.fitSelectedToContent(["l"]);
+    const near = findNode("l");
+    check(near.x === x && near.x + near.width <= view.x + view.width && near.width >= 300 && near.folio.tableWrap === true,
+      "a fitted table ran past the right of the view: " + JSON.stringify([near.x, near.width, view.x + view.width]));
+    equal(scrolls("l"), [0, 0], "the table fitted to the view scrolls");
+    const rail = host.querySelector(".fc-tools").getBoundingClientRect();
+    check(frame("l").getBoundingClientRect().right <= rail.left, "the fitted table runs under the tool rail");
+  });
+
+  await scenario("a table's right click is the card's menu until a cell of the picked table is clicked (F-21, F-22)", () => {
+    const { board, host } = mount({ nodes: [
+      { id: "t", type: "text", x: 0, y: 0, width: 300, height: 160, text: "| a | b |\n| --- | --- |\n| 1 | 2 |", folio: { kind: "table" } },
+      note("n", 400, 0, "Note"),
+    ], edges: [] });
+    const cardMenu = () => host.querySelector(".fc-tool-popover.fc-context-menu");
+    const labels = (menu) => [...menu.querySelectorAll("button")].map((b) => b.textContent);
+    const zoom = ui("缩放至此卡片", "Zoom to card"), fit = ui("适应内容大小", "Fit to content");
+    const cell = () => frame("t").querySelector('[data-row="1"][data-col="1"]');
+    rightClick(cell());
+    equal(selectedIds(), ["t"], "a right click did not pick the table");
+    check(cardMenu() && !document.querySelector(".fc-table-menu"), "a table not yet picked opened its cells' menu");
+    check([zoom, fit].every((label) => labels(cardMenu()).some((text) => text.startsWith(label))), "the table's card menu lacks zoom or fit");
+    key("Escape");
+    // Picked: a cell opens the cells' menu, which ends with the card's view and size.
+    rightClick(cell());
+    const cells = document.querySelector(".fc-table-menu");
+    check(cells, "a cell of the picked table did not open its menu");
+    check([zoom, fit].every((label) => labels(cells).includes(label)), "the cells' menu lacks zoom or fit: " + labels(cells));
+    key("Escape", {}, cells.querySelector("button"));
+    check(!document.querySelector(".fc-table-menu"), "Escape left the cells' menu open");
+    // The card's padding, outside the cells: the card menu.
+    const shell = frame("t").querySelector(".fc-table-card");
+    const box = shell.getBoundingClientRect();
+    rightClick(shell, { x: box.left + box.width / 2, y: box.bottom - 3 });
+    check(cardMenu() && !document.querySelector(".fc-table-menu"), "the table's padding opened its cells' menu");
+    key("Escape");
+    // In a wider selection: the selection's menu, the selection kept.
+    board.select(["t", "n"]);
+    rightClick(cell());
+    equal(selectedIds(), ["n", "t"], "a right click on the table broke up the selection");
+    check(cardMenu() && !document.querySelector(".fc-table-menu"), "a table in a selection opened its cells' menu");
+  });
+
+  await scenario("a dragged container rises with its cards over other cards while it moves (F-24)", () => {
+    mount({ nodes: [
+      { ...group("c", 0, 0, 260, 200, "Container"), folio: { kind: "column" } },
+      { id: "in", type: "text", text: "Inside", x: 12, y: 56, width: 236, height: 34, folio: { kind: "text" } },
+      note("o", 400, 0, "Other"),
+    ], edges: [] });
+    const z = (id) => Number(getComputedStyle(frame(id)).zIndex);
+    const from = point(frame("c"), .5, .1);
+    pointer("pointerdown", from);
+    document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, buttons: 1, clientX: from.x + 60, clientY: from.y + 10 }));
+    check(frame("c").classList.contains("is-drag-unit") && frame("in").classList.contains("is-drag-unit"), "the container and its card did not rise together");
+    check(z("c") > z("o") && z("in") > z("c"), "the dragged container is not over the other card, under its own: " + [z("c"), z("in"), z("o")]);
+    document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, buttons: 0, clientX: from.x + 60, clientY: from.y + 10 }));
+    check(!active.host.querySelector(".is-drag-unit"), "the lift stayed after the drag");
+    check(findNode("c").x > 0 && findNode("in").x > 12, "the container did not move with its card");
+  });
+
+  await scenario("a press on a mind map topic moves the map, a click on its open space shows the card picked (F-25)", () => {
+    const { host } = mount({ nodes: [{
+      id: "map", type: "text", x: 0, y: 0, width: 470, height: 220, text: "Root",
+      folio: { kind: "mindmap", ox: 70, oy: 105, mm: { layout: "right", root: { id: "root", text: "Root", children: [
+        { id: "a", text: "Alpha", children: [] }, { id: "b", text: "Beta", children: [] },
+      ] } } },
+    }], edges: [] });
+    const topic = (id) => host.querySelector('[data-topic-id="' + id + '"] .folio-map-topic-text');
+    const before = findNode("map");
+    const from = point(topic("a"));
+    pointer("pointerdown", from);
+    document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, buttons: 1, clientX: from.x + 80, clientY: from.y + 40 }));
+    check(!document.querySelector(".folio-topic-ghost"), "a press on a topic not picked dragged the branch");
+    document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, buttons: 0, clientX: from.x + 80, clientY: from.y + 40 }));
+    const after = findNode("map");
+    check(after.x > before.x && after.y > before.y && after.folio.mm.root.children.length === 2, "the map did not move whole: " + JSON.stringify([after.x, after.y]));
+    equal(selectedIds(), ["map"], "the moved map is not picked");
+    // A topic clicked, then open space: the card's own frame again.
+    const at = point(topic("a"));
+    selectAt(at);
+    topic("a").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: at.x, clientY: at.y }));
+    const body = frame("map").querySelector(".fc-card");
+    check(body.classList.contains("has-active-topic"), "clicking a topic did not pick it");
+    const blank = point(frame("map"), .97, .06);
+    check(!document.elementFromPoint(blank.x, blank.y).closest("[data-topic-id]"), "test point is on a topic");
+    document.elementFromPoint(blank.x, blank.y).dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: blank.x, clientY: blank.y }));
+    check(!body.classList.contains("has-active-topic") && !host.querySelector('[data-topic-id][data-active="true"]'), "a click on open space kept the topic picked");
+    equal(selectedIds(), ["map"], "a click on open space dropped the card");
+  });
+
+  await scenario("a whole mind map dragged onto another map's topic joins it there; topics show no hover tip (F-25)", () => {
+    const { board, host, session } = mount({ nodes: [
+      { id: "map", type: "text", x: 0, y: 0, width: 470, height: 220, text: "Root",
+        folio: { kind: "mindmap", ox: 70, oy: 105, mm: { layout: "right", root: { id: "root", text: "Root", children: [
+          { id: "a", text: "Alpha", children: [] },
+        ] } } } },
+      { id: "part", type: "text", x: 0, y: 320, width: 300, height: 120, text: "Beta",
+        folio: { kind: "mindmap", ox: 40, oy: 50, mm: { layout: "right", root: { id: "b", text: "Beta", children: [
+          { id: "b1", text: "Leaf", children: [] },
+        ] } } } },
+      note("n", 600, 320, "Linked"),
+    ], edges: [{ id: "e", fromNode: "n", toNode: "part", fromSide: "left", toSide: "right" }] });
+    const topic = (id) => host.querySelector('[data-topic-id="' + id + '"]');
+    equal(getComputedStyle(topic("a")).getPropertyValue("--no-tooltip").trim(), "true", "a topic still shows the host's hover tip");
+    board.select(["part"]);
+    const from = point(topic("b"));
+    const to = point(topic("a"));
+    pointer("pointerdown", from);
+    document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, buttons: 1, clientX: to.x, clientY: to.y }));
+    check(topic("a").classList.contains("is-reparent-target"), "the topic under the dragged map was not marked");
+    const depth = session.doc.undoStack.length;
+    document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, buttons: 0, clientX: to.x, clientY: to.y }));
+    check(!findNode("part") && !host.querySelector(".is-reparent-target"), "the dragged map's card stayed");
+    const alpha = findNode("map").folio.mm.root.children[0];
+    equal([alpha.id, alpha.children.map((t) => t.id), alpha.children[0]?.children.map((t) => t.id)], ["a", ["b"], ["b1"]], "the map did not join the topic whole");
+    equal(session.doc.data.edges.map((e) => [e.fromNode, e.toNode]), [["n", "map"]], "the line to the joined map was not kept");
+    equal([selectedIds(), session.doc.undoStack.length], [["map"], depth + 1], "the join was not one step onto the picked map");
+    board.history(false);
+    check(findNode("part") && findNode("map").folio.mm.root.children[0].children.length === 0, "undo did not take the map back out");
+  });
+
+  await scenario("nothing on the canvas shows the host's black hover tip: cards, their controls, handles and lines", () => {
+    const { board, host } = mount({ nodes: [
+      { ...group("col", 0, 0, 260, 200, "Container"), folio: { kind: "column" } },
+      { id: "in", type: "text", text: "Inside", x: 12, y: 56, width: 236, height: 34, folio: { kind: "text" } },
+      { id: "map", type: "text", x: 320, y: 0, width: 470, height: 220, text: "Root",
+        folio: { kind: "mindmap", ox: 70, oy: 105, mm: { layout: "right", root: { id: "root", text: "Root", children: [
+          { id: "a", text: "Alpha", children: [{ id: "a1", text: "Leaf", children: [] }] },
+        ] } } } },
+      { id: "t", type: "text", x: 0, y: 300, width: 300, height: 120, text: "| a | b |\n| --- | --- |\n| 1 | 2 |", folio: { kind: "table" } },
+      { id: "k", type: "text", x: 320, y: 300, width: 560, height: 260, text: "## A\n- [ ] x\n\n## B\n- [x] y", folio: { kind: "kanban" } },
+      { id: "c", type: "text", x: 0, y: 600, width: 640, height: 500, text: "", folio: { kind: "calendar", title: "Cal", anchor: "2026-12-01" } },
+      note("n", 700, 600, "- [ ] todo 📅 2026-12-22", { folio: { kind: "checklist" } }),
+    ], edges: [{ id: "e", fromNode: "n", toNode: "c", fromSide: "left", toSide: "right", label: "line" }] });
+    const world = host.querySelector(".fc-world");
+    const tipped = (el) => el.matches(".fc-tool-button, [data-fc-tip]");
+    const shown = () => [...world.querySelectorAll("[aria-label]")]
+      .filter((el) => !tipped(el) && getComputedStyle(el).getPropertyValue("--no-tooltip").trim() !== "true")
+      .map((el) => el.className + "=" + el.getAttribute("aria-label"));
+    for (const ids of [[], ["map"], ["t"], ["k"], ["c"], ["col"], ["n"]]) {
+      board.select(ids);
+      const left = shown();
+      check(!left.length, "host tips remain with " + JSON.stringify(ids) + ": " + left.slice(0, 6).join(" | "));
+    }
+    check(world.querySelector(".folio-map-toggle[aria-label]") && world.querySelector(".fc-resize[aria-label]"), "the check found no labelled controls");
   });
 
   // Renders one element per blank-line block and real to-do boxes, like Obsidian's renderer.
@@ -3103,7 +3317,10 @@ async function exerciseBoard() {
       map("two", 0, 420, [{ id: "c", text: "Gamma", children: [] }]),
     ], edges: [] });
     const topic = id => host.querySelector('[data-topic-id="' + id + '"] .folio-map-topic-text');
+    // A branch is dragged on its own once its topic is picked (a plain press moves the whole map).
     const drag = (from, to) => {
+      const el = document.elementFromPoint(from.x, from.y);
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: from.x, clientY: from.y }));
       pointer("pointerdown", from);
       pointer("pointermove", { x: from.x + 20, y: from.y + 20 });
       pointer("pointermove", to);

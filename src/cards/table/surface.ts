@@ -6,6 +6,11 @@ const MIN_FONT = 10;
 const MAX_FONT = 64;
 const DEFAULT_FONT = 13;
 const MIN_HEIGHT = 48;
+const MIN_WIDTH = 80;
+/** The widest a table grows to fit its cells; past it the cells wrap (`folio.tableWrap`). */
+const MAX_FIT_WIDTH = 900;
+
+type TableFit = { width: number, height: number, wrap: boolean };
 
 function renderInline(parent: HTMLElement, text: string) {
   let rest = String(text);
@@ -54,6 +59,7 @@ function tableSurface(host: HTMLElement, node: CanvasNode) {
     table.style.fontSize = fontSize + "px";
     table.style.width = fixedColumns ? fixedColumns.width + "px" : "";
     table.classList.toggle("is-fixed", !!fixedColumns);
+    table.classList.toggle("is-wrapped", !fixedColumns && node.folio?.tableWrap === true);
     const parts = [];
 
     if (fixedColumns) {
@@ -94,30 +100,110 @@ function tableSurface(host: HTMLElement, node: CanvasNode) {
     return cells;
   }
 
+  /** The card's padding round the table, from the stylesheet. */
+  function chrome() {
+    const css = doc.defaultView?.getComputedStyle(shell);
+    const px = (value?: string) => parseFloat(value || "") || 0;
+    return {
+      x: px(css?.paddingLeft) + px(css?.paddingRight),
+      y: px(css?.paddingTop) + px(css?.paddingBottom),
+    };
+  }
+
+  /**
+   * The card size the table's laid-out box asks for, unrounded. Read from the rendered box (not the
+   * whole pixels of offsetWidth), divided by the canvas zoom, so a fraction of a pixel cannot leave a
+   * scrollbar. Null while the table has no layout (a hidden or detached board).
+   */
+  function boxSize() {
+    const rect = table.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const shown = shell.getBoundingClientRect().width;
+    const scale = shell.offsetWidth && shown ? shown / shell.offsetWidth : 1;
+    const pad = chrome();
+    return { width: rect.width / scale + pad.x, height: rect.height / scale + pad.y };
+  }
+
   function measure(growOnly?: boolean): {width?:number,height?:number} {
-    if (!table.offsetHeight || !table.offsetWidth) return {};
-    const width = Math.ceil(table.offsetWidth + 12);
-    const height = Math.max(MIN_HEIGHT, Math.ceil(table.offsetHeight + 18));
+    const size = boxSize();
+    if (!size) return {};
+    const width = Math.ceil(size.width);
+    const height = Math.max(MIN_HEIGHT, Math.ceil(size.height));
     const fields: { width?: number, height?: number } = {};
     if (width > node.width) fields.width = width;
     if (growOnly ? height > node.height : height !== node.height) fields.height = height;
     return fields;
   }
 
-  return { make, shell, viewport, table, initialFontSize, drawRows, measure };
+  /**
+   * The whole size that fits the cells: their unwrapped width, at least `minWidth`; past `maxWidth`
+   * the card stops there and the cells wrap, and the height is what the wrapped rows take.
+   */
+  function fit({ maxWidth = MAX_FIT_WIDTH, minWidth = MIN_WIDTH }: { maxWidth?: number | undefined, minWidth?: number } = {}): TableFit | null {
+    if (table.classList.contains("is-fixed")) {
+      const size = boxSize();
+      return size ? { width: Math.ceil(size.width), height: Math.max(MIN_HEIGHT, Math.ceil(size.height)), wrap: false } : null;
+    }
+    const saved = { width: table.style.width, wrapped: table.classList.contains("is-wrapped") };
+    try {
+      table.classList.remove("is-wrapped");
+      table.classList.add("is-measuring");
+      table.style.width = "";
+      const natural = boxSize();
+      if (!natural) return null;
+      const limit = Math.max(MIN_WIDTH, Math.floor(maxWidth));
+      const floor = Math.min(limit, Math.max(MIN_WIDTH, Math.ceil(minWidth)));
+      let width = Math.max(floor, Math.ceil(natural.width));
+      if (width <= limit) {
+        // A table narrower than its card stretches across it (min-width 100%): its rows stay as tall.
+        return { width, height: Math.max(MIN_HEIGHT, Math.ceil(natural.height)), wrap: false };
+      }
+      width = limit;
+      table.style.width = Math.max(0, width - chrome().x) + "px";
+      const wrapped = boxSize();
+      if (!wrapped) return null;
+      // Cells that cannot wrap narrower (a long word) keep the table wider than the limit.
+      width = Math.max(width, Math.ceil(wrapped.width));
+      return { width, height: Math.max(MIN_HEIGHT, Math.ceil(wrapped.height)), wrap: true };
+    } finally {
+      table.style.width = saved.width;
+      table.classList.remove("is-measuring");
+      table.classList.toggle("is-wrapped", saved.wrapped);
+    }
+  }
+
+  return { make, shell, viewport, table, initialFontSize, drawRows, measure, fit };
 }
 
-/** Measure without installing controls, event listeners or observers. */
-function measureTable(world: HTMLElement, node: CanvasNode) {
+/** The fields that make a fitted table's card: its size, and whether its cells wrap. */
+function fitFields(node: CanvasNode, size: TableFit) {
+  const fields: { width: number, height: number, folio?: CanvasNode["folio"] } = { width: size.width, height: size.height };
+  if (size.wrap !== (node.folio?.tableWrap === true)) {
+    const folio = { ...node.folio };
+    if (size.wrap) folio.tableWrap = true;
+    else delete folio.tableWrap;
+    fields.folio = folio;
+  }
+  return fields;
+}
+
+/**
+ * Measure without installing controls, event listeners or observers. Without `maxWidth`, what the
+ * table asks for beyond the card (as `measure`); with it, a new card's whole size: at least its
+ * width, at most `maxWidth`, past which its cells wrap.
+ */
+function measureTable(world: HTMLElement, node: CanvasNode, maxWidth?: number) {
   const probe = world.createDiv({ cls: "fc-frame fc-measure-hidden" });
   probe.style.width = node.width + "px";
   try {
     const surface = tableSurface(probe, node);
     surface.drawRows(readTable(node), surface.initialFontSize, null);
-    return surface.measure();
+    if (maxWidth === undefined) return surface.measure();
+    const size = surface.fit({ maxWidth, minWidth: node.width });
+    return size ? fitFields(node, size) : {};
   } finally {
     probe.remove();
   }
 }
 
-export { DEFAULT_FONT, MAX_FONT, measureTable, MIN_FONT, renderInline, tableSurface };
+export { DEFAULT_FONT, fitFields as tableFitFields, MAX_FIT_WIDTH, MAX_FONT, measureTable, MIN_FONT, renderInline, tableSurface };

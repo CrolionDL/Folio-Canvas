@@ -14,6 +14,7 @@ import type { ViewWindow } from "../types/host.ts";
 import { art } from "../ui/art.ts";
 import { button, control, element } from "../ui/buttons.ts";
 import { surfaceColors } from "../ui/color-controls.ts";
+import { MAX_FIT_WIDTH } from "./table/surface.ts";
 import { fullHex, inkOn, nearestColorName, PICKS, randomNamedColor } from "../ui/colors.ts";
 import { optionStrip } from "../ui/controls.ts";
 import { cardTone, inlineEdit, inlineRange, VERSION } from "../ui/palette.ts";
@@ -46,6 +47,9 @@ import {
 import { drawMindmap, MAP_THEME_NAMES, mapExample } from "./mindmap/view.ts";
 import { markdownBlocks, moveBlock, takeBlock } from "./paragraphs.ts";
 import { mountScrollThumb } from "./scroll-thumb.ts";
+
+/** Room kept between a fitted table and the right of the view. */
+const VIEW_MARGIN = 24;
 
 function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: CardContext) {
   let node = initialNode;
@@ -188,7 +192,9 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   }
 
   function dragTopic(id: string, event: PointerEvent) {
-    if (!ctx.trackTopic) return;
+    // A topic not yet picked moves the whole map with the card; a picked one is dragged on its own
+    // (to another topic, or out as a map of its own).
+    if (!ctx.trackTopic || !ctx.selected || selectedTopic !== id) return;
     const mm = readMindmap(node.folio);
     const origin = mm && findTopic(mm.root, id);
     if (!origin?.parent) return;
@@ -1818,8 +1824,11 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       return mm ? mindmapPatch(node, mm, mm) : null;
     }
     if (table) {
-      const size = table.measure?.(false);
-      return size?.width && size?.height ? { width: size.width, height: size.height } : null;
+      // As wide as its cells, up to the limit and not past the right of the view (a card already
+      // wider keeps its width as the limit); past that its cells wrap.
+      const view = ctx.viewport?.();
+      const room = view ? Math.floor(view.x + view.width - node.x - VIEW_MARGIN) : Infinity;
+      return table.fitFields(Math.min(MAX_FIT_WIDTH, Math.max(node.width, room))) ?? null;
     }
     const picture = (card?.querySelector('.folio-file-preview') as (HTMLImageElement | (HTMLMediaElement & {naturalWidth?:never,naturalHeight?:never})) | null | undefined);
     if (kind === 'file' && picture?.naturalWidth && picture.naturalHeight) {
@@ -1961,6 +1970,16 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   }
 
   function onClick(event: MouseEvent) {
+    // A click on a picked map's open space leaves its topics: the card itself is picked again.
+    if (cardKind(node) === 'mindmap' && ctx.selected && selectedTopic && !editor &&
+        !(event.target as Element).closest?.('[data-topic-id], button, textarea, input, [contenteditable="true"]')) {
+      selectedTopic = null;
+      pickedTopics = new Set();
+      closeTools();
+      paintTopics();
+      ctx.onToolsChange?.();
+      return;
+    }
     const box = (event.target as Element).closest?.('.folio-card-rendered input.task-list-item-checkbox');
     if (box && node.type === 'text' && EDITABLE.has(cardKind(node)) && !editor) {
       // The n-th rendered box is the n-th to-do line of the source.

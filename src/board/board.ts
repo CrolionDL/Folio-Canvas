@@ -606,6 +606,26 @@ class Board {
       height: this.stage.clientHeight / z,
     };
   }
+  /** The view less the strip the tool rail covers on its side: where content can be seen whole. */
+  openViewport() {
+    const view = this.viewport();
+    const bar = this.toolbar;
+    if (!bar || bar.hidden || !bar.offsetWidth || !bar.offsetHeight) return view;
+    const stage = this.stage.getBoundingClientRect(), rail = bar.getBoundingClientRect(), z = this.camera.z;
+    const side = bar.dataset.side || "right";
+    if (side === "right") view.width -= Math.max(0, stage.right - rail.left) / z;
+    else if (side === "bottom") view.height -= Math.max(0, stage.bottom - rail.top) / z;
+    else if (side === "left") {
+      const cut = Math.max(0, rail.right - stage.left) / z;
+      view.x += cut;
+      view.width -= cut;
+    } else if (side === "top") {
+      const cut = Math.max(0, rail.bottom - stage.top) / z;
+      view.y += cut;
+      view.height -= cut;
+    }
+    return view;
+  }
   center(x: number, y: number) {
     this.camera.x = this.stage.clientWidth / 2 - x * this.camera.z;
     this.camera.y = this.stage.clientHeight / 2 - y * this.camera.z;
@@ -906,6 +926,13 @@ class Board {
             if (!board.selected.has(n.id)) board.select([n.id]);
           },
           isSelected: () => this.selected.has(n.id),
+          selectionSize: () => this.selected.size,
+          zoomToCard: () => {
+            if (!board.selected.has(n.id)) board.select([n.id]);
+            board.fitSelection();
+          },
+          fitToContent: () => board.fitSelectedToContent([n.id]),
+          viewport: () => board.openViewport(),
           get selected() {
             return board.selected.has(n.id);
           },
@@ -1059,6 +1086,12 @@ class Board {
   }
   dropTopic(sourceId: string, topicId: string, pointer: PointerLike, targetEl: HTMLElement|null) {
     return sizing.dropTopic(this, sourceId, topicId, pointer, targetEl);
+  }
+  mapTargetAt(sourceId: string, pointer: PointerLike) {
+    return sizing.mapTargetAt(this, sourceId, pointer);
+  }
+  mergeMap(sourceId: string, targetEl: HTMLElement) {
+    return sizing.mergeMap(this, sourceId, targetEl);
   }
   fitToContent(id: string, side: string) {
     return sizing.fitToContent(this, id, side);
@@ -1254,8 +1287,8 @@ class Board {
     p ??= { x: port.x + port.width / 2, y: port.y + port.height / 2 };
     return this.insertCard({ id: uid(), ...fields, x: 0, y: 0 }, true, p);
   }
-  insertCard(n: CanvasNode, select: boolean = true, center?: Point) {
-    return creation.insertCard(this, n, select, center);
+  insertCard(n: CanvasNode, select: boolean = true, center?: Point, options?: { maxWidth?: number }) {
+    return creation.insertCard(this, n, select, center, options);
   }
   group() {
     return creation.group(this);

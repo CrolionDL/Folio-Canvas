@@ -46,6 +46,18 @@ test("pure text and explicitly single-cell HTML stay eligible for normal text pa
   assert.deepEqual(gridFromClipboard(clipboard("A\tB")), [["A", "B"]]);
 });
 
+test("a new card takes only a real table: lines of text without tabs stay text", () => {
+  const columns = { columns: true };
+  assert.equal(gridFromClipboard(clipboard("first line\nsecond line\nthird"), undefined, columns), null);
+  assert.equal(gridFromClipboard(clipboard("only one line"), undefined, columns), null);
+  assert.deepEqual(gridFromClipboard(clipboard("A\tB\r\n1\t2"), undefined, columns), [["A", "B"], ["1", "2"]]);
+  // A quoted cell may hold line breaks; the tab still makes it a table.
+  assert.deepEqual(gridFromClipboard(clipboard('One\tTwo\n1\t"a\nb"'), undefined, columns), [["One", "Two"], ["1", "a\nb"]]);
+  // An HTML table is a table, one column or more.
+  const parser = mockTableParser([[{ value: "x" }], [{ value: "y" }]]);
+  assert.deepEqual(gridFromClipboard(clipboard("x\ny", "<table>…</table>"), parser, columns), [["x"], ["y"]]);
+});
+
 test("HTML tables use headers, break lines, expand colspan, and win over plain text", () => {
   const parser = mockTableParser([
     [{ value: "Title", colSpan: 2, tagName: "TH" }, { value: "Date", tagName: "TH" }],

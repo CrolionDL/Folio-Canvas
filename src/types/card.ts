@@ -71,8 +71,15 @@ export interface CardContext {
   patch: (fields: Partial<CanvasNode>, options?: PatchOptions) => boolean | void;
   patchNode?: (id: string, fields: Partial<CanvasNode>) => void;
   isSelected: () => boolean;
+  /** How many cards are selected, this one among them or not. */
+  selectionSize?: () => number;
   select: () => void;
   move: (event: PointerEvent) => void;
+  /** 缩放至此卡片 and 适应内容大小, for menus a card draws itself. */
+  zoomToCard?: () => void;
+  /** The part of the canvas in view and not under the tool rail, in canvas units. */
+  viewport?: () => { x: number, y: number, width: number, height: number };
+  fitToContent?: () => void;
   icon?: (element: Element, name: string) => void;
   markdown?: (text: string, element: HTMLElement, path?: string, options?: { inline?: boolean }) => Promise<void>;
   renderTable: (host: HTMLElement, node: CanvasNode, context: CardContext) => ReturnType<typeof import("../cards/table/editor.ts").renderTable>;

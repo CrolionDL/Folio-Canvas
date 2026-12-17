@@ -63,7 +63,17 @@
   white-space: pre-wrap;
 }
 
-.fc-table.is-fixed .fc-table-value { overflow-wrap: anywhere; }
+/* Measured for 适应内容大小: its cells' own width, not the card's. */
+.fc-table.is-measuring { min-width: 0; }
+
+/* Fitted past its width limit: as wide as the card, the cells wrap. */
+.fc-table.is-wrapped {
+  min-width: 0;
+  width: 100%;
+}
+
+.fc-table.is-fixed .fc-table-value,
+.fc-table.is-wrapped .fc-table-value { overflow-wrap: anywhere; }
 
 .fc-table .fc-table-cell.is-selected::after {
   position: absolute;
@@ -288,4 +298,3 @@
 
 /* The table's own name is for screen readers: no host tooltip over the whole table. Its buttons keep theirs. */
 .fc-table-card { --no-tooltip: true; }
-.fc-table-card .fc-table-add { --no-tooltip: false; }

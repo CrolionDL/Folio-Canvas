@@ -3,7 +3,7 @@ import { styleNewCard } from "../cards/defaults.ts";
 import { t } from "../i18n/index.ts";
 import { newSwatchFields } from "../cards/appearance.ts";
 import { structureFields } from "../cards/initial.ts";
-import { measureTable } from "../cards/table/surface.ts";
+import { MAX_FIT_WIDTH, measureTable } from "../cards/table/surface.ts";
 import { columnBodyHeight, columnContents, columnHeader, columnSlotAt, layoutColumns } from "../layout/columns.ts";
 import { fitGroups, groupFrame } from "../layout/groups.ts";
 import type { CanvasNode, CardData, Point } from "../types/canvas.ts";
@@ -167,9 +167,38 @@ export function fitNewNotes(board: Board, nodes: CanvasNode[]) {
   }
 }
 
-export function insertCard(board: Board, n: CanvasNode, select: boolean, center?: Point) {
+/**
+ * A new table settles once it is on the board: the probe it was sized with may have had no layout
+ * (a board not yet shown), and fonts and styles may load after it. Grow only, folded into the
+ * insert, and only while nothing else has been done.
+ */
+function settleNewTable(board: Board, id: string) {
+  const depth = board.session.doc.undoStack.length;
+  const settle = () => {
+    const item = board.items.get(id);
+    const ctrl = item?.ctrl as { columnGrowth?: () => number | undefined } | null | undefined;
+    if (board.life.signal.aborted || !item || board.session.doc.undoStack.length !== depth) return;
+    const table = item.el.querySelector<HTMLElement>(".fc-table");
+    const viewport = item.el.querySelector<HTMLElement>(".fc-table-viewport");
+    if (!table || !viewport || !ctrl?.columnGrowth) return;
+    const height = ctrl.columnGrowth();
+    // A sliver of overflow (a fraction of a pixel) widens the card by what it lacks.
+    const overflow = viewport.scrollWidth - viewport.clientWidth;
+    const fields: Partial<CanvasNode> = {};
+    if (height && height > item.node.height) fields.height = height;
+    if (overflow > 0 && overflow <= 2 && !table.classList.contains("is-wrapped")) fields.width = item.node.width + overflow;
+    if (Object.keys(fields).length) board.patch(id, fields, { history: false });
+  };
+  const win = board.world.ownerDocument.defaultView;
+  win?.requestAnimationFrame(settle);
+  void board.world.ownerDocument.fonts?.ready.then(() => win?.requestAnimationFrame(settle));
+}
+
+export function insertCard(board: Board, n: CanvasNode, select: boolean, center?: Point, options: { maxWidth?: number } = {}) {
   const { id } = n;
-  if (n.folio?.kind === "table") Object.assign(n, measureTable(board.world, n));
+  const isTable = n.folio?.kind === "table";
+  // Wider than its cells' unwrapped width it never is; past the limit its cells wrap.
+  if (isTable) Object.assign(n, measureTable(board.world, n, options.maxWidth ?? Math.max(n.width, MAX_FIT_WIDTH)));
   if (center) {
     n.x = board.snap(Math.round(center.x - n.width / 2));
     n.y = board.snap(Math.round(center.y - n.height / 2));
@@ -180,6 +209,7 @@ export function insertCard(board: Board, n: CanvasNode, select: boolean, center?
   });
   if (select) board.select([id]);
   fitNewNotes(board,[n]);
+  if (isTable) settleNewTable(board, id);
   board.stage.focus();
   return id;
 }

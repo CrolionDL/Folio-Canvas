@@ -1236,7 +1236,8 @@ body.theme-dark,
 .folio-cal-chip[data-importance='low']::before { background: var(--folio-importance-low); }
 .folio-cal-chip[data-importance='medium']::before { background: var(--folio-importance-medium); }
 .folio-cal-chip[data-importance='high']::before { background: var(--folio-importance-high); }
-.folio-cal-chip .folio-cal-check { flex: none; width: 11px; height: 11px; margin: 0; cursor: pointer; }
+/* The host draws the box and its tick from --checkbox-size: size both, so the tick stays centred. */
+.folio-cal-chip .folio-cal-check { --checkbox-size: 12px; flex: none; width: var(--checkbox-size); height: var(--checkbox-size); margin: 0; cursor: pointer; }
 .folio-cal-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folio-calendar button.folio-cal-more { align-self: flex-start; height: 16px; padding: 0 4px; border-radius: 4px; font-size: 10.5px; }
 .folio-calendar button.folio-cal-more:hover { color: var(--text-normal); }

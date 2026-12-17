@@ -406,6 +406,10 @@
 }
 /* Not a group or container: its own band holds the editor, and lifting it would cover its cards. */
 .fc-frame.is-card-editing:not(.fc-group) { z-index: 6; }
+/* While dragged, a container (or group) and its cards move as one, over every other card: the frame
+   just under its own cards. */
+.fc-frame.fc-group.is-drag-unit { z-index: 7; }
+.fc-frame.is-drag-unit:not(.fc-group) { z-index: 8; }
 .fc-hit {
   pointer-events: stroke;
   cursor: pointer;
@@ -1229,6 +1233,9 @@
 .fc-tool-popover, .fc-context-tools, .fc-tools, .fc-view-tools, .fc-minimap { --no-tooltip: true; }
 :is(.fc-tool-popover, .fc-context-tools, .fc-view-tools) [aria-label]:not(.fc-tool-button):not([data-fc-tip]) { --no-tooltip: false; }
 .folio-card-popover, .folio-card-palette, .folio-author-tools { --no-tooltip: true; }
+/* On the canvas itself (cards, their controls, handles, lines) labels are for screen readers only:
+   no host hover tip anywhere in the world layer. A card's editor outside it (a settings preview) too. */
+.fc-world, .folio-live-editor, .folio-card-editor { --no-tooltip: true; }
 :is(.folio-card-popover, .folio-card-palette) [aria-label]:not(.fc-tool-button):not([data-fc-tip]):not(.folio-card-palette) { --no-tooltip: false; }
 
 /* Where a double click adds text in a container: a dashed line broken by a small label. It is
