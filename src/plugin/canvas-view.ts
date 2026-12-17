@@ -1,3 +1,4 @@
+import { FOLIO_ICON } from "./icon.ts";
 import { t } from "../i18n/index.ts";
 import { openNativeCanvas } from "./canvas-routing.ts";
 import { FileView, MarkdownRenderer, Menu, Modal, Notice, Scope, TFile } from "obsidian";
@@ -88,7 +89,7 @@ class CanvasView extends FileView {
     return TYPE;
   }
   getIcon() {
-    return "layout-dashboard";
+    return FOLIO_ICON;
   }
   canAcceptExtension(ext: string) {
     return ext === "canvas";

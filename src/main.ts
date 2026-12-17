@@ -1,5 +1,6 @@
 import { renameGuard } from "./plugin/rename-guard.ts";
-import { getLanguage, normalizePath, Notice, Plugin, TFile, TFolder } from "obsidian";
+import { addIcon, getLanguage, normalizePath, Notice, Plugin, TFile, TFolder } from "obsidian";
+import { FOLIO_ICON, FOLIO_ICON_SVG } from "./plugin/icon.ts";
 import { resolveLanguage, setLanguage, t } from "./i18n/index.ts";
 import { readPreferences, SETTINGS_VERSION } from "./plugin/preferences.ts";
 import { emptyCanvas } from "./core/schema.ts";
@@ -80,6 +81,7 @@ export default class FolioCanvas extends Plugin {
     this.settingsWritable = writable;
     setLanguage(resolveLanguage(settings.language, getLanguage()));
     if (!writable) new Notice(t("notice.settingsUnreadable"));
+    addIcon(FOLIO_ICON, FOLIO_ICON_SVG);
     this.registerView(TYPE, (leaf) => new CanvasView(leaf, this));
     this.register(() => {
       this.stopped = true;
@@ -91,7 +93,7 @@ export default class FolioCanvas extends Plugin {
     this.addSettingTab(this.settingTab);
     this.addCommands();
     // Ribbon: open the active canvas in Folio, or start a new one.
-    this.ribbon = this.addRibbonIcon("layout-dashboard", t("ribbon.openOrCreate"), () => {
+    this.ribbon = this.addRibbonIcon(FOLIO_ICON, t("ribbon.openOrCreate"), () => {
       const f = this.app.workspace.getActiveFile();
       if (f?.extension === "canvas") void this.openBoard(f);
       else void this.newBoard();
@@ -102,14 +104,14 @@ export default class FolioCanvas extends Plugin {
           menu.addItem((i) =>
             i
               .setTitle(t("fileMenu.openWithFolio"))
-              .setIcon("layout-dashboard")
+              .setIcon(FOLIO_ICON)
               .onClick(() => this.openBoard(file)),
           );
         if (file instanceof TFolder)
           menu.addItem((i) =>
             i
               .setTitle(t("fileMenu.newBoard"))
-              .setIcon("layout-dashboard")
+              .setIcon(FOLIO_ICON)
               .onClick(() => this.newBoard(file)),
           );
       }),

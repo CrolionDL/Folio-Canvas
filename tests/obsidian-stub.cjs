@@ -25,5 +25,6 @@ exports.Scope = class Scope {};
 exports.MarkdownRenderer = {};
 exports.Menu = class Menu {};
 exports.Notice = class Notice {};
+exports.addIcon = () => {};
 exports.normalizePath = () => { throw Error("Unexpected path normalization"); };
 exports.setIcon = () => { throw Error("Unexpected DOM call"); };

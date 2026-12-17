@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" alt="Folio Canvas" width="80" height="80" />
+
 # Folio Canvas
 
 Turn your existing Obsidian `.canvas` files into a visual workspace for thinking, planning, and sketching — with **mind maps, Markdown tables, Kanban boards, calendars, containers, and freehand drawing** on the same board, without breaking your original files.
