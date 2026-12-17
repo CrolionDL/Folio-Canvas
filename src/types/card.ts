@@ -133,9 +133,24 @@ export interface BoardItem {
   marqueeTopic?: string[];
 }
 
+export type TaskDateFormat = "folio" | "tasks";
+
+export interface FolioTask {
+  id: string;
+  nodeId: string;
+  line: number;
+  text: string;
+  done: boolean;
+  mark: string;
+  start?: string;
+  end?: string;
+  format?: TaskDateFormat;
+}
+
 interface CalendarEntry {
   key: string;
   date: string;
+  endDate?: string;
   label: string;
   color?: string;
   importance?: CalendarNote["importance"];

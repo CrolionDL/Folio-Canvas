@@ -77,6 +77,7 @@ class FolioSettingTab extends PluginSettingTab {
       else this.disposeCard?.();
     };
     this.containerEl.dataset.page = this.page;
+    this.containerEl.dataset.folioColors = prefs().colorScheme;
     return [
       { type: "group", id: "navigation", cls: "fc-navigation", items: [{
         name: "", searchable: false, render: (setting: Setting) => {
@@ -247,7 +248,11 @@ class FolioSettingTab extends PluginSettingTab {
                 .addOption("folio", t("settings.colorScheme.folio"))
                 .addOption("theme", t("settings.colorScheme.theme"))
                 .setValue(prefs().colorScheme)
-                .onChange((value) => set("colorScheme")(value === "theme" ? "theme" : "folio")));
+                .onChange((value) => {
+                  const next = value === "theme" ? "theme" : "folio";
+                  this.containerEl.dataset.folioColors = next;
+                  return set("colorScheme")(next);
+                }));
             },
           },
         ],

@@ -102,3 +102,66 @@ test('a card connected to calendars by lines shows its dated to-dos only on thos
   // A line to an ordinary card does not bind.
   assert.deepEqual(labels(b, [{ fromNode: 't1', toNode: 't2' }]), []);
 });
+
+test('Folio task model parses @ dates, ranges, legacy emoji and skips code', () => {
+  const node = {
+    id: 'n1',
+    type: 'text',
+    text: [
+      '- [ ] 单日 @2026-12-20',
+      '- [x] 跨天 @2026-12-18~2026-12-15 重点',
+      '- [ ] 旧格式 📅 2026-12-22',
+      '- [ ] 行内代码 `@2026-12-25` 无日期',
+      '- [ ] 邮箱 foo@2026-12-26 无日期',
+      '```',
+      '- [ ] 代码块 @2026-12-27',
+      '```',
+    ].join('\n'),
+  };
+  const tasks = cal.tasksOf(node);
+  assert.equal(tasks.length, 5);
+  assert.deepEqual(tasks.map(t => [t.line, t.text, t.start, t.end, t.format]), [
+    [0, '单日', '2026-12-20', '2026-12-20', 'folio'],
+    [1, '跨天 重点', '2026-12-15', '2026-12-18', 'folio'],
+    [2, '旧格式', '2026-12-22', '2026-12-22', 'tasks'],
+    [3, '行内代码 @2026-12-25 无日期', undefined, undefined, undefined],
+    [4, '邮箱 foo@2026-12-26 无日期', undefined, undefined, undefined],
+  ]);
+
+  // Writing: new dates use @, single-day edits keep legacy format, ranges use @start~end, clear removes token.
+  assert.equal(cal.setTaskDate('- [ ] 新任务', 0, '2026-12-19'), '- [ ] 新任务 @2026-12-19');
+  assert.equal(cal.setTaskDate('- [ ] 旧任务 📅 2026-12-19 ⏫', 0, '2026-12-21'), '- [ ] 旧任务 📅 2026-12-21 ⏫');
+  assert.equal(cal.setTaskDate('- [ ] 旧任务 📅 2026-12-19', 0, '2026-12-19', '2026-12-23'), '- [ ] 旧任务 @2026-12-19~2026-12-23');
+  assert.equal(cal.setTaskDate('- [ ] 跨天 @2026-12-15~2026-12-18 重点', 0, null), '- [ ] 跨天 重点');
+
+  // Moving a multi-day range from an interior day shifts the whole span while preserving duration.
+  assert.equal(
+    cal.moveTaskDate('- [ ] 冲刺 @2026-12-15~2026-12-18', 0, '2026-12-19', '2026-12-16'),
+    '- [ ] 冲刺 @2026-12-18~2026-12-21',
+  );
+});
+
+test('projectCalendarDays projects multi-day spans with labels on start and Mondays', () => {
+  const days = cal.visibleDays('2026-12-15', 'month');
+  // 2026-12-18 is Friday, 2026-12-21 is Monday, 2026-12-22 is Tuesday.
+  const items = [{ key: 't:0', date: '2026-12-18', endDate: '2026-12-22', label: 'Sprint', done: false, task: { nodeId: 't', line: 0 } }];
+  const projected = cal.projectCalendarDays(items, days);
+  const summary = ['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'].map(d => {
+    const [e] = projected.get(d) || [];
+    return [d, e?.span, e?.showLabel];
+  });
+  assert.deepEqual(summary, [
+    ['2026-12-18', 'start', true],
+    ['2026-12-19', 'mid', false],
+    ['2026-12-20', 'mid', false],
+    ['2026-12-21', 'mid', true],
+    ['2026-12-22', 'end', false],
+  ]);
+
+  const weeks = cal.projectCalendarWeeks(items, days);
+  const spanning = weeks.flatMap((w, i) => w.spans.map(s => [i, s.startCol, s.endCol, s.lane, s.continuesLeft, s.continuesRight]));
+  assert.deepEqual(spanning, [
+    [2, 5, 7, 1, false, true],
+    [3, 1, 2, 1, true, false],
+  ]);
+});

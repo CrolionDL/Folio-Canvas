@@ -1,6 +1,6 @@
 import { language, locale, t } from "../../i18n/index.ts";
 import type { CalendarDayStyle, CalendarNote, CanvasEdge, CanvasNode, FolioNodeData } from "../../types/canvas.ts";
-import type { CalendarItem } from "../../types/card.ts";
+import type { CalendarItem, FolioTask, TaskDateFormat } from "../../types/card.ts";
 
 /**
  * Calendar cards (`folio.kind: "calendar"`). The calendar's own data
@@ -87,7 +87,8 @@ function calendarText(title: string, notes: CalendarNote[]) {
   let text = "### 📅 " + title;
   for (const note of [...notes].sort(byDate)) {
     const body = note.done ? "~~" + note.text + "~~" : note.text;
-    text += "\n- " + note.date + " " + body;
+    const span = isISO(note.endDate) && (note.endDate as string) > note.date ? `${note.date}~${note.endDate}` : note.date;
+    text += "\n- " + span + " " + body;
   }
   return text;
 }
@@ -139,58 +140,86 @@ function cleanDay(style: CalendarDayStyle) {
   return Object.keys(out).length ? out : null;
 }
 
-// ── to-dos with a due date, in any text card ────────────────────
+// ── to-dos with a due date or range, in any text card ──────────
 
-/** A list item with a checkbox: the bullet, the box's mark and the spaces after it. */
-const CHECKBOX = /^\s*[-*+]\s+\[(.)\]\s+/u;
-/** A due date in the Tasks plugin's form, the calendar emoji then YYYY-MM-DD. */
-const DUE_DATE = /📅\s*(\d{4}-\d{2}-\d{2})/u;
+/** A list item with a checkbox (including ordered lists and blockquotes). */
+const CHECKBOX = /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[(.)\](?:\s+|$)/u;
+/** Folio's own date/range token: `@YYYY-MM-DD` or `@YYYY-MM-DD~YYYY-MM-DD`. */
+const FOLIO_DATE = /(?:^|(?<=\s))@(\d{4}-\d{2}-\d{2})(?:~(\d{4}-\d{2}-\d{2}))?(?=$|[\s.,;!?)\]}])/u;
+/** Legacy Tasks plugin due date: calendar emoji then YYYY-MM-DD. */
+const TASKS_DATE = /📅\s*(\d{4}-\d{2}-\d{2})/u;
 
-/** The checkbox mark, the text around the due date, and the date of one line; null if it has none. */
-function dueTask(line: string) {
+const isCalendarISO = (value: unknown): value is string => isISO(value) && dateOfIndex(dayIndex(value as string)) === value;
+
+interface DateTokenMatch {
+  index: number;
+  length: number;
+  start: string;
+  end: string;
+  format: TaskDateFormat;
+}
+
+/** Finds the first match of `re` in `text` that does not sit inside an inline code span. */
+function execOutsideCode(text: string, re: RegExp): RegExpExecArray | null {
+  const global = new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
+  const codeSpans: Array<[number, number]> = [];
+  for (let i = 0; i < text.length; ) {
+    if (text[i] !== "`") { i++; continue; }
+    let ticks = 1;
+    while (text[i + ticks] === "`") ticks++;
+    const close = text.indexOf("`".repeat(ticks), i + ticks);
+    if (close === -1) break;
+    codeSpans.push([i, close + ticks]);
+    i = close + ticks;
+  }
+  let m: RegExpExecArray | null;
+  while ((m = global.exec(text)) !== null) {
+    const start = m.index;
+    const end = start + m[0].length;
+    if (!codeSpans.some(([a, b]) => start < b && end > a)) return m;
+  }
+  return null;
+}
+
+function findDateToken(body: string): DateTokenMatch | null {
+  const folio = execOutsideCode(body, FOLIO_DATE);
+  if (folio && isCalendarISO(folio[1]) && (!folio[2] || isCalendarISO(folio[2]))) {
+    const rawStart = folio[1];
+    const rawEnd = folio[2] || rawStart;
+    const [start, end] = rawStart <= rawEnd ? [rawStart, rawEnd] : [rawEnd, rawStart];
+    return { index: folio.index, length: folio[0].length, start, end, format: "folio" };
+  }
+  const legacy = execOutsideCode(body, TASKS_DATE);
+  if (legacy && isCalendarISO(legacy[1])) {
+    return { index: legacy.index, length: legacy[0].length, start: legacy[1], end: legacy[1], format: "tasks" };
+  }
+  return null;
+}
+
+/** Parses one task list line into a structured task (with or without a date). */
+function parseTaskLine(line: string, nodeId = "", lineIndex = 0): FolioTask | null {
   const box = CHECKBOX.exec(line);
   if (!box) return null;
   const body = line.slice(box[0].length);
-  const due = DUE_DATE.exec(body);
-  if (!due) return null;
-  const before = body.slice(0, due.index).trimEnd();
-  const after = body.slice(due.index + due[0].length);
-  return { mark: box[1], text: before + after, date: due[1] };
+  const token = findDateToken(body);
+  const rawText = token
+    ? (body.slice(0, token.index).trimEnd() + body.slice(token.index + token.length))
+    : body;
+  const text = rawText.replace(/[*_`~=]|\[\[|\]\]/g, "").trim() || t("widget.untitled");
+  return {
+    id: `${nodeId}:${lineIndex}`,
+    nodeId,
+    line: lineIndex,
+    text,
+    done: box[1] !== " ",
+    mark: box[1],
+    ...(token && { start: token.start, end: token.end, format: token.format }),
+  };
 }
 
-function datedTasks(node: CanvasNode): CalendarItem[] {
-  if (node?.type !== "text" || typeof node.text !== "string" || !node.text.includes("📅")) return [];
-  const out = [];
-  const lines = node.text.split("\n");
-  for (let index = 0; index < lines.length; index++) {
-    const task = dueTask(lines[index]);
-    if (!task || !isISO(task.date)) continue;
-    const label = task.text.replace(/[*_`~=]|\[\[|\]\]/g, "").trim() || t("widget.untitled");
-    out.push({ key: node.id + ":" + index, date: task.date, label, done: task.mark !== " ", color: node.color, task: { nodeId: node.id, line: index } });
-  }
-  return out;
-}
-
-function moveTaskDate(text: string|undefined, line: number, date: string) {
-  const lines = String(text).split("\n");
-  const current = lines[line];
-  const due = current ? DUE_DATE.exec(current) : null;
-  if (due) lines[line] = current.slice(0, due.index) + "📅 " + date + current.slice(due.index + due[0].length);
-  return lines.join("\n");
-}
-
-function toggleTaskLine(text: string|undefined, line: number) {
-  const lines = String(text).split("\n");
-  const current = lines[line];
-  if (current && /^\s*(?:[-*+]|\d+[.)])\s+\[(.)\]/.test(current))
-    lines[line] = current.replace(/\[(.)\]/, (_, mark) => (mark === " " ? "[x]" : "[ ]"));
-  return lines.join("\n");
-}
-
-/** The source line of each to-do box in rendered order, skipping fenced code. */
-function taskLines(text: string|undefined) {
-  const out: number[] = [];
-  let fence: string|null = null;
+/** Calls `visit` for every checkbox line in `text`, skipping fenced code blocks. */
+function eachTaskLine(text: string | undefined, visit: (line: string, index: number) => void) {
+  let fence: string | null = null;
   String(text ?? "").split("\n").forEach((line, index) => {
     const marker = /^\s*(`{3,}|~{3,})/.exec(line);
     if (marker) {
@@ -198,8 +227,108 @@ function taskLines(text: string|undefined) {
       else if (marker[1][0] === fence) fence = null;
       return;
     }
-    if (!fence && /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[(.)\]/.test(line)) out.push(index);
+    if (!fence && CHECKBOX.test(line)) visit(line, index);
   });
+}
+
+/** All to-do tasks in a text node, in rendered order, skipping fenced code. */
+function tasksOf(node: Pick<CanvasNode, "id" | "type" | "text">): FolioTask[] {
+  if (node?.type !== "text" || typeof node.text !== "string") return [];
+  const out: FolioTask[] = [];
+  eachTaskLine(node.text, (line, index) => {
+    const task = parseTaskLine(line, node.id, index);
+    if (task) out.push(task);
+  });
+  return out;
+}
+
+function datedTasks(node: CanvasNode): CalendarItem[] {
+  if (node?.type !== "text" || typeof node.text !== "string") return [];
+  if (!node.text.includes("@") && !node.text.includes("📅")) return [];
+  const out: CalendarItem[] = [];
+  for (const task of tasksOf(node)) {
+    if (!task.start) continue;
+    out.push({
+      key: task.id,
+      date: task.start,
+      ...(task.end && task.end !== task.start && { endDate: task.end }),
+      label: task.text,
+      done: task.done,
+      color: node.color,
+      task: { nodeId: node.id, line: task.line },
+    });
+  }
+  return out;
+}
+
+/** Sets, updates or clears the date (or range) of a single task line, preserving legacy `📅` on single-day edits. */
+function setTaskDate(text: string | undefined, line: number, start: string | null, end?: string | null) {
+  const lines = String(text ?? "").split("\n");
+  const current = lines[line];
+  if (current === undefined) return lines.join("\n");
+  const box = CHECKBOX.exec(current);
+  if (!box) return lines.join("\n");
+  const prefix = current.slice(0, box[0].length);
+  const body = current.slice(box[0].length);
+  const existing = findDateToken(body);
+
+  if (!start) {
+    if (!existing) return lines.join("\n");
+    const before = body.slice(0, existing.index);
+    const after = body.slice(existing.index + existing.length);
+    const cleaned = after.trim()
+      ? before.replace(/\s+$/, "") + (before.trim() ? " " : "") + after.replace(/^\s+/, "")
+      : before.replace(/\s+$/, "");
+    lines[line] = prefix + cleaned;
+    return lines.join("\n");
+  }
+
+  if (!isCalendarISO(start)) return lines.join("\n");
+  let s = start;
+  let e = end && isCalendarISO(end) ? end : start;
+  if (e < s) [s, e] = [e, s];
+  const isRange = e !== s;
+  const replacement = isRange
+    ? `@${s}~${e}`
+    : existing?.format === "tasks" ? `📅 ${s}` : `@${s}`;
+
+  if (existing) {
+    lines[line] = prefix + body.slice(0, existing.index) + replacement + body.slice(existing.index + existing.length);
+  } else {
+    const trimmed = body.replace(/\s+$/, "");
+    lines[line] = prefix + (trimmed ? `${trimmed} ${replacement}` : replacement);
+  }
+  return lines.join("\n");
+}
+
+/** Moves a task's date to `date`; for a range task, shifts the whole span by `date - fromDate` (defaulting to start). */
+function moveTaskDate(text: string | undefined, line: number, date: string, fromDate?: string) {
+  if (!isCalendarISO(date)) return String(text ?? "");
+  const lines = String(text ?? "").split("\n");
+  const current = lines[line];
+  const parsed = current !== undefined ? parseTaskLine(current, "", line) : null;
+  if (!parsed?.start) return lines.join("\n");
+  if (!parsed.end || parsed.end === parsed.start) {
+    return setTaskDate(text, line, date);
+  }
+  const base = fromDate && isCalendarISO(fromDate) ? fromDate : parsed.start;
+  const delta = dayIndex(date) - dayIndex(base);
+  if (!delta) return lines.join("\n");
+  return setTaskDate(text, line, addDays(parsed.start, delta), addDays(parsed.end, delta));
+}
+
+function toggleTaskLine(text: string|undefined, line: number) {
+  const lines = String(text).split("\n");
+  const current = lines[line];
+  if (current && CHECKBOX.test(current))
+    lines[line] = current.replace(/\[(.)\]/, (_, mark) => (mark === " " ? "[x]" : "[ ]"));
+  return lines.join("\n");
+}
+
+/** The source line of each to-do box in rendered order, skipping fenced code. */
+function taskLines(text: string|undefined) {
+  const out: number[] = [];
+  eachTaskLine(text, (_, index) => out.push(index));
   return out;
 }
 
@@ -239,7 +368,9 @@ function calendarTasks(node: CanvasNode, nodes: CanvasNode[] = [], links: Link[]
 function calendarItems(node: CanvasNode, nodes: CanvasNode[] = [], links: Link[] = []) {
   const { notes } = readCalendar(node.folio, node.text);
   const items: CalendarItem[] = notes.map((note) => ({
-    key: note.id, date: note.date, label: note.text || t("widget.untitled"), color: note.color,
+    key: note.id, date: note.date,
+    ...(isISO(note.endDate) && (note.endDate as string) > note.date && { endDate: note.endDate }),
+    label: note.text || t("widget.untitled"), color: note.color,
     importance: note.importance, done: note.done === true, note,
   }));
   items.push(...calendarTasks(node, nodes, links));
@@ -262,9 +393,117 @@ function withDone(note: CalendarNote, done: boolean) {
   return withField(note, "done", done ? true : undefined);
 }
 
+export interface CalendarDayEntry {
+  item: CalendarItem;
+  dayDate: string;
+  span?: "start" | "mid" | "end";
+  showLabel: boolean;
+}
+
+/** Projects single-day and multi-day calendar items onto each visible day cell. */
+function projectCalendarDays(items: CalendarItem[], days: string[]): Map<string, CalendarDayEntry[]> {
+  const byDay = new Map<string, CalendarDayEntry[]>();
+  if (!days.length) return byDay;
+  const first = days[0];
+  const last = days[days.length - 1];
+  const visible = new Set(days);
+  const push = (dayDate: string, entry: CalendarDayEntry) => {
+    const list = byDay.get(dayDate) || [];
+    list.push(entry);
+    byDay.set(dayDate, list);
+  };
+  for (const item of items) {
+    const end = item.endDate && item.endDate > item.date ? item.endDate : item.date;
+    if (end === item.date) {
+      if (visible.has(item.date)) push(item.date, { item, dayDate: item.date, showLabel: true });
+      continue;
+    }
+    if (end < first || item.date > last) continue;
+    const from = item.date < first ? first : item.date;
+    const to = end > last ? last : end;
+    for (let idx = dayIndex(from), endIdx = dayIndex(to); idx <= endIdx; idx++) {
+      const dayDate = dateOfIndex(idx);
+      const span: "start" | "mid" | "end" = dayDate === item.date ? "start" : dayDate === end ? "end" : "mid";
+      const showLabel = dayDate === item.date || weekday(dayDate) === 0;
+      push(dayDate, { item, dayDate, span, showLabel });
+    }
+  }
+  return byDay;
+}
+
+export interface CalendarWeekSpan {
+  item: CalendarItem;
+  startCol: number; // 1..7
+  endCol: number;   // 1..7
+  lane: number;     // 1..N
+  continuesLeft: boolean;
+  continuesRight: boolean;
+}
+
+export interface CalendarWeekRow {
+  days: string[];
+  spans: CalendarWeekSpan[];
+  laneCount: number;
+  singles: Map<string, CalendarItem[]>;
+}
+
+/** Splits visible days into 7-day week rows with Notion-style continuous multi-day span lanes. */
+function projectCalendarWeeks(items: CalendarItem[], days: string[]): CalendarWeekRow[] {
+  const rows: CalendarWeekRow[] = [];
+  const multi = items.filter((item) => Boolean(item.endDate && item.endDate > item.date));
+  const single = items.filter((item) => !item.endDate || item.endDate <= item.date);
+
+  for (let offset = 0; offset < days.length; offset += 7) {
+    const weekDays = days.slice(offset, offset + 7);
+    if (!weekDays.length) continue;
+    const weekFirst = weekDays[0];
+    const weekLast = weekDays[weekDays.length - 1];
+    const indexByDate = new Map(weekDays.map((d, i) => [d, i + 1]));
+
+    const singles = new Map<string, CalendarItem[]>();
+    for (const item of single) {
+      if (!indexByDate.has(item.date)) continue;
+      const list = singles.get(item.date) || [];
+      list.push(item);
+      singles.set(item.date, list);
+    }
+
+    const candidates: Array<Omit<CalendarWeekSpan, "lane">> = [];
+    for (const item of multi) {
+      const end = item.endDate as string;
+      if (end < weekFirst || item.date > weekLast) continue;
+      const from = item.date < weekFirst ? weekFirst : item.date;
+      const to = end > weekLast ? weekLast : end;
+      candidates.push({
+        item,
+        startCol: indexByDate.get(from) || 1,
+        endCol: indexByDate.get(to) || weekDays.length,
+        continuesLeft: item.date < weekFirst,
+        continuesRight: end > weekLast,
+      });
+    }
+    candidates.sort((a, b) => a.startCol - b.startCol || (b.endCol - b.startCol) - (a.endCol - a.startCol) || a.item.label.localeCompare(b.item.label));
+
+    const laneEnds: number[] = [];
+    const spans: CalendarWeekSpan[] = [];
+    for (const c of candidates) {
+      let laneIdx = laneEnds.findIndex((endCol) => endCol < c.startCol);
+      if (laneIdx === -1) {
+        laneIdx = laneEnds.length;
+        laneEnds.push(c.endCol);
+      } else {
+        laneEnds[laneIdx] = c.endCol;
+      }
+      spans.push({ ...c, lane: laneIdx + 1 });
+    }
+    rows.push({ days: weekDays, spans, laneCount: laneEnds.length, singles });
+  }
+  return rows;
+}
+
 export {
-  addDays, calendarItems, calendarLinks, calendarPatch, calendarTasks, calendarText, cleanDay, datedTasks, DAY_FIELDS, IMPORTANCE,
-  calendarFormat, weekdayLabels, isISO, monthLabel, monthStart, moveTaskDate, newCalendarFields, noteId, notesOf, plain, readCalendar,
-  setOrRemove, stepAnchor, taskLines, todayISO, toggleTaskLine, visibleDays, weekday, weekLabel,
-  weekStart, withDone, withField,
+  addDays, calendarItems, calendarLinks, calendarPatch, calendarTasks, calendarText, cleanDay, datedTasks, DAY_FIELDS, dayIndex, IMPORTANCE,
+  calendarFormat, weekdayLabels, isISO, monthLabel, monthStart, moveTaskDate, newCalendarFields, noteId, notesOf, parseTaskLine, plain,
+  projectCalendarDays, projectCalendarWeeks, readCalendar, setOrRemove, setTaskDate, stepAnchor, taskLines, tasksOf, todayISO, toggleTaskLine,
+  visibleDays, weekday, weekLabel, weekStart, withDone, withField,
 };

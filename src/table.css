@@ -199,7 +199,8 @@
 
 .fc-table-menu > button:hover,
 .fc-table-menu > button:focus-visible {
-  background: var(--background-modifier-hover, #ededf4);
+  background: var(--fc-ui-hover);
+  color: var(--fc-ui-accent);
 }
 
 .fc-table-menu > label {
@@ -209,7 +210,8 @@
   justify-content: space-between;
   padding: 4px 8px;
 }
-.fc-table-menu > button.is-danger:hover { color: var(--text-error, #b33838); }
+.fc-table-menu > button.is-danger { color: var(--fc-ui-danger); }
+.fc-table-menu > button.is-danger:hover { background: var(--fc-ui-danger-hover); color: var(--fc-ui-danger); }
 .fc-table-menu-divider { height: 1px; background: var(--background-modifier-border, #d9dbe1); margin: 2px 4px; }
 
 .fc-table-menu input[type="number"] { width: 68px; }
@@ -274,10 +276,10 @@
   cursor: pointer;
 }
 .fc-cellbar .fc-cellbar-button svg { width: 15px; height: 15px; }
-.fc-cellbar .fc-cellbar-button:hover { background: var(--background-modifier-hover, #ededf4); color: var(--text-normal); }
+.fc-cellbar .fc-cellbar-button:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
 .fc-cellbar .fc-cellbar-button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
-  color: var(--interactive-accent);
+  background: var(--fc-ui-active);
+  color: var(--fc-ui-accent);
 }
 .fc-cellbar-chip {
   width: 12px;

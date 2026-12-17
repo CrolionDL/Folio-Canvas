@@ -276,11 +276,20 @@ export function fitToContent(board: Board, id: string, side: string) {
   return board.applyFit(node, board.measureContent(id, side), side);
 }
 
+/** Minimum width and height a card may be resized down to. */
+export function minCardSize(node: Pick<CanvasNode, "type" | "folio">) {
+  if (node.type === "text" && node.folio?.kind === "calendar") {
+    return { width: 560, height: node.folio.mode === "week" ? 240 : 400 };
+  }
+  return { width: 45, height: 30 };
+}
+
 /** The size a card's content takes when its box does not constrain it. */
 export function measureContent(board: Board, id: string, side: string) {
   const item = board.items.get(id);
   if (!item || !item.el.querySelector(".folio-card-body")) return null;
   const { el: frame, node } = item;
+  const min = minCardSize(node);
   // Let the card take the size its content asks for (percentage heights inside then follow the
   // content too), and read that.
   const saved = { width: frame.style.width, height: frame.style.height };
@@ -289,11 +298,11 @@ export function measureContent(board: Board, id: string, side: string) {
     frame.classList.add("fc-measure-auto");
     if (/[ew]/.test(side)) {
       frame.classList.add("fc-measure-wide");
-      width = Math.max(60, Math.min(1600, Math.ceil(frame.offsetWidth)));
+      width = Math.max(60, min.width, Math.min(1600, Math.ceil(frame.offsetWidth)));
       frame.classList.remove("fc-measure-wide");
     }
     frame.style.width = width + "px";
-    const height = Math.max(30, Math.min(2400, Math.ceil(frame.offsetHeight)));
+    const height = Math.max(min.height, Math.min(2400, Math.ceil(frame.offsetHeight)));
     return { width, height };
   } finally {
     frame.classList.remove("fc-measure-auto", "fc-measure-wide");

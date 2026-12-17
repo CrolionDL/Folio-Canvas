@@ -66,6 +66,7 @@ export interface RenderedStroke {
 export interface CalendarNote {
   id: string;
   date: string;
+  endDate?: string;
   text: string;
   color?: string;
   importance?: "low" | "medium" | "high";

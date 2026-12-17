@@ -42,7 +42,7 @@ export function measureNewNote(host: HTMLElement, apply: (height: number) => voi
   if (preview) noteMeasurements.set(preview, apply);
 }
 
-function markdown(host: HTMLElement, source: string, ctx: CardContext, path: string = ctx.file?.path || '', inline: boolean = false) {
+function markdown(host: HTMLElement, source: string, ctx: CardContext, path: string = ctx.file?.path || '', inline: boolean = false, onRendered?: (rendered: HTMLElement) => void) {
   host.textContent = source;
   if (!ctx.markdown || !source) return;
   if (!inline) source = keepBlankLines(source);
@@ -52,6 +52,7 @@ function markdown(host: HTMLElement, source: string, ctx: CardContext, path: str
     Promise.resolve(ctx.markdown(source, child, path, { inline })).then(() => {
       if (!host.isConnected || !child.childNodes.length) return;
       host.replaceChildren(child);
+      onRendered?.(child);
       const measure = noteMeasurements.get(host);
       if (measure) {
         noteMeasurements.delete(host);
@@ -225,11 +226,11 @@ function renderGroup(card: HTMLElement, body: HTMLElement, node: CanvasNode, ctx
   return title;
 }
 
-function renderText(body: HTMLElement, node: CanvasNode, ctx: CardContext, kind: string) {
+function renderText(body: HTMLElement, node: CanvasNode, ctx: CardContext, kind: string, onRendered?: (rendered: HTMLElement) => void) {
   const source = string(node.text);
   if (kind !== 'text' || node.folio?.markdown === true) {
     body.classList.add('folio-card-markdown');
-    markdown(body, source, ctx);
+    markdown(body, source, ctx, undefined, false, onRendered);
   } else {
     body.textContent = source;
   }

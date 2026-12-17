@@ -3,9 +3,9 @@ import { trackCardDrag } from "../drag.ts";
 import type { CalendarDayStyle, CalendarNote, CanvasNode } from "../../types/canvas.ts";
 import type { CalendarItem, CalendarUi } from "../../types/card.ts";
 import {
-  calendarFormat, weekdayLabels, calendarItems, cleanDay, DAY_FIELDS, IMPORTANCE, isISO, monthLabel, moveTaskDate, noteId, notesOf,
-  plain, readCalendar, setOrRemove, stepAnchor, todayISO, toggleTaskLine, visibleDays, weekday,
-  weekLabel, withDone, withField,
+  addDays, calendarFormat, weekdayLabels, calendarItems, cleanDay, DAY_FIELDS, dayIndex, IMPORTANCE, isISO, monthLabel, moveTaskDate, noteId, notesOf,
+  plain, projectCalendarWeeks, readCalendar, setOrRemove, setTaskDate, stepAnchor, todayISO, toggleTaskLine, visibleDays, weekday,
+  weekLabel, withDone, withField, type CalendarWeekSpan,
 } from "./model.ts";
 
 // ── card UI ─────────────────────────────────────────────────────
@@ -78,66 +78,73 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   weekdayLabels().forEach((name, i) => ui.el(names, "div", i >= 5 ? "folio-cal-wd is-weekend" : "folio-cal-wd", name));
   const grid = ui.el(body, "div", "folio-cal-grid");
   grid.dataset.mode = mode;
-  const byDay: Map<string, CalendarItem[]> = new Map();
-  for (const item of calendarItems(node, ui.nodes(), ui.links())) {
-    const list = byDay.get(item.date) || [];
-    list.push(item);
-    byDay.set(item.date, list);
-  }
-  for (const date of visibleDays(anchor, mode)) {
-    const cell = ui.el(grid, "div", "folio-cal-cell");
-    cell.dataset.date = date;
-    if (date === today) cell.classList.add("is-today");
-    if (mode === "month" && date.slice(0, 7) !== anchor.slice(0, 7)) cell.classList.add("is-out");
-    if (weekday(date) >= 5) cell.classList.add("is-weekend");
-    const style = data.days[date];
-    if (style?.color) {
-      cell.classList.add("has-color");
-      cell.style.setProperty("--folio-day-color", ui.presetColor(style.color));
-    }
-    if (style?.importance && IMPORTANCE.includes(style.importance)) cell.dataset.importance = style.importance;
-    if (style?.image) {
-      const url = ui.imageUrl?.(style.image);
-      if (url) {
-        cell.classList.add("has-image");
-        cell.style.backgroundImage = `linear-gradient(180deg, rgb(0 0 0 / 4%), rgb(0 0 0 / 52%)), url("${url.replace(/"/g, "%22")}")`;
+  const days = visibleDays(anchor, mode);
+  const weeks = projectCalendarWeeks(calendarItems(node, ui.nodes(), ui.links()), days);
+  const weekLayers: HTMLElement[] = [];
+  for (const week of weeks) {
+    const weekEl = ui.el(grid, "div", "folio-cal-week");
+    const dayRow = ui.el(weekEl, "div", "folio-cal-week-days");
+    week.days.forEach((date, dayIdx) => {
+      const col = dayIdx + 1;
+      const cell = ui.el(dayRow, "div", "folio-cal-cell");
+      cell.dataset.date = date;
+      if (date === today) cell.classList.add("is-today");
+      if (mode === "month" && date.slice(0, 7) !== anchor.slice(0, 7)) cell.classList.add("is-out");
+      if (weekday(date) >= 5) cell.classList.add("is-weekend");
+      const style = data.days[date];
+      if (style?.color) {
+        cell.classList.add("has-color");
+        cell.style.setProperty("--folio-day-color", ui.presetColor(style.color));
       }
-    }
-    const top = ui.el(cell, "div", "folio-cal-top");
-    ui.el(top, "span", "folio-cal-daynum", String(Number(date.slice(8))));
-    if (mode === "week") ui.el(top, "span", "folio-cal-daymonth", month.format(new Date(date)));
-    const add = ui.el(top, "button", "folio-cal-add");
-    add.type = "button";
-    add.setAttribute("aria-label", t("widget.addEntry"));
-    add.title = t("widget.addEntry");
-    ui.icon(add, "plus");
-    ui.armOnPress(add, () => noteEditor(cell, { id: noteId(), date, text: "" }, true));
-    cell.addEventListener("contextmenu", (event) => {
-      if ((event.target as Element).closest(".folio-cal-chip")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      ui.select();
-      dayMenu(cell, date, style);
-    });
-    cell.addEventListener("dblclick", (event) => {
-      if (!ui.selected() || (event.target as Element).closest(".folio-cal-chip, button")) return;
-      event.stopPropagation();
-      noteEditor(cell, { id: noteId(), date, text: "" }, true);
-    });
+      if (style?.importance && IMPORTANCE.includes(style.importance)) cell.dataset.importance = style.importance;
+      if (style?.image) {
+        const url = ui.imageUrl?.(style.image);
+        if (url) {
+          cell.classList.add("has-image");
+          cell.style.backgroundImage = `linear-gradient(180deg, rgb(0 0 0 / 4%), rgb(0 0 0 / 52%)), url("${url.replace(/"/g, "%22")}")`;
+        }
+      }
+      const top = ui.el(cell, "div", "folio-cal-top");
+      ui.el(top, "span", "folio-cal-daynum", String(Number(date.slice(8))));
+      if (mode === "week") ui.el(top, "span", "folio-cal-daymonth", month.format(new Date(date)));
+      const add = ui.el(top, "button", "folio-cal-add");
+      add.type = "button";
+      add.setAttribute("aria-label", t("widget.addEntry"));
+      add.title = t("widget.addEntry");
+      ui.icon(add, "plus");
+      ui.armOnPress(add, () => noteEditor(cell, { id: noteId(), date, text: "" }, true));
+      cell.addEventListener("contextmenu", (event) => {
+        if ((event.target as Element).closest(".folio-cal-chip")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        ui.select();
+        dayMenu(cell, date, style);
+      });
+      cell.addEventListener("dblclick", (event) => {
+        if (!ui.selected() || (event.target as Element).closest(".folio-cal-chip, button")) return;
+        event.stopPropagation();
+        noteEditor(cell, { id: noteId(), date, text: "" }, true);
+      });
 
-    const items = byDay.get(date) || [];
-    const open = ui.state.openDay === date;
-    const list = ui.el(cell, "div", "folio-cal-items");
-    for (const item of items) chip(list, item);
-    const more = ui.el(list, "button", "folio-cal-more", t("widget.collapse"));
-    more.type = "button";
-    more.hidden = !open;
-    ui.armOnPress(more, () => {
-      ui.state.openDay = open ? null : date;
-      ui.redraw();
+      const items = week.singles.get(date) || [];
+      const open = ui.state.openDay === date;
+      const list = ui.el(cell, "div", "folio-cal-items");
+      const dayLanes = week.spans.reduce((max, s) => (s.startCol <= col && s.endCol >= col ? Math.max(max, s.lane) : max), 0);
+      if (dayLanes && !open) list.style.paddingTop = `${dayLanes * 22}px`;
+      for (const item of items) chip(list, item, date);
+      const more = ui.el(list, "button", "folio-cal-more", t("widget.collapse"));
+      more.type = "button";
+      more.hidden = !open;
+      ui.armOnPress(more, () => {
+        ui.state.openDay = open ? null : date;
+        ui.redraw();
+      });
+      cell.classList.toggle("is-expanded", open);
+      if (!open && items.length) fitDay(list, more, items.length, mode === "week" ? Infinity : 3);
     });
-    cell.classList.toggle("is-expanded", open);
-    if (!open && items.length) fitDay(list, more, items.length, mode === "week" ? Infinity : 3);
+    const spanLayer = ui.el(weekEl, "div", "folio-cal-week-spans");
+    weekLayers.push(spanLayer);
+    for (const span of week.spans) spanBar(spanLayer, weekEl, week.days, span);
   }
 
   /**
@@ -160,8 +167,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     }
   }
 
-  function chip(parent: HTMLElement, item: CalendarItem) {
-    const el = ui.el(parent, "div", "folio-cal-chip");
+  function bindChip(el: HTMLElement, item: CalendarItem, fromDate: (event: PointerEvent) => string) {
     el.dataset.key = item.key;
     if (item.color) el.style.setProperty("--folio-chip-color", ui.presetColor(item.color));
     if (item.importance) el.dataset.importance = item.importance;
@@ -180,10 +186,12 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
       });
     }
     ui.el(el, "span", "folio-cal-chip-label", item.label);
-    el.title = item.task ? t("widget.task", { label: item.label }) : item.label;
+    const rangeSuffix = item.endDate && item.endDate > item.date ? ` (${item.date} ~ ${item.endDate})` : "";
+    el.title = (item.task ? t("widget.task", { label: item.label }) : item.label) + rangeSuffix;
     el.addEventListener("dblclick", (event) => {
       if (!ui.selected()) return;
       event.stopPropagation();
+      ui.closePanel();
       if (item.note) noteEditor(el.closest(".folio-cal-cell"), item.note, false);
       else ui.reveal(item.task.nodeId);
     });
@@ -193,44 +201,209 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
       ui.select();
       itemMenu(el, item);
     });
-    el.addEventListener("pointerdown", (event) => dragChip(event, el, item));
+    el.addEventListener("pointerdown", (event) => dragChip(event, el, item, fromDate(event)));
   }
 
-  function moveItem(item: CalendarItem, date: string) {
-    if (!isISO(date) || item.date === date) return;
-    if (item.note) ui.change((folio) => { folio.notes = notesOf(folio).map((n) => (n.id === item.note.id ? { ...n, date } : n)); });
-    else if (item.task) {
-      const source = ui.nodes().find((n) => n.id === item.task.nodeId);
-      if (source) ui.patchNode(source.id, { text: moveTaskDate(source.text, item.task.line, date) });
+  function chip(parent: HTMLElement, item: CalendarItem, dayDate: string) {
+    const el = ui.el(parent, "div", "folio-cal-chip");
+    bindChip(el, item, () => dayDate);
+  }
+
+  const shortDate = (iso: string) => iso.slice(5);
+  let previewBars: HTMLElement[] = [];
+  let hiddenBars: HTMLElement[] = [];
+  function clearPreview() {
+    for (const bar of previewBars) bar.remove();
+    previewBars = [];
+    for (const bar of hiddenBars) bar.classList.remove("is-drag-hidden");
+    hiddenBars = [];
+  }
+  function hideOriginalBars(key: string) {
+    if (hiddenBars.length) return;
+    hiddenBars = [...grid.querySelectorAll<HTMLElement>(`.folio-cal-chip.is-span-bar[data-key="${CSS.escape(key)}"]`)];
+    for (const bar of hiddenBars) bar.classList.add("is-drag-hidden");
+  }
+  function previewSpanBars(item: CalendarItem, startDate: string, endDate: string) {
+    for (const bar of previewBars) bar.remove();
+    previewBars = [];
+    hideOriginalBars(item.key);
+    const [s, e] = startDate <= endDate ? [startDate, endDate] : [endDate, startDate];
+    const rangeText = s === e ? shortDate(s) : `${shortDate(s)} ~ ${shortDate(e)}`;
+    const projected = projectCalendarWeeks([{ ...item, date: s, endDate: e > s ? e : undefined }], days);
+    projected.forEach((weekRow, wIdx) => {
+      const layer = weekLayers[wIdx];
+      if (!layer) return;
+      const singleIdx = s === e ? weekRow.days.indexOf(s) : -1;
+      const spans = weekRow.spans.length
+        ? weekRow.spans
+        : singleIdx >= 0
+          ? [{ item, startCol: singleIdx + 1, endCol: singleIdx + 1, lane: 1, continuesLeft: false, continuesRight: false }]
+          : [];
+      for (const span of spans) {
+        const bar = ui.el(layer, "div", "folio-cal-chip is-span-bar is-span-preview-bar");
+        bar.style.gridColumn = `${span.startCol} / ${span.endCol + 1}`;
+        bar.style.gridRow = String(span.lane);
+        bar.dataset.startCol = String(span.startCol);
+        bar.dataset.endCol = String(span.endCol);
+        if (span.continuesLeft) bar.dataset.contLeft = "true";
+        if (span.continuesRight) bar.dataset.contRight = "true";
+        if (item.color) bar.style.setProperty("--folio-chip-color", ui.presetColor(item.color));
+        ui.el(bar, "span", "folio-cal-chip-label", `${item.label} · ${rangeText}`);
+        previewBars.push(bar);
+      }
+    });
+    return rangeText;
+  }
+
+  function spanBar(parent: HTMLElement, weekEl: HTMLElement, weekDays: string[], span: CalendarWeekSpan) {
+    const el = ui.el(parent, "div", "folio-cal-chip is-span-bar");
+    el.style.gridColumn = `${span.startCol} / ${span.endCol + 1}`;
+    el.style.gridRow = String(span.lane);
+    el.dataset.startCol = String(span.startCol);
+    el.dataset.endCol = String(span.endCol);
+    if (span.continuesLeft) el.dataset.contLeft = "true";
+    if (span.continuesRight) el.dataset.contRight = "true";
+    bindChip(el, span.item, (event) => {
+      const rect = weekEl.getBoundingClientRect();
+      if (!rect.width) return weekDays[span.startCol - 1];
+      const col = Math.max(span.startCol - 1, Math.min(span.endCol - 1, Math.floor(((event.clientX - rect.left) / rect.width) * weekDays.length)));
+      return weekDays[col] || weekDays[span.startCol - 1];
+    });
+    if (!span.continuesLeft) {
+      const left = ui.el(el, "span", "folio-cal-span-edge is-left");
+      left.dataset.edge = "start";
+      left.addEventListener("pointerdown", (event) => resizeSpanEdge(event, el, span.item, "start"));
+    }
+    if (!span.continuesRight) {
+      const right = ui.el(el, "span", "folio-cal-span-edge is-right");
+      right.dataset.edge = "end";
+      right.addEventListener("pointerdown", (event) => resizeSpanEdge(event, el, span.item, "end"));
     }
   }
 
-  function dragChip(event: PointerEvent, el: HTMLElement, item: CalendarItem) {
-    if (event.button !== 0 || !ui.selected() || (event.target as Element).closest("input")) return;
+  function resizeSpanEdge(event: PointerEvent, el: HTMLElement, item: CalendarItem, edge: "start" | "end") {
+    if (event.button !== 0 || !ui.selected()) return;
     event.stopPropagation();
+    event.preventDefault();
     const startX = event.clientX;
-    const startY = event.clientY;
-    let ghost: HTMLElement | null = null;
+    let active = false;
     let over: HTMLElement | null = null;
     const move = (e: PointerEvent) => {
-      if (!ghost) {
-        if (Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
-        ghost = ui.el(doc.body, "div", "folio-cal-ghost", item.label);
-        el.classList.add("is-dragging");
+      if (!active && Math.abs(e.clientX - startX) < 3) return;
+      if (!active) {
+        active = true;
+        el.classList.add("is-resizing");
+        previewSpanBars(item, item.date, item.endDate || item.date);
       }
-      ghost.style.transform = `translate(${e.clientX + 10}px, ${e.clientY + 6}px)`;
-      const cell = (doc.elementFromPoint(e.clientX, e.clientY)?.closest?.(".folio-cal-cell") as HTMLElement | null);
+      const cell = (doc.elementsFromPoint(e.clientX, e.clientY).find((node) => node.classList?.contains("folio-cal-cell")) as HTMLElement | undefined) || null;
       const target = cell && grid.contains(cell) ? cell : null;
       if (target !== over) {
-        over?.classList.remove("is-drop");
-        target?.classList.add("is-drop");
         over = target;
+        const targetDate = over?.dataset.date;
+        if (targetDate && isISO(targetDate)) {
+          const nextStart = edge === "start" ? targetDate : item.date;
+          const nextEnd = edge === "end" ? targetDate : (item.endDate || item.date);
+          previewSpanBars(item, nextStart, nextEnd);
+        }
       }
     };
     trackCardDrag(doc, ui.interactionSignal(), move, () => {
-      if (ghost && over?.dataset.date) moveItem(item, over.dataset.date);
+      const targetDate = over?.dataset.date;
+      if (!active || !targetDate || !isISO(targetDate)) return;
+      const rawStart = edge === "start" ? targetDate : item.date;
+      const rawEnd = edge === "end" ? targetDate : (item.endDate || item.date);
+      const [nextStart, nextEnd] = rawStart <= rawEnd ? [rawStart, rawEnd] : [rawEnd, rawStart];
+      if (item.task) {
+        const source = ui.nodes().find((n) => n.id === item.task.nodeId);
+        if (source) ui.patchNode(source.id, { text: setTaskDate(source.text, item.task.line, nextStart, nextEnd) });
+      } else if (item.note) {
+        const noteIdTarget = item.note.id;
+        ui.change((folio) => {
+          folio.notes = notesOf(folio).map((n) => {
+            if (n.id !== noteIdTarget) return n;
+            const updated: CalendarNote = { ...n, date: nextStart };
+            if (nextEnd > nextStart) updated.endDate = nextEnd;
+            else delete updated.endDate;
+            return updated;
+          });
+        });
+      }
+    }, () => {
+      clearPreview();
+      el.classList.remove("is-resizing");
+    });
+  }
+
+  function moveItem(item: CalendarItem, date: string, fromDate?: string) {
+    if (!isISO(date)) return;
+    if (item.note) {
+      const note = item.note;
+      const base = fromDate || item.date;
+      if (base === date) return;
+      const delta = dayIndex(date) - dayIndex(base);
+      const nextStart = addDays(item.date, delta);
+      const nextEnd = item.endDate && item.endDate > item.date ? addDays(item.endDate, delta) : undefined;
+      ui.change((folio) => {
+        folio.notes = notesOf(folio).map((n) => {
+          if (n.id !== note.id) return n;
+          const updated: CalendarNote = { ...n, date: nextStart };
+          if (nextEnd) updated.endDate = nextEnd;
+          else delete updated.endDate;
+          return updated;
+        });
+      });
+    } else if (item.task) {
+      const base = fromDate || item.date;
+      if (base === date) return;
+      const source = ui.nodes().find((n) => n.id === item.task.nodeId);
+      if (source) ui.patchNode(source.id, { text: moveTaskDate(source.text, item.task.line, date, base) });
+    }
+  }
+
+  function dragChip(event: PointerEvent, el: HTMLElement, item: CalendarItem, dayDate: string) {
+    if (event.button !== 0 || !ui.selected() || (event.target as Element).closest("input, .folio-cal-span-edge")) return;
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const isSpan = Boolean(item.endDate && item.endDate > item.date);
+    let dragging = false;
+    let ghost: HTMLElement | null = null;
+    let over: HTMLElement | null = null;
+    const move = (e: PointerEvent) => {
+      if (!dragging) {
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
+        dragging = true;
+        if (isSpan) {
+          previewSpanBars(item, item.date, item.endDate as string);
+        } else {
+          ghost = ui.el(doc.body, "div", "folio-cal-ghost", item.label);
+          el.classList.add("is-dragging");
+        }
+      }
+      if (ghost) ghost.style.transform = `translate(${e.clientX + 10}px, ${e.clientY + 6}px)`;
+      const cell = (doc.elementsFromPoint(e.clientX, e.clientY).find((node) => node.classList?.contains("folio-cal-cell")) as HTMLElement | undefined) || null;
+      const target = cell && grid.contains(cell) ? cell : null;
+      if (target !== over) {
+        over?.classList.remove("is-drop");
+        over = target;
+        const targetDate = over?.dataset.date;
+        if (targetDate && isISO(targetDate)) {
+          if (isSpan) {
+            const delta = dayIndex(targetDate) - dayIndex(dayDate);
+            previewSpanBars(item, addDays(item.date, delta), addDays(item.endDate as string, delta));
+          } else {
+            over?.classList.add("is-drop");
+            if (ghost) ghost.textContent = `${item.label} · ${shortDate(targetDate)}`;
+          }
+        }
+      }
+    };
+    trackCardDrag(doc, ui.interactionSignal(), move, () => {
+      if (dragging && over?.dataset.date) moveItem(item, over.dataset.date, dayDate);
+      else if (!dragging && item.task) itemMenu(el, item);
     }, () => {
       over?.classList.remove("is-drop");
+      clearPreview();
       ghost?.remove();
       el.classList.remove("is-dragging");
     });
@@ -346,10 +519,15 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
       text.value = draft.text;
       text.setAttribute("aria-label", t("widget.entryText"));
       const row = ui.el(drawer, "label", "folio-cal-field");
-      ui.el(row, "span", null, t("widget.date"));
+      ui.el(row, "span", null, t("widget.startDate"));
       const date = ui.control(ui.el(row, "input"));
       date.type = "date";
       date.value = draft.date;
+      const endRow = ui.el(drawer, "label", "folio-cal-field");
+      ui.el(endRow, "span", null, t("widget.endDate"));
+      const endDate = ui.control(ui.el(endRow, "input"));
+      endDate.type = "date";
+      endDate.value = isISO(draft.endDate) && (draft.endDate as string) > draft.date ? (draft.endDate as string) : "";
       colorRow(drawer, t("widget.color"), draft.color, (value) => { draft.color = value; });
       importanceStrip(drawer, draft.importance, (value) => { draft.importance = value; });
       let doneBox: HTMLInputElement | null = null;
@@ -367,7 +545,14 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
           ui.closePanel();
           return;
         }
-        const next = { ...draft, text: value, date: isISO(date.value) ? date.value : draft.date };
+        const rawStart = isISO(date.value) ? date.value : draft.date;
+        const rawEnd = isISO(endDate.value) ? endDate.value : "";
+        const [startVal, endVal] = rawEnd && rawEnd !== rawStart
+          ? (rawStart <= rawEnd ? [rawStart, rawEnd] : [rawEnd, rawStart])
+          : [rawStart, ""];
+        const next: CalendarNote = { ...draft, text: value, date: startVal };
+        if (endVal) next.endDate = endVal;
+        else delete next.endDate;
         if (!next.color) delete next.color;
         if (!next.importance) delete next.importance;
         if (doneBox?.checked) next.done = true;
@@ -430,18 +615,18 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
 
   function itemMenu(el: HTMLElement, item: CalendarItem) {
     ui.panel(`calendar-item-${item.key}`, item.label, el, (drawer) => {
-      const row = ui.el(drawer, "label", "folio-cal-field");
-      ui.el(row, "span", null, t("widget.moveTo"));
-      const date = ui.control(ui.el(row, "input"));
-      date.type = "date";
-      date.value = item.date;
-      date.addEventListener("change", () => {
-        if (!isISO(date.value)) return;
-        ui.closePanel();
-        moveItem(item, date.value);
-      });
       if (item.note) {
         const note = item.note;
+        const row = ui.el(drawer, "label", "folio-cal-field");
+        ui.el(row, "span", null, t("widget.moveTo"));
+        const date = ui.control(ui.el(row, "input"));
+        date.type = "date";
+        date.value = item.date;
+        date.addEventListener("change", () => {
+          if (!isISO(date.value)) return;
+          ui.closePanel();
+          moveItem(item, date.value);
+        });
         menuAction(drawer, t("widget.edit"), "pencil", () => noteEditor(grid.querySelector(`[data-date="${note.date}"]`), note, false));
         menuAction(drawer, note.done ? t("widget.markAsIncomplete") : t("widget.markAsDone"), "check", () =>
           ui.change((folio) => { folio.notes = notesOf(folio).map((n) => (n.id === note.id ? withDone(n, !note.done) : n)); }));
@@ -453,14 +638,48 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
           ui.state.openDay = note.date;
           ui.change((folio) => { folio.notes = notesOf(folio).filter((n) => n.id !== note.id); });
         }, true);
-      } else if (item.task) {
-        menuAction(drawer, item.done ? t("widget.markAsIncomplete") : t("widget.markAsDone"), "check", () => {
-          const source = ui.nodes().find((n) => n.id === item.task.nodeId);
-          if (source) ui.patchNode(source.id, { text: toggleTaskLine(source.text, item.task.line) });
-        });
-        menuAction(drawer, t("widget.showSourceCard"), "arrow-up-right", () => ui.reveal(item.task.nodeId));
+        return date;
       }
-      return date;
+      const task = item.task;
+      const startRow = ui.el(drawer, "label", "folio-cal-field");
+      ui.el(startRow, "span", null, t("widget.startDate"));
+      const startInput = ui.control(ui.el(startRow, "input"));
+      startInput.type = "date";
+      startInput.value = item.date;
+      const endRow = ui.el(drawer, "label", "folio-cal-field");
+      ui.el(endRow, "span", null, t("widget.endDate"));
+      const endInput = ui.control(ui.el(endRow, "input"));
+      endInput.type = "date";
+      endInput.value = item.endDate || "";
+      const applyRange = () => {
+        if (!isISO(startInput.value)) return;
+        const endVal = isISO(endInput.value) ? endInput.value : null;
+        ui.closePanel();
+        const source = ui.nodes().find((n) => n.id === task.nodeId);
+        if (source) ui.patchNode(source.id, { text: setTaskDate(source.text, task.line, startInput.value, endVal) });
+      };
+      startInput.addEventListener("change", () => {
+        if (isISO(startInput.value) && !endInput.value) applyRange();
+      });
+      endInput.addEventListener("change", applyRange);
+      const actions = ui.el(drawer, "div", "folio-cal-actions");
+      const clear = ui.el(actions, "button", "folio-cal-action is-danger", t("widget.clearDate"));
+      clear.type = "button";
+      clear.addEventListener("click", () => {
+        ui.closePanel();
+        const source = ui.nodes().find((n) => n.id === task.nodeId);
+        if (source) ui.patchNode(source.id, { text: setTaskDate(source.text, task.line, null) });
+      });
+      ui.el(actions, "div", "folio-cal-spacer");
+      const save = ui.el(actions, "button", "folio-cal-action mod-cta", t("widget.save"));
+      save.type = "button";
+      save.addEventListener("click", applyRange);
+      menuAction(drawer, item.done ? t("widget.markAsIncomplete") : t("widget.markAsDone"), "check", () => {
+        const source = ui.nodes().find((n) => n.id === task.nodeId);
+        if (source) ui.patchNode(source.id, { text: toggleTaskLine(source.text, task.line) });
+      });
+      menuAction(drawer, t("widget.showSourceCard"), "arrow-up-right", () => ui.reveal(task.nodeId));
+      return startInput;
     });
   }
 }

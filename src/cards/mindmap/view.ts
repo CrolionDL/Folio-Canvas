@@ -10,6 +10,7 @@ import {
 
 type MapBindings = {
   canPick?: () => boolean;
+  selected?: () => boolean;
   boardOwnsPointer: () => boolean;
   drag: (id: string, event: PointerEvent) => void;
   pick?: (id: string) => void;
@@ -190,12 +191,13 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
       : t("widget.rootKeys");
     topicAppearance(topic, box, mm);
     const contents = element(topic, 'div', 'folio-map-topic-text', box.topic.text);
-    let press: [number,number,boolean,boolean] | null;
+    let press: [number,number,boolean,boolean,boolean] | null;
     contents.addEventListener('pointerdown', (event) => {
       // Shift or ⌘ on a topic of the map being worked in picks more topics (not more cards).
+      const wasSelected = bindings.selected ? bindings.selected() : true;
       const adding = (event.shiftKey || event.metaKey || event.ctrlKey) && event.button === 0 && Boolean(bindings.canPick?.());
       if (adding) event.stopPropagation();
-      press = [event.clientX, event.clientY, adding || bindings.boardOwnsPointer() || event.shiftKey || event.metaKey || event.ctrlKey, adding];
+      press = [event.clientX, event.clientY, adding || bindings.boardOwnsPointer() || event.shiftKey || event.metaKey || event.ctrlKey, adding, wasSelected];
       if (box.parent && !press[2] && !event.altKey && event.button === 0 &&
           !(event.target as HTMLElement).closest('textarea,input,[contenteditable]')) {
         bindings.drag(box.topic.id, event);
@@ -203,7 +205,7 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
     });
     contents.addEventListener('click', (event) => {
       if (press?.[3]) bindings.pick?.(box.topic.id);
-      else if (!press?.[2] && (!press || Math.hypot(event.clientX - press[0], event.clientY - press[1]) < 4)) {
+      else if ((!press || press[4]) && !press?.[2] && (!press || Math.hypot(event.clientX - press[0], event.clientY - press[1]) < 4)) {
         bindings.select(box.topic.id, true);
       }
       press = null;

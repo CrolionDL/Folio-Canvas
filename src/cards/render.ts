@@ -31,7 +31,7 @@ import {
   type ActiveEditor, type EditOptions, type EditorInput, type SaveEdit, AUTHORING, authoringShortcut,
   editorSubmissions, markdownEdit, SLASH_COMMANDS, textCaret,
 } from "./authoring.ts";
-import { calendarPatch, calendarTasks, taskLines, toggleTaskLine } from "./calendar/model.ts";
+import { addDays, calendarPatch, calendarTasks, isISO, setTaskDate, taskLines, tasksOf, todayISO, toggleTaskLine } from "./calendar/model.ts";
 import { renderCalendar } from "./calendar/view.ts";
 import { markdown, navigateFile, renderFile, renderGroup, renderLink, renderText } from "./content.ts";
 import { renderDrawing } from "./drawing.ts";
@@ -176,6 +176,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       el.dataset.picked = String(picked);
       el.dataset.active = String(Boolean(active));
       el.tabIndex = active ? 0 : -1;
+      if (!active && el === host.ownerDocument.activeElement) el.blur();
       picking ||= picked;
       layer ||= el.parentElement;
     }
@@ -1363,7 +1364,145 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
    *  binding a card to it) changes. */
   function datedTaskSignature() {
     return JSON.stringify(calendarTasks(node, ctx.nodes?.() || [], ctx.links?.() || [])
-      .map(({ key, date, label, done, color }) => [key, date, label, done, color]));
+      .map(({ key, date, endDate, label, done, color }) => [key, date, endDate, label, done, color]));
+  }
+
+  function formatTaskBadge(start: string, end?: string) {
+    const year = todayISO().slice(0, 4);
+    const short = (iso: string) => (iso.startsWith(year + '-') ? iso.slice(5) : iso);
+    return end && end > start ? `${short(start)} ~ ${short(end)}` : short(start);
+  }
+
+  function replaceTaskDateToken(item: HTMLElement, format: "folio" | "tasks" | undefined, replacement: HTMLElement): boolean {
+    const pattern = format === 'tasks'
+      ? /📅\s*\d{4}-\d{2}-\d{2}/u
+      : /(?:^|(?<=\s))@\d{4}-\d{2}-\d{2}(?:~\d{4}-\d{2}-\d{2})?(?=$|[\s.,;!?)\]}])/u;
+    const walk = (parent: Node): boolean => {
+      for (const child of [...parent.childNodes]) {
+        if (child.nodeType === 3) {
+          const text = child.textContent || '';
+          const match = pattern.exec(text);
+          if (!match) continue;
+          const before = text.slice(0, match.index);
+          const after = text.slice(match.index + match[0].length);
+          const doc = item.ownerDocument;
+          const frag = doc.createDocumentFragment();
+          if (before) frag.append(doc.createTextNode(before));
+          frag.append(replacement);
+          if (after) frag.append(doc.createTextNode(after));
+          parent.replaceChild(frag, child);
+          return true;
+        }
+        if (child.nodeType === 1) {
+          const tag = (child as HTMLElement).tagName;
+          if (tag === 'UL' || tag === 'OL' || tag === 'CODE' || tag === 'PRE' || tag === 'BUTTON') continue;
+          if (walk(child)) return true;
+        }
+      }
+      return false;
+    };
+    return walk(item);
+  }
+
+  function openTaskDatePicker(anchor: HTMLElement, line: number, start?: string, end?: string) {
+    if (!ctx.selected) ctx.select?.();
+    const today = todayISO();
+    showTools(`task-date-${line}`, t("widget.setDate"), anchor, (drawer) => {
+      const quick = element(drawer, 'div', 'folio-task-quick');
+      const presets: Array<[HTMLButtonElement, string]> = [];
+      for (const [label, target] of [
+        [t("widget.today"), today],
+        [t("widget.tomorrow"), addDays(today, 1)],
+        [t("widget.nextWeek"), addDays(today, 7)],
+      ] as const) {
+        const btn = element(quick, 'button', 'folio-cal-action', label);
+        btn.type = 'button';
+        btn.dataset.presetDate = target;
+        presets.push([btn, target]);
+      }
+      const startRow = element(drawer, 'label', 'folio-cal-field');
+      element(startRow, 'span', null, t("widget.startDate"));
+      const startInput = control(element(startRow, 'input'));
+      startInput.type = 'date';
+      startInput.value = start || today;
+      const endRow = element(drawer, 'label', 'folio-cal-field');
+      element(endRow, 'span', null, t("widget.endDate"));
+      const endInput = control(element(endRow, 'input'));
+      endInput.type = 'date';
+      endInput.value = end && end !== start ? end : '';
+      const syncPresets = () => {
+        for (const [btn, target] of presets) {
+          btn.setAttribute('aria-pressed', String(!endInput.value && startInput.value === target));
+        }
+      };
+      for (const [btn, target] of presets) {
+        btn.addEventListener('click', (event) => {
+          event.stopPropagation();
+          startInput.value = target;
+          endInput.value = '';
+          syncPresets();
+        });
+      }
+      startInput.addEventListener('input', syncPresets);
+      endInput.addEventListener('input', syncPresets);
+      syncPresets();
+      const commit = () => {
+        if (!isISO(startInput.value)) return;
+        const endVal = isISO(endInput.value) ? endInput.value : null;
+        closeTools();
+        patch({ text: setTaskDate(node.text, line, startInput.value, endVal) });
+      };
+      const actions = element(drawer, 'div', 'folio-cal-actions');
+      if (start) {
+        const clear = element(actions, 'button', 'folio-cal-action is-danger', t("widget.clearDate"));
+        clear.type = 'button';
+        clear.addEventListener('click', (event) => {
+          event.stopPropagation();
+          closeTools();
+          patch({ text: setTaskDate(node.text, line, null) });
+        });
+      }
+      element(actions, 'div', 'folio-cal-spacer');
+      const save = element(actions, 'button', 'folio-cal-action mod-cta', t("widget.save"));
+      save.type = 'button';
+      save.addEventListener('click', (event) => {
+        event.stopPropagation();
+        commit();
+      });
+      return startInput;
+    });
+  }
+
+  function decorateTaskDates(rendered: HTMLElement) {
+    if (node.type !== 'text' || !EDITABLE.has(cardKind(node))) return;
+    const boxes = [...rendered.querySelectorAll('input.task-list-item-checkbox')];
+    if (!boxes.length) return;
+    const tasks = tasksOf(node);
+    boxes.forEach((box, index) => {
+      const task = tasks[index];
+      if (!task) return;
+      const item = box.closest('li') || box.parentElement;
+      if (!item) return;
+      item.classList.add('folio-task-item');
+      const btn = element(item, 'button', task.start ? 'folio-task-date-btn has-date' : 'folio-task-date-btn');
+      btn.type = 'button';
+      btn.dataset.taskLine = String(task.line);
+      btn.setAttribute('aria-label', t("widget.setDate"));
+      ctx.icon?.(btn, 'calendar');
+      if (task.start) {
+        element(btn, 'span', null, formatTaskBadge(task.start, task.end));
+      }
+      const replaced = task.start ? replaceTaskDateToken(item, task.format, btn) : false;
+      if (!replaced) {
+        const sublist = [...item.children].find((child) => child.tagName === 'UL' || child.tagName === 'OL');
+        if (sublist) item.insertBefore(btn, sublist);
+      }
+      btn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openTaskDatePicker(btn, task.line, task.start, task.end);
+      });
+    });
   }
 
   function redraw() {
@@ -1401,6 +1540,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       if (mm) {
         topicRects = drawMindmap(body, node, mm, {
           boardOwnsPointer: () => Boolean(ctx.boardOwnsPointer?.()),
+          selected: () => Boolean(ctx.selected),
           select: (id, focus) => {
             if (!ctx.selected) ctx.select?.();
             selectTopic(id);
@@ -1476,7 +1616,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       renderCalendar(body, node, widgetUI());
       inertUntilSelected(body);
     } else if (EDITABLE.has(kind)) {
-      editTarget = renderText(body, node, ctx, kind);
+      editTarget = renderText(body, node, ctx, kind, decorateTaskDates);
       if (editTarget && node.type === 'text' && CONVERTIBLE_TEXT.has(kind)) mountParagraphGrip(body);
     } else {
       element(body, 'div', 'folio-card-muted', t("card.unsupported", { kind: string(kind) || t("card.unknown") }));

@@ -3056,6 +3056,7 @@ async function exerciseBoard() {
     const choose = (id) => {
       const text = host.querySelector('[data-topic-id="' + id + '"] .folio-map-topic-text');
       const p = point(text);
+      if (!board.selected.has("map")) selectAt(p);
       selectAt(p);
       text.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: p.x, clientY: p.y }));
     };
@@ -3147,6 +3148,7 @@ async function exerciseBoard() {
     });
     const topic = id => host.querySelector('[data-topic-id="' + id + '"] .folio-map-topic-text');
     const loc = point(topic("a"));
+    selectAt(loc);
     selectAt(loc);
     topic("a").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: loc.x, clientY: loc.y }));
     check(key("字"), "focused topic ignored direct input");
@@ -4166,6 +4168,226 @@ async function exerciseBoard() {
       active.board = view.board;
       window.folioModules.i18n.setLanguage(language);
     }
+  });
+
+  await scenario("active mind-map topic displays accent outline and stays distinct from picked topics", () => {
+    const { board, host } = mount({
+      nodes: [{
+        id: "map", type: "text", x: 0, y: 0, width: 460, height: 240, text: "Root",
+        folio: { kind: "mindmap", ox: 70, oy: 110, mm: {
+          layout: "right", theme: "classic", size: "normal",
+          root: { id: "root", text: "Root", children: [
+            { id: "a", text: "Alpha", style: { shape: "underline" }, children: [] },
+            { id: "b", text: "Beta", children: [] },
+          ] },
+        } },
+      }], edges: [],
+    });
+    const clickTopic = (id, opts = {}) => {
+      const el = host.querySelector('[data-topic-id="' + id + '"] .folio-map-topic-text');
+      const p = point(el);
+      if (opts.realPress || opts.shiftKey) el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: p.x, clientY: p.y, ...opts }));
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: p.x, clientY: p.y, ...opts }));
+    };
+    const topicEl = (id) => host.querySelector('[data-topic-id="' + id + '"]');
+    // First click on a topic of an unselected mind map selects only the map card, not the topic.
+    board.select([]);
+    clickTopic("a", { realPress: true });
+    equal(selectedIds(), ["map"], "first click on unselected map topic did not select the map card");
+    equal(topicEl("a").dataset.active, "false", "first click on unselected map should not activate topic directly");
+    check(!frame("map").querySelector(".fc-card").classList.contains("has-active-topic"), "first click should show outer map outline");
+    // Second click on the topic activates it and shows the solid accent outline.
+    clickTopic("a", { realPress: true });
+    equal(topicEl("a").dataset.active, "true", "second click on topic did not activate it");
+    const activeStyle = getComputedStyle(topicEl("a"));
+    equal(activeStyle.outlineStyle, "solid", "active mind-map topic lacks solid outline");
+    check(parseFloat(activeStyle.outlineWidth) > 0, "active mind-map topic outline has zero width");
+    check(parseFloat(activeStyle.outlineOffset) > 0, "active mind-map topic outline has no offset");
+    clickTopic("b", { shiftKey: true });
+    equal(topicEl("b").dataset.picked, "true", "shift-clicked topic was not marked picked");
+    const pickedStyle = getComputedStyle(topicEl("b"));
+    equal(pickedStyle.outlineStyle, "solid", "picked topic lacks solid outline");
+    check(activeStyle.outlineColor !== pickedStyle.outlineColor, "active and picked outlines should differ");
+    clickTopic("root");
+    equal(getComputedStyle(topicEl("root")).outlineStyle, "solid", "active root topic lacks solid outline");
+    // Clicking blank area of the map clears the active topic and restores the card outline.
+    const mapBox = frame("map").querySelector(".folio-mindmap");
+    const rect = mapBox.getBoundingClientRect();
+    mapBox.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: rect.right - 8, clientY: rect.bottom - 8 }));
+    equal(topicEl("root").dataset.active, "false", "blank map click did not clear active topic");
+    equal(getComputedStyle(topicEl("root")).outlineStyle, "none", "cleared topic kept an outline");
+    check(!frame("map").querySelector(".fc-card").classList.contains("has-active-topic"), "map card did not restore outer outline");
+  });
+
+  await scenario("calendar cards enforce minimum dimensions on resize, multi-resize, fit and container resize", () => {
+    const { board, host } = mount({
+      nodes: [
+        { id: "month", type: "text", x: 0, y: 0, width: 640, height: 520, text: "# Month", folio: { kind: "calendar", mode: "month", date: "2026-12-01" } },
+        { id: "week", type: "text", x: 700, y: 0, width: 640, height: 270, text: "# Week", folio: { kind: "calendar", mode: "week", date: "2026-12-01" } },
+        { id: "small", type: "text", x: 0, y: 600, width: 220, height: 180, text: "# Legacy", folio: { kind: "calendar", mode: "month", date: "2026-12-01" } },
+        { id: "plain", type: "text", x: 300, y: 600, width: 200, height: 120, text: "Note", folio: { kind: "note" } },
+        { id: "col", type: "group", x: 1400, y: 0, width: 640, height: 600, label: "Col", folio: { kind: "column" } },
+        { id: "incal", type: "text", x: 1412, y: 52, width: 616, height: 536, text: "# InCol", folio: { kind: "calendar", mode: "month", date: "2026-12-01" } },
+      ],
+      edges: [],
+    });
+    const dragHandle = (handle, dx, dy) => {
+      const from = point(handle);
+      handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, button: 0, buttons: 1, clientX: from.x, clientY: from.y }));
+      document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, buttons: 1, clientX: from.x + dx, clientY: from.y + dy }));
+      document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, buttons: 0, clientX: from.x + dx, clientY: from.y + dy }));
+    };
+    board.select(["month"]);
+    dragHandle(frame("month").querySelector('.fc-resize[data-side="se"]'), -500, -450);
+    equal([findNode("month").width, findNode("month").height], [560, 400], "month calendar shrunk below 560x400");
+    board.fitToContent("month", "se");
+    check(findNode("month").width >= 560 && findNode("month").height >= 400, "fitToContent shrunk month calendar below 560x400");
+
+    board.select(["week"]);
+    dragHandle(frame("week").querySelector('.fc-resize[data-side="se"]'), -500, -240);
+    equal([findNode("week").width, findNode("week").height], [560, 240], "week calendar shrunk below 560x240");
+
+    // Existing undersized calendar stays as-is on load and does not jump larger when dragged smaller.
+    equal([findNode("small").width, findNode("small").height], [220, 180], "legacy small calendar was modified on load");
+    board.select(["small"]);
+    dragHandle(frame("small").querySelector('.fc-resize[data-side="se"]'), -120, -100);
+    equal([findNode("small").width, findNode("small").height], [220, 180], "legacy small calendar shrunk further or jumped larger");
+
+    // Multi-selection scaling respects the calendar minimum.
+    board.patch("month", { width: 620, height: 480 });
+    board.select(["month", "plain"]);
+    const multi = host.querySelector(".fc-multi-resize");
+    dragHandle(multi.querySelector('[data-side="se"]'), -400, -350);
+    check(findNode("month").width >= 560 && findNode("month").height >= 400, "multi-resize shrunk month calendar below 560x400");
+
+    // Shrinking a container holding a calendar stops before squeezing width below 560px or height below its calendar.
+    board.select(["col"]);
+    dragHandle(frame("col").querySelector('.fc-resize[data-side="se"]'), -300, -350);
+    check(findNode("incal").width >= 560, "container resize squeezed calendar width below 560px: " + findNode("incal").width);
+    check(findNode("col").height >= 460, "container resize squeezed container height below its calendar: " + findNode("col").height);
+  });
+
+  await scenario("Folio task date picker replaces inline tokens and renders continuous Notion-style spans", async () => {
+    const { board, host } = mount({
+      nodes: [
+        { id: "cal", type: "text", x: 0, y: 0, width: 640, height: 520, text: "### 📅 Cal", folio: { kind: "calendar", mode: "month", anchor: "2026-12-01" } },
+        { id: "todo", type: "text", x: 700, y: 0, width: 320, height: 220, text: "- [ ] 规划任务\n- [ ] 旧任务 📅 2026-12-10", folio: { kind: "checklist" } },
+      ],
+      edges: [],
+    }, {
+      markdown: (source, el) => {
+        const ul = document.createElement("ul");
+        for (const line of source.split("\n")) {
+          const m = /^- \[(.)\] (.*)$/.exec(line);
+          if (!m) continue;
+          const li = document.createElement("li");
+          const box = document.createElement("input");
+          box.type = "checkbox";
+          box.className = "task-list-item-checkbox";
+          box.checked = m[1] !== " ";
+          li.append(box, " " + m[2]);
+          ul.append(li);
+        }
+        el.append(ul);
+      },
+    });
+    await tick();
+    board.select(["todo"]);
+    const buttons = [...frame("todo").querySelectorAll(".folio-task-date-btn")];
+    equal(buttons.length, 2, "expected one date trigger button per task line");
+    check(!buttons[0].classList.contains("has-date"), "undated task should not have has-date class");
+    check(buttons[1].classList.contains("has-date"), "dated task should have has-date class");
+    // Raw legacy token was replaced in-place rather than duplicated next to the pill.
+    check(!frame("todo").textContent.includes("📅"), "raw legacy date token should be replaced in-place by the pill");
+
+    // Set a multi-day range (Fri 2026-12-18 to Tue 2026-12-22) via the task date picker.
+    buttons[0].click();
+    const pop = host.querySelector(".folio-card-popover");
+    check(pop, "clicking task date button did not open date picker");
+    const inputs = [...pop.querySelectorAll('input[type="date"]')];
+    equal(inputs.length, 2, "task date picker should show start and end date inputs");
+    // Clicking a preset button fills start date and stays open rather than saving immediately.
+    const nextWeekBtn = [...pop.querySelectorAll(".folio-task-quick button")].at(-1);
+    nextWeekBtn.click();
+    check(pop.isConnected, "clicking a date preset should keep the popover open for user confirmation");
+    equal(inputs[0].value, nextWeekBtn.dataset.presetDate, "clicking next-week preset did not fill start date input");
+    equal(nextWeekBtn.getAttribute("aria-pressed"), "true", "selected preset button should be highlighted");
+    equal(findNode("todo").text.split("\n")[0], "- [ ] 规划任务", "clicking a date preset should not save immediately");
+    inputs[0].value = "2026-12-18";
+    inputs[1].value = "2026-12-22";
+    pop.querySelector(".mod-cta").click();
+    await tick();
+    equal(findNode("todo").text.split("\n")[0], "- [ ] 规划任务 @2026-12-18~2026-12-22", "range was not written in Folio @ syntax");
+    check(!frame("todo").textContent.includes("@2026-12-18"), "raw @ token should be replaced in-place by the pill");
+
+    // Verify calendar renders two continuous Notion-style spanning bars across the two weeks.
+    const bars = () => [...frame("cal").querySelectorAll('.folio-cal-chip.is-span-bar[data-key="todo:0"]')];
+    equal(bars().length, 2, "expected 2 continuous weekly span bars for Fri..Tue range");
+    equal([bars()[0].dataset.startCol, bars()[0].dataset.endCol, bars()[0].dataset.contRight], ["5", "7", "true"], "first week span bar columns wrong");
+    equal([bars()[1].dataset.startCol, bars()[1].dataset.endCol, bars()[1].dataset.contLeft], ["1", "2", "true"], "second week span bar columns wrong");
+
+    // Uncovered day in the same week (e.g. Wed 2026-12-23 while span ends Tue 2026-12-22) should not reserve top padding.
+    equal(frame("cal").querySelector('.folio-cal-cell[data-date="2026-12-23"] .folio-cal-items').style.paddingTop, "", "uncovered day should not push single-day entries to row 2");
+
+    // Drag the first span bar from its start (Fri 2026-12-18) to Sat 2026-12-19: shifts full span by +1 day.
+    board.select(["cal"]);
+    const barRect = bars()[0].getBoundingClientRect();
+    const from = { x: barRect.left + 12, y: barRect.top + barRect.height / 2 };
+    const to = point(frame("cal").querySelector('.folio-cal-cell[data-date="2026-12-19"]'));
+    bars()[0].dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, button: 0, buttons: 1, clientX: from.x, clientY: from.y }));
+    document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, buttons: 1, clientX: to.x, clientY: to.y }));
+    check(frame("cal").querySelectorAll(".folio-cal-chip.is-span-preview-bar").length === 2, "dragging span bar should preview the moved bar across weeks");
+    document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, buttons: 0, clientX: to.x, clientY: to.y }));
+    equal(findNode("todo").text.split("\n")[0], "- [ ] 规划任务 @2026-12-19~2026-12-23", "dragging a span bar did not shift the full span");
+
+    // Drag the right edge handle of the span bar to extend end date to 2026-12-25 and verify live bar-length preview.
+    const rightEdge = bars()[1].querySelector('.folio-cal-span-edge[data-edge="end"]');
+    check(rightEdge, "missing right edge resize handle on span bar end");
+    equal(getComputedStyle(rightEdge).cursor, "ew-resize", "span edge handle should show ew-resize cursor");
+    const rFrom = point(rightEdge);
+    const rTo = point(frame("cal").querySelector('.folio-cal-cell[data-date="2026-12-25"]'));
+    rightEdge.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, button: 0, buttons: 1, clientX: rFrom.x, clientY: rFrom.y }));
+    document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, buttons: 1, clientX: rTo.x, clientY: rTo.y }));
+    const previewBars = [...frame("cal").querySelectorAll(".folio-cal-chip.is-span-preview-bar")];
+    equal(previewBars.length, 2, "resizing span edge did not render live preview bars");
+    equal(previewBars[1].dataset.endCol, "5", "resizing span edge preview bar did not extend to Friday (col 5)");
+    document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, buttons: 0, clientX: rTo.x, clientY: rTo.y }));
+    equal(findNode("todo").text.split("\n")[0], "- [ ] 规划任务 @2026-12-19~2026-12-25", "dragging right edge did not extend span end date");
+
+    // Adding a calendar entry offers start (default clicked day) + optional end date, rendering multi-day entries as span bars.
+    const addBtn = frame("cal").querySelector('.folio-cal-cell[data-date="2026-12-02"] .folio-cal-add');
+    addBtn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }));
+    addBtn.click();
+    const notePop = host.querySelector(".folio-card-popover");
+    check(notePop, "clicking day add button did not open note editor");
+    const noteDates = [...notePop.querySelectorAll('input[type="date"]')];
+    equal([noteDates.length, noteDates[0].value, noteDates[1].value], [2, "2026-12-02", ""], "note editor should default start to clicked day with optional empty end");
+    notePop.querySelector("textarea").value = "出差";
+    noteDates[1].value = "2026-12-04";
+    notePop.querySelector(".mod-cta").click();
+    check(frame("cal").querySelector('.folio-cal-chip.is-span-bar[data-start-col="3"][data-end-col="5"]'), "multi-day calendar note did not render as a continuous span bar");
+
+    // Single-day legacy task also opens the date picker on click and preserves 📅 when dragged.
+    const legacy = () => frame("cal").querySelector('.folio-cal-cell[data-date="2026-12-10"] .folio-cal-chip[data-key="todo:1"]');
+    const lClick = point(legacy());
+    legacy().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, button: 0, buttons: 1, clientX: lClick.x, clientY: lClick.y }));
+    document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, buttons: 0, clientX: lClick.x, clientY: lClick.y }));
+    check(host.querySelector(".folio-card-popover"), "clicking single-day task chip did not open date picker");
+    key("Escape");
+    const lTo = point(frame("cal").querySelector('.folio-cal-cell[data-date="2026-12-11"]'));
+    legacy().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, button: 0, buttons: 1, clientX: lClick.x, clientY: lClick.y }));
+    document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, buttons: 1, clientX: lTo.x, clientY: lTo.y }));
+    document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, buttons: 0, clientX: lTo.x, clientY: lTo.y }));
+    equal(findNode("todo").text.split("\n")[1], "- [ ] 旧任务 📅 2026-12-11", "dragging a legacy emoji task did not preserve 📅 format");
+
+    // Clicking a span bar opens the range editor and supports clearing the date.
+    const movedBar = point(bars()[0]);
+    bars()[0].dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, button: 0, buttons: 1, clientX: movedBar.x, clientY: movedBar.y }));
+    document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, buttons: 0, clientX: movedBar.x, clientY: movedBar.y }));
+    const rangePop = host.querySelector(".folio-card-popover");
+    check(rangePop, "clicking span bar did not open date editor");
+    rangePop.querySelector(".is-danger").click();
+    equal(findNode("todo").text.split("\n")[0], "- [ ] 规划任务", "clearing task date from calendar popover failed");
   });
 
   if (language === "en") await scenario("English cards, menus and panels have no Chinese UI strings", () => {

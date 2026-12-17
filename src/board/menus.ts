@@ -4,7 +4,7 @@ import { cardColorPatch, cardColors } from "../cards/appearance.ts";
 import { mindmapFromOutline, readMindmap } from "../cards/mindmap/model.ts";
 import { tableFromGrid } from "../cards/table/model.ts";
 import { measureTable } from "../cards/table/surface.ts";
-import { columnContents, layoutColumns } from "../layout/columns.ts";
+import { columnContents, columnHeader, layoutColumns } from "../layout/columns.ts";
 import { fitGroups } from "../layout/groups.ts";
 import { isVaultFile } from "../media/attachments.ts";
 import type { CanvasEdge, CanvasNode, EdgeRoute, MindmapTopic, Point, Rect } from "../types/canvas.ts";
@@ -17,6 +17,7 @@ import {
   inks, isEdgeRoute, toolIcon, uid,
 } from "./common.ts";
 import { formatCombo } from "./shortcuts.ts";
+import { minCardSize } from "./sizing.ts";
 
 export function batchColors(board: Board, el: HTMLElement) {
   const ids = new Set(board.selected);
@@ -571,8 +572,19 @@ export function geometryMenu(board: Board, el: HTMLElement, ids: string[]) {
     field.required = single;
     return field;
   };
-  const width = inputFor(t("board.width"), "width", 45);
-  const height = inputFor(t("board.height"), "height", 30);
+  const colContents = nodes.some((item) => item.type === "group" && item.folio?.kind === "column") ? columnContents(board.nodes) : null;
+  const minFor = (item: CanvasNode) => {
+    const own = minCardSize(item);
+    const members = colContents?.get(item.id);
+    if (!members?.length) return own;
+    const memberW = members.reduce((max, m) => Math.max(max, minCardSize(m).width + 24), 0);
+    const memberH = columnHeader(item) + 12 + members.reduce((sum, m) => sum + Math.max(m.height, minCardSize(m).height) + 12, 0);
+    return { width: Math.max(own.width, memberW), height: Math.max(own.height, memberH) };
+  };
+  const minWidth = Math.max(...nodes.map((item) => Math.min(minFor(item).width, item.width)));
+  const minHeight = Math.max(...nodes.map((item) => Math.min(minFor(item).height, item.height)));
+  const width = inputFor(t("board.width"), "width", minWidth);
+  const height = inputFor(t("board.height"), "height", minHeight);
   form.createEl("button", { type: "submit", text: t("board.apply") });
   const fit = board.menuChoice(el, t("board.fitToContent"), () => board.fitSelectedToContent(ids), "fc-fit-content");
   fit.classList.add("fc-fit-content-choice");

@@ -1,12 +1,13 @@
 import { isBlankText } from "../cards/appearance.ts";
 import { mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
-import { columnContents, columnDropTarget, layoutColumns } from "../layout/columns.ts";
+import { columnContents, columnDropTarget, columnHeader, layoutColumns } from "../layout/columns.ts";
 import { fitGroups } from "../layout/groups.ts";
 import { locksRatio } from "../media/attachments.ts";
 import type { CanvasEdge, CanvasNode, FolioNodeData, Point, Rect } from "../types/canvas.ts";
 import type { PointerLike } from "../types/card.ts";
 import type { Board } from "./board.ts";
 import { type TrackPointer, TEXT_FIT_KINDS, extent, isInput, mergeNoteText, noteAt, uid } from "./common.ts";
+import { minCardSize } from "./sizing.ts";
 
 export function track(board: Board, e: PointerEvent, move: TrackPointer, finish: TrackPointer, cancel?: ()=>void) {
   board.endGesture?.();
@@ -273,8 +274,17 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
     const mm = n.folio?.kind === "mindmap" ? readMindmap(n.folio) : null;
     if (mm) maps.set(n.id, mindmapPatch(n, mm, mm));
   }
-  const minimumX = Math.max(...resized.map(n => Math.min(45, n.width) / Math.max(1, n.width)));
-  const minimumY = Math.max(...resized.map(n => Math.min(30, n.height) / Math.max(1, n.height)));
+  const contents = resized.some(n => n.type === "group" && n.folio?.kind === "column") ? columnContents(board.nodes) : null;
+  const minFor = (n: CanvasNode) => {
+    const own = minCardSize(n);
+    const members = contents?.get(n.id);
+    if (!members?.length) return own;
+    const memberW = members.reduce((max, m) => Math.max(max, minCardSize(m).width + 24), 0);
+    const memberH = columnHeader(n) + 12 + members.reduce((sum, m) => sum + Math.max(m.height, minCardSize(m).height) + 12, 0);
+    return { width: Math.max(own.width, memberW), height: Math.max(own.height, memberH) };
+  };
+  const minimumX = Math.max(...resized.map(n => Math.min(minFor(n).width, n.width) / Math.max(1, n.width)));
+  const minimumY = Math.max(...resized.map(n => Math.min(minFor(n).height, n.height) / Math.max(1, n.height)));
   // Dragging a plain text card by a corner scales its type with it, like a picture.
   const scaled = id && side.length === 2 && resized[0]?.type === "text" && resized[0].folio?.kind === "text" ? resized[0] : null;
   const scaledCard = (scaled && board.items.get(scaled.id)?.el.querySelector(".folio-card")) as HTMLElement|null;
