@@ -25,8 +25,12 @@ Paste a range straight from Excel or Google Sheets to create a clean Markdown ta
 
 ![Paste and style Markdown tables](assets/demo-table.gif)
 
-### Track tasks on calendars — with focused connections
-Write dated tasks like `- [ ] Ship v1.0 📅 2026-12-18` in any text card and see them automatically appear in week or month view. Have multiple calendars on one board? Connect a card to a specific calendar so its tasks appear only there.
+### Plan tasks & multi-day schedules on calendars
+Add a single due date or a multi-day span right from any checklist or text card — hover a to-do row to open the built-in date picker (with Today / Tomorrow / Next week presets and optional end date), or type `@2026-12-18` / `@2026-12-15~2026-12-20` directly (legacy Tasks `📅 2026-12-18` syntax is preserved as-is). Dates render in place as clickable pills without duplicating text.
+
+- **Continuous multi-day bars** — Both dated to-dos and calendar events support start–end ranges, drawn as continuous bars across days and weeks.
+- **Direct calendar manipulation** — Drag a bar to shift the entire span, drag its start or end edge (`ew-resize`) to extend or shorten it with live bar-length preview, click any single-day or multi-day task to adjust or clear its dates, and check items off in sync with the source card.
+- **Selective multi-calendar binding** — Unlinked to-do cards appear on every calendar by default; connect a card to one or more specific calendars with lines and its tasks show only on those bound calendars.
 
 ![Calendar task sync and selective binding](assets/demo-calendar.gif)
 
@@ -50,11 +54,11 @@ Everything lives on one infinite board. A **Note** stores text directly in the c
 | **Text** | Add borderless headings, labels, and callout captions anywhere on the board with custom font, size, and alignment. |
 | **Sticky note** | Capture quick reminders on colored cards with customizable background, corners, and shadows. |
 | **Callout** | Spotlight key decisions or warnings using standard Obsidian callout syntax such as `> [!tip]`. |
-| **Checklist** | Track Markdown to-dos directly on the canvas and add due dates to sync them with calendars. |
+| **Checklist** | Track Markdown to-dos on the canvas with an inline date & range picker (`@YYYY-MM-DD`, `@start~end`, or `📅`) that renders clickable date pills and syncs with calendars. |
 | **Table** | Edit cells inline, resize or color cells, add rows and columns, and copy/paste ranges with Excel or Google Sheets. |
-| **Mind map** | Grow branches from an outline, collapse or detach topics, add boundaries and summaries, and pick from 7 layouts and 12 themes. |
+| **Mind map** | Grow branches from an outline, collapse or detach topics, merge detached maps back onto any topic, add boundaries and summaries, and pick from 7 layouts and 12 themes. |
 | **Kanban** | Create and reorder columns, drag tasks across stages, and check items off — all stored cleanly as Markdown. |
-| **Calendar** | View schedules by week or month, add prioritized events, and collect dated tasks from text cards on the same canvas. |
+| **Calendar** | Switch between week and month views, create single-day or multi-day events, drag bars to move or resize spans with live preview, and selectively collect tasks via connections. |
 | **Vault note** | Embed an existing Markdown note from your vault (title, body, or both) and open the source note in one click. |
 | **Other attachment** | Preview PDFs and Bases, play audio and video inline, or display compact file cards based on file type. |
 | **Image** | Crop, flip, lock aspect ratio, add captions, zoom in with a lightbox viewer, and control GIF playback speed. |
@@ -76,7 +80,7 @@ Everything lives on one infinite board. A **Note** stores text directly in the c
 
 - **Custom toolbar & shortcuts** — Drag tools between the floating toolbar and the **More** menu, and remap any shortcut to match your workflow.
 - **Per-card defaults with live preview** — Set your preferred colors, fonts, layouts, and initial sizes for each of the 17 card types before you create them.
-- **Independent canvas theme & color schemes** — Toggle Light/Dark mode for the canvas alone, and choose between Folio’s curated palette or your Obsidian theme colors.
+- **Independent canvas theme & color schemes** — Toggle Light/Dark mode for the canvas alone, and switch between Folio’s curated Warm Stone palette (light & dark) or Obsidian style following your theme accent.
 - **English & Simplified Chinese** — Follows Obsidian’s interface language by default, or switch manually in settings.
 
 ## Compatible & private by design
@@ -122,8 +126,12 @@ Parts of the design and implementation draw on [Director Canvas](https://github.
 
 ![粘贴并美化 Markdown 表格](assets/demo-table.gif)
 
-#### 日历自动汇总待办，连线即可定向绑定
-在任意文字卡里写下带日期的任务（如 `- [ ] 发布 v1.0 📅 2026-12-18`），即可自动汇总到日历的周视图或月视图中，并支持直接勾选或改期。画布上有多个日历时，拉一条连线就能让卡片的待办只出现在指定日历上。
+#### 日历与待办深度联动：跨天通栏、边缘拉伸与定向绑定
+在任意待办清单或文字卡中，悬停待办行即可点击日历图标打开日期与范围选择器（支持「今天 / 明天 / 下一周」预置赋值与选填结束日期），也可直接手写 `@2026-12-18` 或 `@2026-12-15~2026-12-20`（同时无损兼容 Tasks 插件的 `📅 2026-12-18` 写法）。正文里的日期标记会就地渲染为简洁的可点击胶囊，不与文本重复。
+
+- **连续跨天通栏条** — 待办任务与日历日程均支持起止日期范围，在月视图与周视图中以连续通栏条跨越格间缝隙、跨周自动续接。
+- **日历内直接交互** — 拖动通栏条中间可整段平移并实时预览移动轨迹；拖动首尾边缘（出现双向箭头）可直接拉长或缩短天数并实时预览胶囊长度变化；单击任意单日或跨天任务即可弹窗改期、扩展范围或清除日期，勾选完成态实时双向同步回源卡片。
+- **多日历连线定向绑定** — 未连线的待办卡片默认汇总到所有开启收集的日历；将待办卡片连线到 1 个或多个指定日历时，其待办仅出现在被连线的这几个日历上。
 
 ![日历汇总待办与连线定向绑定](assets/demo-calendar.gif)
 
@@ -147,11 +155,11 @@ Parts of the design and implementation draw on [Director Canvas](https://github.
 | **无框文字** | 在画布任意位置放置标题、标签与旁注，自由调整字体、字号与对齐方式。 |
 | **便签** | 用明快的彩色卡片记录灵感与提醒，支持自定义底色、圆角与阴影。 |
 | **提示框** | 使用 `> [!tip]` 等标准 Obsidian 提示框语法，突出显示关键结论或注意事项。 |
-| **待办清单** | 在画布上直接管理 Markdown 任务清单，填写日期后可自动同步至日历。 |
+| **待办清单** | 在画布上管理 Markdown 任务清单，悬停即可点开日期/范围选择器（`@YYYY-MM-DD`、`@开始~结束` 或兼容 `📅`），正文就地渲染可点击日期胶囊并与日历双向同步。 |
 | **表格** | 单元格内直接编辑、调整对齐与底色、一键增删行列，并与 Excel 双向复制粘贴选区。 |
-| **脑图** | 从大纲生成分支，支持折叠、拖拽拆分支、添加外框和概要，提供 7 种布局与 12 套主题。 |
+| **脑图** | 从大纲生成分支，支持折叠、拖拽拆分支与整图并回指定节点、添加外框和概要，提供 7 种布局与 12 套主题。 |
 | **看板** | 自定义列名与顺序，跨列拖动任务卡片、勾选完成状态，底层以纯 Markdown 存储。 |
-| **日历** | 切换周视图与月视图，记录带重要程度的日程，自动汇总同一画布上其他卡片的带日期待办。 |
+| **日历** | 切换周视图与月视图，支持单日/跨天日程与待办连续通栏条、整段平移与边缘拉伸实时预览，以及按连线定向汇总待办。 |
 | **库内笔记** | 嵌入库内已有 Markdown 笔记（可只显示标题、正文或两者），一键跳转到源笔记。 |
 | **其他附件** | 内嵌预览 PDF 与 Base 文件，直接播放音视频，或按文件类型显示简洁的文件卡片。 |
 | **图片** | 支持裁剪、翻转、锁定比例、添加说明、点击放大预览，并可控制 GIF 暂停与变速播放。 |
@@ -173,7 +181,7 @@ Parts of the design and implementation draw on [Director Canvas](https://github.
 
 - **自由定制工具栏与快捷键** — 常用工具放外面、低频工具收进「更多」，并支持自定义所有命令快捷键。
 - **17 种卡片专属默认样式** — 带实时效果预览，提前配好你喜欢的字号、底色、表格尺寸或脑图主题。
-- **独立画布主题与官方配色** — 画布可独立切换浅色/深色模式，配色可选 Folio 官方方案或跟随当前 Obsidian 主题。
+- **独立画布主题与双风格配色** — 画布可独立切换浅色/深色模式，配色支持 Folio 官方暖纸灰（浅/深色独立调校）或 Obsidian 风格（跟随当前主题）。
 - **中英文界面** — 默认跟随 Obsidian 语言，也可在设置中手动切换。
 
 ### 文件安全与隐私承诺
