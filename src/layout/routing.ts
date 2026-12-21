@@ -274,7 +274,7 @@ function elbowScore(start: Point, end: Point, fromSide: Side | undefined, toSide
   return elbowCost(points) + ELBOW_BEND * bends;
 }
 
-function sidePairs(route: Route, previous: PreviousRoute | undefined): SidePair[] {
+function sidePairs(route: Route, previous: PreviousRoute | undefined, zoom: number): SidePair[] {
   const { from, to, edge } = route;
   const manual = edge.folio?.autoRoute === false;
   const priorFrom = previous?.fromNodeId === from.nodeId && previous?.fromTopicId === from.topicId
@@ -286,8 +286,10 @@ function sidePairs(route: Route, previous: PreviousRoute | undefined): SidePair[
   const axis = elbow ? dominantAxis(from, to) : null;
   for (const fromSide of sideChoices(from, to, priorFrom, manual)) {
     for (const toSide of sideChoices(to, from, priorTo, manual)) {
-      const start = port(from, fromSide, portFraction(from));
-      const end = port(to, toSide, portFraction(to));
+      const candidate = { ...route, fromSide, toSide };
+      alignPorts(candidate, zoom);
+      const start = port(from, fromSide, candidate.fromT);
+      const end = port(to, toSide, candidate.toT);
       // An elbow is judged by the path it would draw (its bends and any doubling back), and leaves
       // along the axis the other card mostly lies on: a card well below is reached from the bottom.
       let score = (elbow ? elbowScore(start, end, fromSide, toSide) + offAxis(axis, fromSide) + offAxis(axis, toSide)
@@ -367,15 +369,23 @@ function alignPorts(route: Route, zoom: number): void {
   const axis = horizontal ? "y" : "x";
   const extent = horizontal ? "height" : "width";
   if (!from.node[extent] || !to.node[extent]) return;
-  const a = port(from, fromSide, route.fromT)[axis];
-  const b = port(to, toSide, route.toT)[axis];
-  if (Math.abs(a - b) * zoom > ALIGN_SCREEN) return;
+  const start = port(from, fromSide, route.fromT);
+  const end = port(to, toSide, route.toT);
+  const a = start[axis];
+  const b = end[axis];
+  const facing = NORMAL[fromSide];
+  if (!facing || dot(facing, delta(start, end)) <= 0) return;
   const low = Math.max(from.node[axis], to.node[axis]);
   const high = Math.min(from.node[axis] + from.node[extent], to.node[axis] + to.node[extent]);
   if (low > high) return;
   const preferred = route.fromCrowded ? a : route.toCrowded ? b : (a + b) / 2;
   const aligned = clamp(preferred, low, high);
   if ((route.fromCrowded || route.toCrowded) && aligned !== preferred) return;
+  const sharedEdge = Math.min(
+    Math.abs(from.node[axis] - to.node[axis]),
+    Math.abs(from.node[axis] + from.node[extent] - to.node[axis] - to.node[extent]),
+  ) * zoom <= 12;
+  if (Math.abs(a - b) * zoom > ALIGN_SCREEN && (!sharedEdge || route.fromCrowded || route.toCrowded)) return;
   route.fromT = (aligned - from.node[axis]) / from.node[extent];
   route.toT = (aligned - to.node[axis]) / to.node[extent];
 }
@@ -515,7 +525,9 @@ function shape(route: Route, { lane = route.lane, clearBend = false }: ShapeOpti
   const bent = length(delta(middle, mid)) > 1e-6;
   const style = folio.route;
   let path: Path;
-  if (style === "straight" || (!style && !from.node && !to.node && !bent)) {
+  const collinear = fromSide && toSide && !bent && Math.abs(dot(normal, startNormal)) < 1e-6
+    && dot(axis, startNormal) > 0 && dot(axis, endNormal) < 0;
+  if (style === "straight" || (style === "elbow" && collinear) || (!style && !from.node && !to.node && !bent)) {
     path = polyline(bent ? [a, mid, b] : [a, b]);
   } else if (style === "elbow") {
     path = elbowPath(a, b, mid, startNormal, endNormal, bent);
@@ -748,7 +760,7 @@ function routeEdges(nodes: CanvasNode[], edges: CanvasEdge[], previousRoutes?: M
     const to = endpoint(edge, "to", byId, topicRect);
     if (!from || !to) continue;
     const route: Route = { edge, from, to, fromT: portFraction(from), toT: portFraction(to), lane: 0 };
-    route.pairs = sidePairs(route, previousRoutes?.get(edge.id));
+    route.pairs = sidePairs(route, previousRoutes?.get(edge.id), zoom);
     Object.assign(route, route.pairs[0]);
     if (sameAnchor(from, to) && route.fromSide === route.toSide) {
       if (from.mode === "float") route.fromT = 0.35;

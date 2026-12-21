@@ -64,6 +64,13 @@ export function applyPreferences(board: Board) {
   board.positionPenDock();
 }
 
+/** At low zoom the visible grid uses a power-of-two multiple of the configured pitch. */
+export function visibleGridPitch(board: Board) {
+  let multiplier = 1;
+  while (20 * board.camera.z * multiplier < 12) multiplier *= 2;
+  return board.gridSize * multiplier;
+}
+
 /** The background grid follows the camera; at small zooms it thins out by doubling its step. */
 export function paintGrid(board: Board) {
   const style = ["dots", "lines", "none"].includes(board.prefs.grid) ? board.prefs.grid : "dots";
@@ -76,11 +83,7 @@ export function paintGrid(board: Board) {
   }
   board.stage.dataset.snap = String(!!board.prefs.snap);
   const { x, y, z } = board.camera;
-  // Zoomed out, the grid thins out by a factor set by the zoom alone, the same for every pitch,
-  // so pitches keep their proportions (16 stays half of 32) instead of each doubling on its own.
-  let thin = 1;
-  while (20 * z * thin < 12) thin *= 2;
-  const step = board.gridSize * z * thin;
+  const step = visibleGridPitch(board) * z;
   // Set the background itself: a custom property here would be inherited by every card, and
   // changing it on each pan step would restyle the whole board.
   const shift = style === "dots" ? step / 2 : 0;
@@ -122,6 +125,9 @@ export function transform(board: Board) {
   board.closeToolMenus();
   board.world.style.transform =
     "translate(" + x + "px," + y + "px) scale(" + z + ")";
+  const arrowZoom = Math.max(z, 0.55);
+  board.edgeLayer.style.setProperty("--fc-arrow-scale", String(1 / arrowZoom));
+  board.edgeLayer.style.setProperty("--fc-arrow-stroke-scale", String(z / arrowZoom));
   const percent = Math.round(z * 100) + "%";
   if (board.zoomValue.textContent !== percent) board.zoomValue.textContent = percent;
   if (!board.mapPanel.hidden) board.map.update();
@@ -142,11 +148,6 @@ export function applyZoomStyles(board: Board) {
     board.liveZoomed = false;
   }
   board.positionContext();
-  // Zoom only nudges where ports line up, so the drawn edges stay right meanwhile; rerouting
-  // waits until the zoom has rested for a moment.
-  window.clearTimeout(board.zoomLinesTimer);
-  board.zoomLinesTimer = window.setTimeout(() => {
-    board.zoomLinesTimer = undefined;
-    if (board.renderedZoom !== board.camera.z) board.lines();
-  }, 120);
+  // Edge handles are sized in screen pixels; their routes stay in canvas coordinates.
+  if (board.activeEdge && !board.gesture) board.lines();
 }

@@ -145,6 +145,8 @@ export interface FolioTask {
   start?: string;
   end?: string;
   format?: TaskDateFormat;
+  color?: string;
+  importance?: CalendarNote["importance"];
 }
 
 interface CalendarEntry {
@@ -159,7 +161,7 @@ interface CalendarEntry {
 
 export type CalendarItem = CalendarEntry & (
   | { note: CalendarNote; task?: never }
-  | { task: { nodeId: string; line: number }; note?: never }
+  | { task: { nodeId: string; line: number; color?: string }; note?: never }
 );
 
 export interface CalendarUi extends CardUi {

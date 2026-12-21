@@ -1,8 +1,8 @@
 import type { CanvasNode, Rect } from "../types/canvas.ts";
 import { boundsOf, center, contains, containsRect, isRect } from "./geometry.ts";
 
-type FitOptions = { quiet?: boolean, movedIds?: Iterable<string> };
-type GroupFitState = { members: Set<string>, affected: boolean };
+type FitOptions = { quiet?: boolean, movedIds?: Iterable<string>, growMovedGroups?: boolean };
+type GroupFitState = { members: Set<string>, affected: boolean, growOnly: boolean, translated: boolean };
 const GROUP_GAP = 24;
 /* A group's title sits over its top edge (.folio-group-title in cards.css): text 1.15 times the
    card's font size (Obsidian's text size, 16px by default) on a 1.3 line, with 5px under it. */
@@ -40,6 +40,22 @@ function groupFrame(nodes: CanvasNode[]): Rect | null {
     y: bounds.y - GROUP_GAP,
     width: bounds.width + 2 * GROUP_GAP,
     height: bounds.height + 2 * GROUP_GAP,
+  };
+}
+
+/** Leave the existing margins in place and extend only the sides a member crosses. */
+function growGroupFrame(group: CanvasNode, members: CanvasNode[]): Rect | null {
+  const bounds = boundsOf(members);
+  if (!bounds || containsRect(group, bounds)) return null;
+  const padded = groupFrame(members) ?? bounds;
+  const right = group.x + group.width;
+  const bottom = group.y + group.height;
+  const x = bounds.x < group.x ? padded.x : group.x;
+  const y = bounds.y < group.y ? padded.y : group.y;
+  return {
+    x, y,
+    width: (bounds.x + bounds.width > right ? padded.x + padded.width : right) - x,
+    height: (bounds.y + bounds.height > bottom ? padded.y + padded.height : bottom) - y,
   };
 }
 
@@ -141,7 +157,7 @@ function groupMembers(nodes: CanvasNode[], id: string): string[] {
   return nodes.filter(node => node.id !== id && visited.has(node.id)).map(node => node.id);
 }
 
-function fitGroups(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedIds: Iterable<string>, { quiet = false, movedIds = [] }: FitOptions = {}): CanvasNode[] {
+function fitGroups(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedIds: Iterable<string>, { quiet = false, movedIds = [], growMovedGroups = false }: FitOptions = {}): CanvasNode[] {
   if (quiet) return afterNodes;
   const changed: Set<string> = new Set(changedIds);
   if (!changed.size) return afterNodes;
@@ -151,16 +167,23 @@ function fitGroups(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedI
   const indexes: Map<string, number> = new Map(afterNodes.map((node, index) => [node.id, index]));
   const groups: Map<string, GroupFitState> = new Map();
   for (const group of afterNodes) {
-    if (group.type !== "group" || group.folio?.kind === "column" || changed.has(group.id) || !isRect(group)) continue;
+    if (group.type !== "group" || group.folio?.kind === "column" || !isRect(group)) continue;
+    const growOnly = growMovedGroups && changed.has(group.id);
+    if (changed.has(group.id) && !growOnly) continue;
     const original = (before.get(group.id) as CanvasNode);
+    const translated = growOnly && Boolean(original) && (original.x !== group.x || original.y !== group.y);
     const members: Set<string> = new Set();
     const excluded: Set<string> = new Set(groupExclusions(group));
-    let affected = false;
+    let affected = growOnly;
     for (const node of afterNodes) {
       const wasMember = memberOf(original, (before.get(node.id) as CanvasNode));
-      const isMember = changed.has(node.id)
+      // The translated frame can pick up a stationary card when it newly encloses the whole card.
+      // Measure before automatic growth so the extra margin cannot pick up a neighbour by itself.
+      const enclosedOnMove = translated && !changed.has(node.id) && geometricallyInside(group, node)
+        && containsRect(group, node) && !containsRect(original, node);
+      const isMember = !growOnly && changed.has(node.id)
         ? geometricallyInside(group, node) && (moved.has(node.id) || !excluded.has(node.id))
-        : wasMember;
+        : wasMember || enclosedOnMove;
       if (isMember) members.add(node.id);
       if (changed.has(node.id) && (wasMember || isMember)) affected = true;
     }
@@ -172,7 +195,7 @@ function fitGroups(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedI
         }
       }
     }
-    groups.set(group.id, { members, affected });
+    groups.set(group.id, { members, affected, growOnly, translated });
   }
 
   const visited: Set<string> = new Set();
@@ -189,13 +212,14 @@ function fitGroups(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedI
 
     const index = (indexes.get(id) as number);
     const node = afterNodes[index];
-    const frame = groupFrame([...group.members].map(member => afterNodes[(indexes.get(member) as number)]));
+    const members = [...group.members].map(member => afterNodes[(indexes.get(member) as number)]);
+    const frame = group.growOnly ? growGroupFrame(node, members) : groupFrame(members);
+    if (group.growOnly && !frame && !group.translated) return false;
     const dimensions: Record<string, number> = frame ? { ...frame }
-      : { width: Math.min(node.width, 200), height: Math.min(node.height, 100) };
+      : group.growOnly ? {} : { width: Math.min(node.width, 200), height: Math.min(node.height, 100) };
     const resized = Object.keys(dimensions).some(key => node[key] !== dimensions[key]);
     const fittedGroup = resized ? { ...node, ...dimensions } : node;
-    // A member can enlarge the frame past an unchanged neighbour. Keep that
-    // neighbour outside the group when the saved canvas is opened again.
+    // Persist exclusions for overlaps that did not qualify as membership, including overlaps due to growth.
     const excluded = afterNodes.filter(candidate => !group.members.has(candidate.id)
       && geometricallyInside(fittedGroup, candidate)).map(candidate => candidate.id);
     afterNodes[index] = withGroupExclusions(fittedGroup, excluded);

@@ -12,7 +12,7 @@ import {
 
 const IMPORTANCE_LABELS = (): Record<string,string> => ({ "": t("widget.none"), low: t("widget.low"), medium: t("widget.medium"), high: t("widget.high") });
 const COLOR_CHOICES = ["", "1", "2", "3", "4", "5", "6"];
-const COLOR_NAMES = () => [t("widget.noColor"), t("widget.red"), t("widget.orange"), t("widget.yellow"), t("widget.green"), t("widget.teal"), t("widget.purple")];
+const COLOR_NAMES = () => ["", t("widget.red"), t("widget.orange"), t("widget.yellow"), t("widget.green"), t("widget.teal"), t("widget.purple")];
 
 /**
  * Draws a calendar card into `body`. Besides the kanban toolkit (see kanban/view.ts), `ui` offers
@@ -191,9 +191,10 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     el.addEventListener("dblclick", (event) => {
       if (!ui.selected()) return;
       event.stopPropagation();
-      ui.closePanel();
-      if (item.note) noteEditor(el.closest(".folio-cal-cell"), item.note, false);
-      else ui.reveal(item.task.nodeId);
+      if (item.task) {
+        ui.closePanel();
+        ui.reveal(item.task.nodeId);
+      }
     });
     el.addEventListener("contextmenu", (event) => {
       event.preventDefault();
@@ -207,6 +208,8 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   function chip(parent: HTMLElement, item: CalendarItem, dayDate: string) {
     const el = ui.el(parent, "div", "folio-cal-chip");
     bindChip(el, item, () => dayDate);
+    spanEdge(el, item, "start");
+    spanEdge(el, item, "end");
   }
 
   const shortDate = (iso: string) => iso.slice(5);
@@ -220,7 +223,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   }
   function hideOriginalBars(key: string) {
     if (hiddenBars.length) return;
-    hiddenBars = [...grid.querySelectorAll<HTMLElement>(`.folio-cal-chip.is-span-bar[data-key="${CSS.escape(key)}"]`)];
+    hiddenBars = [...grid.querySelectorAll<HTMLElement>(`.folio-cal-chip[data-key="${CSS.escape(key)}"]`)];
     for (const bar of hiddenBars) bar.classList.add("is-drag-hidden");
   }
   function previewSpanBars(item: CalendarItem, startDate: string, endDate: string) {
@@ -269,27 +272,30 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
       const col = Math.max(span.startCol - 1, Math.min(span.endCol - 1, Math.floor(((event.clientX - rect.left) / rect.width) * weekDays.length)));
       return weekDays[col] || weekDays[span.startCol - 1];
     });
-    if (!span.continuesLeft) {
-      const left = ui.el(el, "span", "folio-cal-span-edge is-left");
-      left.dataset.edge = "start";
-      left.addEventListener("pointerdown", (event) => resizeSpanEdge(event, el, span.item, "start"));
-    }
-    if (!span.continuesRight) {
-      const right = ui.el(el, "span", "folio-cal-span-edge is-right");
-      right.dataset.edge = "end";
-      right.addEventListener("pointerdown", (event) => resizeSpanEdge(event, el, span.item, "end"));
-    }
+    if (!span.continuesLeft) spanEdge(el, span.item, "start");
+    if (!span.continuesRight) spanEdge(el, span.item, "end");
+  }
+
+  function spanEdge(el: HTMLElement, item: CalendarItem, edge: "start" | "end") {
+    const handle = ui.el(el, "span", `folio-cal-span-edge is-${edge === "start" ? "left" : "right"}`);
+    handle.dataset.edge = edge;
+    handle.addEventListener("pointerdown", (event) => resizeSpanEdge(event, el, item, edge));
+  }
+
+  function openItem(el: HTMLElement, item: CalendarItem) {
+    if (item.note) noteEditor(el, item.note, false);
+    else itemMenu(el, item);
   }
 
   function resizeSpanEdge(event: PointerEvent, el: HTMLElement, item: CalendarItem, edge: "start" | "end") {
     if (event.button !== 0 || !ui.selected()) return;
     event.stopPropagation();
     event.preventDefault();
-    const startX = event.clientX;
+    const { clientX: startX, clientY: startY } = event;
     let active = false;
     let over: HTMLElement | null = null;
     const move = (e: PointerEvent) => {
-      if (!active && Math.abs(e.clientX - startX) < 3) return;
+      if (!active && Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
       if (!active) {
         active = true;
         el.classList.add("is-resizing");
@@ -309,7 +315,11 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     };
     trackCardDrag(doc, ui.interactionSignal(), move, () => {
       const targetDate = over?.dataset.date;
-      if (!active || !targetDate || !isISO(targetDate)) return;
+      if (!active) {
+        openItem(el, item);
+        return;
+      }
+      if (!targetDate || !isISO(targetDate)) return;
       const rawStart = edge === "start" ? targetDate : item.date;
       const rawEnd = edge === "end" ? targetDate : (item.endDate || item.date);
       const [nextStart, nextEnd] = rawStart <= rawEnd ? [rawStart, rawEnd] : [rawEnd, rawStart];
@@ -331,7 +341,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     }, () => {
       clearPreview();
       el.classList.remove("is-resizing");
-    });
+    }, true);
   }
 
   function moveItem(item: CalendarItem, date: string, fromDate?: string) {
@@ -400,13 +410,13 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     };
     trackCardDrag(doc, ui.interactionSignal(), move, () => {
       if (dragging && over?.dataset.date) moveItem(item, over.dataset.date, dayDate);
-      else if (!dragging && item.task) itemMenu(el, item);
+      else if (!dragging) openItem(el, item);
     }, () => {
       over?.classList.remove("is-drop");
       clearPreview();
       ghost?.remove();
       el.classList.remove("is-dragging");
-    });
+    }, true);
   }
 
   function inlineInput(host: HTMLElement, value: string, label: string, done: (value:string)=>void) {
@@ -472,17 +482,17 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     return choice;
   }
 
-  function colorRow(drawer: HTMLElement, title: string, current: string|undefined, set: (value:string|undefined)=>void) {
+  function colorRow(drawer: HTMLElement, title: string, current: string|undefined, set: (value:string|undefined)=>void, resetLabel = t("widget.noColor")) {
     ui.el(drawer, "div", "folio-popover-label", title);
     const row = ui.el(drawer, "div", "folio-cal-colors");
     row.setAttribute("role", "group");
     row.setAttribute("aria-label", title);
+    const names = COLOR_NAMES();
     COLOR_CHOICES.forEach((value, i) => {
       const dot = ui.el(row, "button", "folio-cal-color");
       dot.type = "button";
       dot.dataset.value = value;
-      dot.setAttribute("aria-label", COLOR_NAMES()[i]);
-      dot.title = COLOR_NAMES()[i];
+      dot.setAttribute("aria-label", value ? names[i] : resetLabel);
       dot.setAttribute("aria-pressed", String((current || "") === value));
       if (value) dot.style.setProperty("--folio-dot", ui.presetColor(value));
       else dot.classList.add("is-none");
@@ -509,9 +519,9 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     });
   }
 
-  function noteEditor(cell: HTMLElement|null, note: CalendarNote, isNew: boolean) {
-    if (!cell) return;
-    ui.panel(`calendar-note-${note.id}`, isNew ? t("widget.addEntry") : t("widget.editEntry"), cell, (drawer) => {
+  function noteEditor(target: HTMLElement|null, note: CalendarNote, isNew: boolean) {
+    if (!target) return;
+    ui.panel(`calendar-note-${note.id}`, isNew ? t("widget.addEntry") : t("widget.editEntry"), target, (drawer) => {
       const draft = { ...note };
       const text = ui.control(ui.el(drawer, "textarea", "folio-cal-note-text"));
       text.rows = 3;
@@ -527,7 +537,12 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
       ui.el(endRow, "span", null, t("widget.endDate"));
       const endDate = ui.control(ui.el(endRow, "input"));
       endDate.type = "date";
-      endDate.value = isISO(draft.endDate) && (draft.endDate as string) > draft.date ? (draft.endDate as string) : "";
+      endDate.value = isISO(draft.endDate) && (draft.endDate as string) > draft.date ? draft.endDate as string : isNew ? "" : draft.date;
+      let previousStart = date.value;
+      date.addEventListener("change", () => {
+        if (endDate.value === previousStart) endDate.value = date.value;
+        previousStart = date.value;
+      });
       colorRow(drawer, t("widget.color"), draft.color, (value) => { draft.color = value; });
       importanceStrip(drawer, draft.importance, (value) => { draft.importance = value; });
       let doneBox: HTMLInputElement | null = null;
@@ -627,7 +642,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
           ui.closePanel();
           moveItem(item, date.value);
         });
-        menuAction(drawer, t("widget.edit"), "pencil", () => noteEditor(grid.querySelector(`[data-date="${note.date}"]`), note, false));
+        menuAction(drawer, t("widget.edit"), "pencil", () => noteEditor(el, note, false));
         menuAction(drawer, note.done ? t("widget.markAsIncomplete") : t("widget.markAsDone"), "check", () =>
           ui.change((folio) => { folio.notes = notesOf(folio).map((n) => (n.id === note.id ? withDone(n, !note.done) : n)); }));
         colorRow(drawer, t("widget.color"), note.color, (value) =>
@@ -650,18 +665,22 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
       ui.el(endRow, "span", null, t("widget.endDate"));
       const endInput = ui.control(ui.el(endRow, "input"));
       endInput.type = "date";
-      endInput.value = item.endDate || "";
+      endInput.value = item.endDate || item.date;
+      const style = { color: task.color, importance: item.importance };
+      colorRow(drawer, t("widget.color"), style.color, (value) => { style.color = value; }, t("widget.useSourceColor"));
+      importanceStrip(drawer, style.importance, (value) => { style.importance = value; });
+      let previousStart = startInput.value;
+      startInput.addEventListener("change", () => {
+        if (endInput.value === previousStart) endInput.value = startInput.value;
+        previousStart = startInput.value;
+      });
       const applyRange = () => {
         if (!isISO(startInput.value)) return;
         const endVal = isISO(endInput.value) ? endInput.value : null;
         ui.closePanel();
         const source = ui.nodes().find((n) => n.id === task.nodeId);
-        if (source) ui.patchNode(source.id, { text: setTaskDate(source.text, task.line, startInput.value, endVal) });
+        if (source) ui.patchNode(source.id, { text: setTaskDate(source.text, task.line, startInput.value, endVal, style) });
       };
-      startInput.addEventListener("change", () => {
-        if (isISO(startInput.value) && !endInput.value) applyRange();
-      });
-      endInput.addEventListener("change", applyRange);
       const actions = ui.el(drawer, "div", "folio-cal-actions");
       const clear = ui.el(actions, "button", "folio-cal-action is-danger", t("widget.clearDate"));
       clear.type = "button";

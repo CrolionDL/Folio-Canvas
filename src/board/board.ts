@@ -78,7 +78,6 @@ class Board {
   declare routes: ReturnType<typeof routeEdges>;
   declare life: AbortController;
   declare activeEdge: string | null;
-  declare zoomLinesTimer?: number;
   declare penMode: boolean;
   declare connecting: boolean;
   declare pen: { mode: string; color: string; width: number; };
@@ -133,16 +132,15 @@ class Board {
   declare liveZoomed?: boolean;
   declare appliedZoom?: number;
   declare transientText?: { id: string; depth: number } | null;
-  declare renderedZoom?: number;
   declare routedKey?: string | null;
   declare routedNodes?: CanvasNode[];
   declare routedData?: CanvasData;
-  declare routedZoom?: number;
   declare routedDuringGesture?: boolean;
   declare gesture?: boolean;
+  cardDraggedInClickSeries = false;
   declare endGesture?: (() => void) | null;
   declare hoverPort?: Connection | null;
-  declare placement?: { kind: string; anchor: HTMLButtonElement; fields: CardFields; } | null;
+  declare placement?: { kind: string; anchor: HTMLElement; fields: CardFields; } | null;
   declare columnPlusSlot?: { index: number; y: number; preceding: number; column: CanvasNode; } | null;
   declare connectionStart?: Connection | null;
   declare penSketch?: string | null;
@@ -161,7 +159,6 @@ class Board {
     this.routes = new Map();
     this.life = new this.dom.defaultView.AbortController();
     this.activeEdge = null;
-    this.zoomLinesTimer = undefined;
     this.penMode = false;
     this.connecting = false;
     this.pen = { mode: "pen", color: this.prefs.cardDefaults?.drawing?.ink ?? "", width: 4 };
@@ -295,8 +292,12 @@ class Board {
       e.preventDefault();
       e.stopPropagation();
     }, { capture: true });
+    this.bind(this.stage, "mousedown", (e) => {
+      // MouseEvent.detail identifies the start of a new native click series.
+      if (e.button === 0 && e.detail === 1) this.cardDraggedInClickSeries = false;
+    }, { capture: true });
     this.bind(this.stage, "dblclick", (e) => {
-      if (this.connecting || this.connectionClick || this.penMode || this.placement) {
+      if (this.cardDraggedInClickSeries || this.connecting || this.connectionClick || this.penMode || this.placement) {
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -665,7 +666,9 @@ class Board {
   }
   /** A board coordinate on the grid when snapping is on. */
   snap(value: number) {
-    return this.prefs.snap ? Math.round(value / this.gridSize) * this.gridSize : value;
+    if (!this.prefs.snap) return value;
+    const pitch = this.prefs.grid === "none" ? this.gridSize : camera.visibleGridPitch(this);
+    return Math.round(value / pitch) * pitch;
   }
   paintGrid() {
     return camera.paintGrid(this);
@@ -677,9 +680,8 @@ class Board {
     return camera.transform(this);
   }
   /**
-   * `--fc-zoom` is inherited by every card, so changing it restyles the whole board, and edges
-   * are redrawn for the new zoom. A lone zoom step applies both at once; during a burst of steps
-   * (wheel, pinch) they wait until the zoom settles.
+   * `--fc-zoom` is inherited by every card, so changing it restyles the whole board.
+   * During a wheel or pinch burst, most elements wait until the zoom settles.
    */
   scheduleZoomStyles() {
     const clock = this.dom.defaultView.performance;
@@ -834,7 +836,7 @@ class Board {
         el.dataset.label = t("board.releaseToMergeIntoNote");
         el.dataset.id = n.id;
         const body = el.createDiv({ cls: "fc-card" });
-        this.mountResizeHandles(el, n.id);
+        if (n.type !== "group" || n.folio?.kind === "column") this.mountResizeHandles(el, n.id);
         item = { el, body, node: { ...n }, ctrl: null, key: null };
         this.items.set(n.id, item);
         el.addEventListener("pointerdown", (e) => {
@@ -882,7 +884,7 @@ class Board {
       }
       item.el.classList.toggle("is-picked", this.selected.has(n.id));
       item.el.classList.toggle("fc-group", n.type === "group");
-      // Layers: groups at the back, containers above them, cards on top (see .fc-frame in board.css).
+      // The frame classes let group outlines and titles paint above their contents.
       item.el.classList.toggle("fc-column-frame", n.type === "group" && n.folio?.kind === "column");
       item.el.classList.toggle("fc-mindmap-frame", n.folio?.kind === "mindmap");
       item.el.style.removeProperty("translate");
@@ -1133,8 +1135,14 @@ class Board {
   fitToText(id: string, side: string) {
     return sizing.fitToText(this, id, side);
   }
+  pickedGroup() {
+    if (this.selected.size !== 1) return undefined;
+    const node = this.items.get([...this.selected][0])?.node;
+    return node?.type === "group" && node.folio?.kind !== "column" ? node : undefined;
+  }
   positionResizeFrame() {
-    const bounds = this.selected.size > 1 && extent(this.selectionRoots());
+    const group = this.pickedGroup();
+    const bounds = group ? extent([group]) : this.selected.size > 1 && extent(this.selectionRoots());
     this.resizeFrame.hidden = !bounds || this.gesture || this.penMode || this.connecting;
     if (bounds) this.paintBounds(this.resizeFrame, { x: bounds.x, y: bounds.y, width: bounds.w, height: bounds.h });
     this.positionConnectDots();
@@ -1191,7 +1199,7 @@ class Board {
     const size = Number(this.prefs.fontSize);
     return size >= 8 && size <= 144 && size !== 16 ? { kind, fontSize: size } : { kind };
   }
-  startPlacement(kind: string, label: string, anchor: HTMLButtonElement, drag: boolean = false) {
+  startPlacement(kind: string, label: string, anchor: HTMLElement, drag: boolean = false) {
     const same = this.placement?.kind === kind;
     this.stopPlacement();
     if (same && !drag) return;
@@ -1221,10 +1229,8 @@ class Board {
       this.placePreview.hidden = true;
       return;
     }
-    const p = this.point(e);
-    this.paintBounds(this.placePreview, {
-      ...fields, x: p.x - fields.width / 2, y: p.y - fields.height / 2,
-    });
+    const corner = creation.placementCorner(this, this.point(e), fields);
+    this.paintBounds(this.placePreview, { ...fields, ...corner });
     this.placePreview.hidden = false;
   }
   columnSlot(e: MouseEvent) {
@@ -1470,7 +1476,7 @@ class Board {
         n.x += dx * step;
         n.y += dy * step;
       }
-      fitGroups(this.nodes, draft.nodes, ids, { movedIds: ids });
+      fitGroups(this.nodes, draft.nodes, ids, { movedIds: ids, growMovedGroups: true });
     });
   }
   ungroup() {
@@ -1699,22 +1705,23 @@ class Board {
   toolHidden(kind: string) {
     return (Array.isArray(this.prefs.hiddenTools) ? this.prefs.hiddenTools : MORE_TOOLS).includes(kind);
   }
-  /** A creation tool chosen from a menu: a card at the centre of the view, or the picker it needs. */
-  createFromTool(kind: string) {
+  /** Run a creation tool from the rail or its More menu. */
+  createFromTool(kind: string, placement?: { label: string; anchor: HTMLElement }) {
     if (kind === "file") return this.pickVaultFile().then(path => path && this.addFileReference(path));
     if (kind === "link") return this.askLink();
-    this.add(kind);
+    if (placement) this.startPlacement(kind, placement.label, placement.anchor);
+    else this.add(kind);
   }
-  menuChoice(parent: HTMLElement, label: string, run: ()=>boolean|void|Promise<void>, icon: string|null = null) {
+  menuChoice(parent: HTMLElement, label: string, run: (event: MouseEvent)=>boolean|void|Promise<void>, icon: string|null = null) {
     const button = parent.createEl("button", { type: "button", cls: "fc-menu-choice" });
     if (icon) {
       button.classList.add("has-icon");
       toolIcon(button, icon);
     }
     button.createSpan({ text: label });
-    button.onclick = () => {
+    button.onclick = (event) => {
       this.closePopover(true);
-      void run();
+      void run(event);
     };
     return button;
   }
@@ -1782,7 +1789,6 @@ class Board {
     this.finishCrop(false);
     this.closeViewer();
     window.clearTimeout(this.zoomTimer);
-    window.clearTimeout(this.zoomLinesTimer);
     this.life.abort();
     this.closeToolMenus();
     this.endGesture?.();

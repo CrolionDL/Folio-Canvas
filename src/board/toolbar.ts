@@ -72,9 +72,7 @@ export function mountToolbar(board: Board) {
     const picks = kind === "file" || kind === "link";
     const button = board.addTool(create, {
       label, icon, compact: true, run: (anchor, e) => {
-        if (picks) void board.createFromTool(kind);
-        else if (e?.detail) board.startPlacement(kind, label, anchor);
-        else board.add(kind);
+        void board.createFromTool(kind, e?.detail ? { label, anchor } : undefined);
       },
     });
     creationButtons.set(kind, button);
@@ -432,9 +430,17 @@ export function positionPopover(board: Board) {
   const rail = anchor?.closest(".fc-tools, .fc-pen-dock") && (board.toolbar.dataset.side || "right");
   const target = anchor || (x !== undefined && y !== undefined && { left: x, top: y, bottom: y });
   if (!target) return board.closePopover();
-  positionPopup(el, target, {
-    within: board.host, relativeTo: board.host,
-    side: rail ? { right: "left", left: "right", top: "below", bottom: "above" }[(rail as import("../types/canvas.ts").Side)] : "below",
-    gap: anchor ? 6 : 0,
-  });
+  const context = anchor?.closest(".fc-context-tools");
+  const selection = context && extent(board.selectionRoots());
+  const stage = board.stage.getBoundingClientRect();
+  const { x: panX, y: panY, z } = board.camera;
+  const avoid = selection ? {
+    left: stage.left + panX + selection.x * z,
+    right: stage.left + panX + (selection.x + selection.w) * z,
+    top: stage.top + panY + selection.y * z,
+    bottom: stage.top + panY + (selection.y + selection.h) * z,
+  } : undefined;
+  const side = rail ? { right: "left", left: "right", top: "below", bottom: "above" }[(rail as import("../types/canvas.ts").Side)]
+    : avoid && (anchor?.getBoundingClientRect().top ?? Infinity) < avoid.top ? "above" : "below";
+  positionPopup(el, target, { within: board.host, relativeTo: board.host, side, avoid, gap: anchor ? 6 : 0 });
 }

@@ -31,7 +31,7 @@ export function arrange(board: Board, distribute: boolean, axis: "x" | "y", frac
       const delta = deltas.get(n.id);
       if (delta !== undefined) n[axis] += delta;
     }
-    fitGroups(board.nodes, d.nodes, deltas.keys());
+    fitGroups(board.nodes, d.nodes, deltas.keys(), { growMovedGroups: true });
   });
 }
 
@@ -83,7 +83,7 @@ export function arrangeBy(board: Board, command: string) {
       const lifted = raise.map((id) => draft.nodes.find((n) => n.id === id)).filter(n => n !== undefined);
       draft.nodes = [...draft.nodes.filter((n) => !raise.includes(n.id)), ...lifted];
     }
-    fitGroups(board.nodes, draft.nodes, deltas.keys(), { movedIds: deltas.keys() });
+    fitGroups(board.nodes, draft.nodes, deltas.keys(), { movedIds: deltas.keys(), growMovedGroups: true });
   });
 }
 
@@ -135,6 +135,6 @@ export function packSelection(board: Board, direction: string) {
       n.x += d.x;
       n.y += d.y;
     }
-    fitGroups(board.nodes, draft.nodes, deltas.keys(), { movedIds: deltas.keys() });
+    fitGroups(board.nodes, draft.nodes, deltas.keys(), { movedIds: deltas.keys(), growMovedGroups: true });
   });
 }

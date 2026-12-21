@@ -10,16 +10,13 @@ import {
 
 export function lines(board: Board, nodes: CanvasNode[], moved: Set<string>|null) {
   const edges = allEdges(board.data);
-  board.renderedZoom = board.camera.z;
   // Reuse settled paths when selection changes; camera translation only moves the world.
   if (
     nodes !== board.routedNodes ||
-    board.routedZoom !== board.camera.z ||
     board.routedData !== board.data ||
     board.routedDuringGesture !== board.gesture
   ) {
     const options: Parameters<typeof routeEdges>[3] = {
-      zoom: board.camera.z,
       optimize: !board.gesture,
       topicRect: (node, topicId) => board.topicRect(node, topicId),
     };
@@ -35,13 +32,12 @@ export function lines(board: Board, nodes: CanvasNode[], moved: Set<string>|null
       board.routes = routes;
       board.routedKey = null;
     } else {
-      const key = board.gesture ? null : routingKey(nodes, edges, board.camera.z);
+      const key = board.gesture ? null : routingKey(nodes, edges);
       if (!key || key !== board.routedKey) board.routes = routeEdges(nodes, edges, board.routes, options);
       board.routedKey = key;
     }
     board.routedNodes = nodes;
     board.routedData = board.data;
-    board.routedZoom = board.camera.z;
     board.routedDuringGesture = board.gesture;
   }
   board.paintEdges(edges);
@@ -83,7 +79,7 @@ export function drawEdgeHandles(board: Board, e: CanvasEdge, r: Route) {
   const preview = (edge: CanvasEdge) => {
     const nodes = [endNode(edge, "from"), endNode(edge, "to")]
       .map((id) => id ? board.items.get(id)?.node : undefined).filter(node => node !== undefined);
-    const route = routeEdges(nodes, [edge], undefined, { zoom: z, topicRect: (n, t) => board.topicRect(n, t) }).get(edge.id);
+    const route = routeEdges(nodes, [edge], undefined, { topicRect: (n, t) => board.topicRect(n, t) }).get(edge.id);
     if (route) board.connectionPreview.setAttribute("d", route.d);
     return route;
   };
@@ -205,8 +201,7 @@ export function paintEdges(board: Board, edges: CanvasEdge[]) {
         return [isTo ? r.x2 : r.x1, isTo ? r.y2 : r.y1, a];
       });
     const width = e.folio?.width || 2;
-    // Arrowheads are drawn with the line's own width, at a screen size that follows the width
-    // (the zoom is undone in CSS, so zooming does not redraw them).
+    // Arrowheads stay legible at normal zoom and shrink with crowded ports at low zoom.
     const head = 6 + width * 2.2;
     const look = [r.d, color, width, e.folio?.dash ? 1 : 0, JSON.stringify(ends), e.label || "", r.labelX, r.labelY].join("|");
     let entry = cache.get(e.id);
@@ -225,7 +220,7 @@ export function paintEdges(board: Board, edges: CanvasEdge[]) {
       for (const [x, y, a] of ends)
         g.append(svg(board.dom, "path", {
           d: `M ${-head} ${-head * 0.52} L 0 0 L ${-head} ${head * 0.52}`,
-          style: `transform: translate(${x}px, ${y}px) rotate(${a}deg) scale(calc(1 / var(--fc-zoom, 1)))`,
+          style: `transform: translate(${x}px, ${y}px) rotate(${a}deg) scale(var(--fc-arrow-scale, 1)); stroke-width: calc(${width}px * var(--fc-arrow-stroke-scale, 1))`,
           stroke: color, "stroke-width": width, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round",
           "vector-effect": "non-scaling-stroke", "pointer-events": "none", class: "fc-edge-head",
         }));
@@ -479,7 +474,6 @@ export function updateConnection(board: Board, e: PointerEvent) {
   const edge = board.connectionEdge("preview", board.connectionStart, target || { free: true, point: board.point(e) });
   const nodes = [board.connectionStart.id, target?.id].map(id => id ? board.items.get(id)?.node : undefined).filter(node => node !== undefined);
   const preview = routeEdges(nodes, [edge], undefined, {
-    zoom: board.camera.z,
     topicRect: (node, id) => board.topicRect(node, id),
   }).get(edge.id);
   if (preview) board.connectionPreview.setAttribute("d", preview.d);

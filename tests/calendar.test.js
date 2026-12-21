@@ -141,6 +141,23 @@ test('Folio task model parses @ dates, ranges, legacy emoji and skips code', () 
   );
 });
 
+test('task styling survives date moves, line insertion and clearing a style override', () => {
+  const legacy = '- [x] Review 📅  2026-12-19 ⏫';
+  const styled = cal.setTaskDate(legacy, 0, '2026-12-19', '2026-12-19', { color: '3', importance: 'high' });
+  assert.equal(styled, '- [x] Review 📅  2026-12-19{color=3,priority=high} ⏫');
+  const source = { id: 'source', type: 'text', text: '- [ ] Other @2026-12-15\n' + styled, color: '2' };
+  const items = cal.datedTasks(source);
+  assert.deepEqual(items.map(({ color, importance, label, done }) => [color, importance, label, done]), [
+    ['2', undefined, 'Other', false], ['3', 'high', 'Review ⏫', true],
+  ]);
+  const shifted = cal.moveTaskDate(source.text, 1, '2026-12-20');
+  assert.equal(shifted.split('\n')[1], '- [x] Review 📅 2026-12-20{color=3,priority=high} ⏫');
+  const reset = cal.setTaskDate(shifted, 1, '2026-12-20', null, { importance: 'medium' });
+  assert.deepEqual(cal.datedTasks({ ...source, text: reset }).map(item => [item.color, item.importance]), [
+    ['2', undefined], ['2', 'medium'],
+  ]);
+});
+
 test('projectCalendarDays projects multi-day spans with labels on start and Mondays', () => {
   const days = cal.visibleDays('2026-12-15', 'month');
   // 2026-12-18 is Friday, 2026-12-21 is Monday, 2026-12-22 is Tuesday.

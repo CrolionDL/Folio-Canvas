@@ -1233,6 +1233,11 @@ body.theme-dark,
   box-shadow: 0 0 0 1px var(--background-modifier-border), 0 8px 22px rgb(0 0 0 / 14%);
 }
 .folio-cal-chip {
+  --folio-chip-tint: 16%;
+  position: relative;
+  box-sizing: border-box;
+  height: 18px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1240,12 +1245,16 @@ body.theme-dark,
   padding: 1px 6px;
   border-left: 2px solid var(--folio-chip-color, var(--interactive-accent));
   border-radius: 4px;
-  background: color-mix(in srgb, var(--folio-chip-color, var(--interactive-accent)) 16%, var(--background-primary));
+  background: color-mix(in srgb, var(--folio-chip-color, var(--interactive-accent)) var(--folio-chip-tint), var(--background-primary));
   color: var(--text-normal);
   font-size: 11px;
   line-height: 1.45;
 }
+.folio-cal-chip[hidden] { display: none; }
 .folio-card[data-selected='true'] .folio-cal-chip { cursor: grab; }
+.folio-card[data-selected='true'] .folio-cal-chip:not(.is-dragging, .is-drag-hidden, .is-span-preview-bar):hover {
+  --folio-chip-tint: 30%;
+}
 .folio-cal-chip.is-dragging { opacity: 0.35; }
 .folio-cal-chip.is-done { opacity: 0.55; }
 .folio-cal-chip.is-done .folio-cal-chip-label { text-decoration: line-through; }
@@ -1257,16 +1266,12 @@ body.theme-dark,
 .folio-cal-chip .folio-cal-check { --checkbox-size: 12px; flex: none; width: var(--checkbox-size); height: var(--checkbox-size); margin: 0; cursor: pointer; }
 .folio-cal-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folio-cal-chip.is-span-bar {
-  position: relative;
-  box-sizing: border-box;
-  height: 19px;
+  --folio-chip-tint: 22%;
   margin: 0 3px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--folio-chip-color, var(--interactive-accent)) 22%, var(--background-primary));
   pointer-events: auto;
 }
-.folio-cal-chip.is-span-bar.is-resizing { opacity: 0.72; }
-.folio-cal-chip.is-span-bar.is-drag-hidden { opacity: 0; pointer-events: none; }
+.folio-cal-chip.is-resizing { opacity: 0.72; }
+.folio-cal-chip.is-drag-hidden { opacity: 0; pointer-events: none; }
 .folio-cal-chip.is-span-preview-bar {
   z-index: 4;
   background: color-mix(in srgb, var(--folio-chip-color, var(--interactive-accent)) 30%, var(--background-primary));
@@ -1280,7 +1285,9 @@ body.theme-dark,
   width: 7px;
   z-index: 2;
   cursor: ew-resize;
+  pointer-events: none;
 }
+.folio-card[data-selected='true'] .folio-cal-span-edge { pointer-events: auto; }
 .folio-cal-span-edge.is-left { left: -2px; border-radius: 4px 0 0 4px; }
 .folio-cal-span-edge.is-right { right: -2px; border-radius: 0 4px 4px 0; }
 .folio-cal-span-edge::after {
@@ -1296,8 +1303,8 @@ body.theme-dark,
 }
 .folio-cal-span-edge.is-left::after { left: 2px; }
 .folio-cal-span-edge.is-right::after { right: 2px; }
-.folio-card[data-selected='true'] .folio-cal-chip.is-span-bar:hover .folio-cal-span-edge::after,
-.folio-cal-chip.is-span-bar.is-resizing .folio-cal-span-edge::after { opacity: 0.75; }
+.folio-card[data-selected='true'] .folio-cal-chip:hover .folio-cal-span-edge::after,
+.folio-cal-chip.is-resizing .folio-cal-span-edge::after { opacity: 0.75; }
 .folio-cal-chip.is-span-bar[data-cont-left='true'] {
   margin-left: 0;
   border-left: 0;

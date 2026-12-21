@@ -40,6 +40,39 @@ test("group membership follows a mind-map root and includes nested groups and co
   assert.equal(nodeAt(nodes, 210, 210).id, "outer");
 });
 
+test("moving nested groups grows the crossed sides and excludes a neighbour covered by the new margin", () => {
+  const outer = group("outer", 100, 30, 400, 250);
+  const inner = group("inner", 105, 70, 220, 150);
+  const member = rect("member", 76, 90, 150, 70);
+  const neighbour = rect("neighbour", 25, 100, 60, 50);
+  const before = [outer, inner, member, neighbour];
+  const moved = ["outer", "inner", "member"];
+  const after = before.map(node => moved.includes(node.id) ? { ...node, x: node.x + 20 } : node);
+  fitGroups(before, after, moved, { movedIds: moved, growMovedGroups: true });
+  assert.deepEqual(dimensions(after[0]), [48, 30, 472, 250]);
+  assert.deepEqual(dimensions(after[1]), [72, 70, 273, 150]);
+  assert.equal(after[3], neighbour);
+  assert.deepEqual(groupMembers(structuredClone(after), "outer"), ["inner", "member"]);
+  assert.deepEqual(after[0].folio.groupExclusions, ["neighbour"]);
+});
+
+test("moving a group admits a newly enclosed neighbour and retains exclusions for partial overlaps", () => {
+  const frame = { ...group("group", 80, 0, 524, 269),
+    folio: { groupExclusions: ["near", "other"], future: true } };
+  const member = rect("member", 104, 24, 380, 185);
+  const near = rect("near", 565, 115, 300, 145);
+  const partial = rect("partial", 860, 35, 80, 70);
+  const other = rect("other", 400, 100, 60, 40);
+  const before = [frame, member, near, partial, other];
+  const moved = ["group", "member"];
+  const after = before.map(node => moved.includes(node.id) ? { ...node, x: node.x + 300 } : node);
+  fitGroups(before, after, moved, { movedIds: moved, growMovedGroups: true });
+  assert.deepEqual(dimensions(after[0]), [380, 0, 524, 269]);
+  assert.deepEqual(after[0].folio, { groupExclusions: ["partial", "other"], future: true });
+  assert.deepEqual(groupMembers(JSON.parse(JSON.stringify(after)), frame.id), ["member", "near"]);
+  assert.equal(after[2], near);
+});
+
 test("fitting a changed mind-map keeps nearby unchanged cards outside the group calculation", () => {
   const originalGroup = group("g", 0, 0, 100, 100);
   const map = rect("m", 40, 40, 30, 20, { folio: { kind: "mindmap", ox: 5, oy: 5 } });
@@ -158,6 +191,21 @@ test("ports align within 48 screen pixels and retain explicitly bent geometry", 
   const corner = fixed.d.match(/^M 100 50 L (\S+) (\S+) L 300 90$/);
   assert.ok(corner, fixed.d);
   assert.ok(Math.abs(Math.hypot(Number(corner[1]) - 200, Number(corner[2]) - 70) - 70) < 0.01);
+});
+
+test("nearby top edges line up across unequal card heights without moving manual endpoints", () => {
+  const nodes = [rect("a", 0, 0, 220, 100), rect("b", 250, 5, 220, 350)];
+  for (const style of ["elbow", "curve", "straight"]) {
+    const link = edge("e", "a", "b", { folio: { route: style } });
+    const route = routeEdges(nodes, [link]).get("e");
+    assert.deepEqual([route.fromSide, route.toSide], ["right", "left"]);
+    assert.ok(route.samples.every(point => Math.abs(point.y - 100) < 1e-9), route.d);
+  }
+  const manual = edge("e", "a", "b", { fromSide: "right", toSide: "left", folio: {
+    route: "elbow", autoRoute: false, fromT: 0.4, toT: 0.6,
+  } });
+  const route = routeEdges(nodes, [manual]).get("e");
+  assert.deepEqual([route.y1, route.y2], [40, 215]);
 });
 
 test("free endpoints and dangling native references are handled without rewriting edges", () => {

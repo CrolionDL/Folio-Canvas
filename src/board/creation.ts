@@ -194,15 +194,20 @@ function settleNewTable(board: Board, id: string) {
   void board.world.ownerDocument.fonts?.ready.then(() => win?.requestAnimationFrame(settle));
 }
 
+/** The ghost and the inserted card use the same top-left grid position. */
+export function placementCorner(board: Board, center: Point, size: { width: number; height: number }) {
+  return {
+    x: board.snap(Math.round(center.x - size.width / 2)),
+    y: board.snap(Math.round(center.y - size.height / 2)),
+  };
+}
+
 export function insertCard(board: Board, n: CanvasNode, select: boolean, center?: Point, options: { maxWidth?: number } = {}) {
   const { id } = n;
   const isTable = n.folio?.kind === "table";
   // Wider than its cells' unwrapped width it never is; past the limit its cells wrap.
   if (isTable) Object.assign(n, measureTable(board.world, n, options.maxWidth ?? Math.max(n.width, MAX_FIT_WIDTH)));
-  if (center) {
-    n.x = board.snap(Math.round(center.x - n.width / 2));
-    n.y = board.snap(Math.round(center.y - n.height / 2));
-  }
+  if (center) Object.assign(n, placementCorner(board, center, n));
   board.commit((d) => {
     (d.nodes ??= []).push(n);
     fitGroups(board.nodes, d.nodes, new Set([id]));

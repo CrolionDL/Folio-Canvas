@@ -655,6 +655,77 @@ async function exerciseBoard() {
     equal(session.doc.data.nodes, initial.nodes, "undo did not restore group geometry");
   });
 
+  await scenario("moving a group wraps its protruding member and leaves the overlapping neighbour outside", () => {
+    const { board, session } = mount({
+      nodes: [
+        group("group", 150, 175, 460, 215, "Group"),
+        note("member", 110, 145, "Member", { width: 380, height: 185 }),
+        note("neighbour", 60, 195, "Neighbour", { width: 160, height: 90 }),
+      ], edges: [],
+    });
+    board.camera = { x: 0, y: 0, z: 1 };
+    board.transform();
+    const original = session.doc.source;
+    const start = point(frame("group").querySelector(".folio-group-title"));
+    const end = { x: start.x + 40, y: start.y };
+    const move = () => {
+      pointer("pointerdown", start);
+      pointer("pointermove", end);
+      equal(frame("group").getBoundingClientRect().width, 524, "group preview did not grow around the member");
+      equal(session.doc.source, original, "preview wrote to the canvas");
+    };
+    move();
+    document.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: 1 }));
+    equal(frame("group").getBoundingClientRect().width, 460, "cancel did not restore the old frame");
+    move();
+    pointer("pointerup", end);
+    const g = findNode("group");
+    equal([g.x, g.y, g.width, g.height], [126, 121, 524, 269], "saved group did not wrap its protruding member");
+    equal([findNode("member").x, findNode("neighbour").x], [150, 60], "the drag moved the wrong cards");
+    equal([...board.expanded(["group"])].sort(), ["group", "member"], "the enlarged group absorbed its neighbour");
+    equal(session.doc.undoStack.length, 1, "group movement and growth used separate undo steps");
+    board.history(false);
+    equal(session.doc.source, original, "undo did not restore the original canvas");
+    board.select(["group"]);
+    board.nudge([1, 0], 10);
+    equal([findNode("group").x, findNode("group").width, findNode("member").x], [96, 524, 120],
+      "keyboard movement did not wrap the same members");
+  });
+
+  await scenario("dropping a group around its excluded neighbour joins it on the next drag", () => {
+    const existing = group("group", 80, 80, 524, 269, "Group");
+    existing.folio = { groupExclusions: ["near"] };
+    const { board, session } = mount({
+      nodes: [
+        existing,
+        note("member", 104, 104, "Member", { width: 380, height: 185 }),
+        note("near", 565, 195, "Neighbour", { width: 300, height: 145 }),
+      ], edges: [],
+    });
+    board.camera = { x: 0, y: 0, z: 1 };
+    board.transform();
+    const drag = (dx) => {
+      const start = point(frame("group").querySelector(".folio-group-title"));
+      const end = { x: start.x + dx, y: start.y };
+      pointer("pointerdown", start);
+      pointer("pointermove", end);
+      pointer("pointerup", end);
+    };
+    const original = session.doc.source;
+    drag(200);
+    equal([...board.expanded(["group"])].sort(), ["group", "member"], "a partly covered neighbour was admitted");
+    drag(100);
+    equal(findNode("near").x, 565, "the neighbour moved before it was admitted");
+    equal([...board.expanded(["group"])].sort(), ["group", "member", "near"], "a fully covered neighbour stayed excluded");
+    drag(40);
+    equal(findNode("near").x, 605, "the admitted neighbour did not move with its group");
+    board.history(false);
+    board.history(false);
+    equal([...board.expanded(["group"])].sort(), ["group", "member"], "undo did not restore the exclusion");
+    board.history(false);
+    equal(session.doc.source, original, "undo did not restore the original group");
+  });
+
   await scenario("empty stage spreadsheet paste creates an editable native text table", async () => {
     const { board, stage, session, scheduled, getDisk } = mount({ nodes: [], edges: [] });
     board.prefs.cardDefaults = {table:{initial:{rows:9,columns:5,columnWidth:160}}};
@@ -800,7 +871,10 @@ async function exerciseBoard() {
       const panel = document.querySelector(".folio-card-popover,.fc-tool-popover");
       const a = trigger.getBoundingClientRect();
       const b = panel.getBoundingClientRect();
-      check(Math.min(Math.abs(b.top - a.bottom), Math.abs(a.top - b.bottom)) <= 7, "panel opened away from " + label);
+      const adjacent = Math.min(Math.abs(b.top - a.bottom), Math.abs(a.top - b.bottom)) <= 7;
+      const card = frame("text").getBoundingClientRect();
+      const outside = b.right <= card.left || b.left >= card.right || b.bottom <= card.top || b.top >= card.bottom;
+      check(adjacent || outside, "panel opened away from " + label);
       key("Escape");
     }
     active.stage.focus();
@@ -831,8 +905,7 @@ async function exerciseBoard() {
     equal(rail.slice(rail.indexOf(ui("脑图", "Mind map")), rail.indexOf(ui("脑图", "Mind map")) + 4), [ui("脑图", "Mind map"), ui("看板", "Kanban"), ui("日历", "Calendar"), ui("容器", "Container")], "container order is wrong");
     check(!rail.includes(ui("色卡", "Color swatch")), "色卡 is still on the rail instead of in 更多");
     check(host.querySelector(`.fc-tools [aria-label="${ui("容器", "Container")}"] svg path`), "container is missing its divider icon");
-    host.querySelector(`.fc-tools [aria-label="${ui("更多", "More")}"]`).click();
-    [...host.querySelectorAll(".fc-menu-choice")].find(el => el.textContent === ui("便签", "Sticky note")).click();
+    moreTool(ui("便签", "Sticky note"));
     const sticky = frame(selectedIds()[0]).querySelector(".folio-card-sticky");
     check(getComputedStyle(sticky).boxShadow !== "none", "sticky note has no paper shadow");
     key("Enter");
@@ -932,7 +1005,7 @@ async function exerciseBoard() {
       note("m2", 220, 180, "二"),
       { id: "t", type: "text", x: 700, y: 0, width: 400, height: 300, text: "| 列一 | 列二 |\n| --- | --- |\n| a | b |", folio: { kind: "table" } },
     ], edges: [] });
-    const edge = (id, side) => frame(id).querySelector('.fc-resize[data-side="' + side + '"]')
+    const edge = (id, side) => (id === "g" ? board.resizeFrame : frame(id)).querySelector('.fc-resize[data-side="' + side + '"]')
       .dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
     board.select(["g"]);
     edge("g", "se");
@@ -2747,8 +2820,10 @@ async function exerciseBoard() {
     equal(task?.textContent, "交稿", "the dated to-do from the checklist is not on its day");
     task.querySelector(".folio-cal-check").click();
     equal(findNode("l").text, "- [ ] 联系嘉宾\n- [x] 交稿 📅 " + today, "ticking the dated to-do did not change its source card");
-    // The tick redrew the calendar; find today's cell again.
-    host.querySelector('.folio-cal-cell[data-date="' + today + '"]').dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    // The tick redrew the calendar; a fresh click series starts on today's cell.
+    const todayCell = host.querySelector('.folio-cal-cell[data-date="' + today + '"]');
+    todayCell.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, detail: 1 }));
+    todayCell.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, button: 0, detail: 2 }));
     const note = host.querySelector(".folio-cal-note-text");
     check(note, "double-clicking a day opened no note editor");
     note.value = "选题会";
@@ -2823,6 +2898,12 @@ async function exerciseBoard() {
     const head = group().querySelector(".fc-edge-head");
     check(head && head.getAttribute("stroke-width") === "4" && head.getAttribute("vector-effect") === "non-scaling-stroke",
       "the arrowhead is not drawn with the line's width");
+    const normalCamera = { ...board.camera };
+    board.camera.z = 0.2;
+    board.transform();
+    check(parseFloat(getComputedStyle(head).strokeWidth) < 2, "arrow stroke did not shrink live at low zoom");
+    board.camera = normalCamera;
+    board.transform();
     const text = group().querySelector("text");
     equal(text.getAttribute("text-anchor"), "middle", "the label is not centred on the line");
     board.select([], "ab");
@@ -2853,7 +2934,7 @@ async function exerciseBoard() {
     equal(session.doc.data.edges[0].folio.labelT, undefined, "moving the label was not one undo step");
   });
 
-  await scenario("edges keep their elements across unrelated redraws and reroute once zoom settles", async () => {
+  await scenario("edges keep their paths and elements across unrelated redraws and zoom", async () => {
     const { board, session } = mount({
       nodes: [note("a", 0, 0, "Alpha"), note("b", 400, 0, "Beta"), note("c", 0, 300, "Gamma"), group("g", -40, 500, 300, 200, "Frame")],
       edges: [{ id: "ab", fromNode: "a", toNode: "b" }, { id: "ac", fromNode: "a", toNode: "c", label: "down" }],
@@ -2868,20 +2949,39 @@ async function exerciseBoard() {
     check(edgeGroup("ab") === ab && edgeGroup("ac") === ac, "selecting a card rebuilt unchanged edges");
     board.patch("b", { y: 120 });
     check(edgeGroup("ab") !== ab && edgeGroup("ac") === ac, "moving a card did not redraw only its edge");
-    // A burst of zoom steps defers the zoom style and the rerouting until it rests.
-    const before = board.renderedZoom;
+    const moved = edgeGroup("ab");
+    const before = board.routes;
     for (let i = 0; i < 4; i++) board.zoomBy(1.1);
-    check(board.renderedZoom === before, "edges were rerouted on every zoom step");
+    check(board.routes === before, "the zoom burst rerouted edges");
     check(title, "the group has no title to follow the zoom");
     equal(title.style.getPropertyValue("--fc-zoom"), String(board.camera.z), "the group title waited for the zoom to settle");
     await tick(400);
     equal(title.style.getPropertyValue("--fc-zoom"), "", "the group title kept its own zoom after settling");
     equal(board.world.style.getPropertyValue("--fc-zoom"), String(board.camera.z), "zoom style did not settle");
-    equal(board.renderedZoom, board.camera.z, "edges were not rerouted after zoom settled");
+    check(board.routes === before && edgeGroup("ab") === moved && edgeGroup("ac") === ac,
+      "settling zoom changed the routes or their SVG elements");
     // Events reach edges through the layer: a press on the hit path selects the edge.
     edgeGroup("ac").querySelector(".fc-hit").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
     equal(board.activeEdge, "ac", "pressing an edge did not select it");
     check(session.doc.data.edges.length === 2, "edges were lost");
+  });
+
+  await scenario("L41 mixed routes keep their geometry from overview to close zoom", async () => {
+    const targets = [0, 1, 2, 3];
+    const { board } = mount({
+      nodes: [note("target", 510, 50, "Target", { width: 220, height: 180 }),
+        ...targets.map(i => note("source" + i, 40, 85 * i, "Source", { width: 180, height: 65 }))],
+      edges: targets.map(i => ({ id: "line" + i, fromNode: "source" + i, toNode: "target",
+        fromSide: "right", toSide: "left", folio: { route: i % 2 ? "elbow" : "curve" } })),
+    });
+    const paths = () => targets.map(i => board.routes.get("line" + i).d);
+    const initial = paths();
+    for (const zoom of [.25, .5, 1, 1.5]) {
+      board.camera.z = zoom;
+      board.transform();
+      await tick(175);
+      equal(paths(), initial, "zoom changed the geometry of a mixed route");
+    }
   });
 
   for (const [kind, selector, ghost, text] of [
@@ -3621,6 +3721,52 @@ async function exerciseBoard() {
       check(findNode("m").height > 60, "a double click on the " + side + " handle did not fit the height");
       board.history(false);
     }
+  });
+
+  await scenario("a click followed by a drag, or a drag followed by one click, does not edit a grouped card", () => {
+    const { board, session } = mount({ nodes: [
+      group("g", 60, 60, 660, 440, "Group"),
+      note("n", 220, 210, "Member", { width: 230, height: 150 }),
+    ], edges: [] });
+    board.camera = { x: 0, y: 0, z: 1 };
+    board.transform();
+    board.select(["n"]);
+    const down = (p, detail) => {
+      pointer("pointerdown", p).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, detail }));
+    };
+    const up = (p, detail) => {
+      const target = pointer("pointerup", p);
+      target.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0, detail }));
+      if (detail === 2) target.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, button: 0, detail }));
+    };
+    const click = (p, detail) => {
+      down(p, detail);
+      up(p, detail);
+    };
+    const drag = (detail, back = false) => {
+      const start = point(frame("n"));
+      const end = { x: start.x + 12, y: start.y };
+      down(start, detail);
+      pointer("pointermove", end);
+      if (back) pointer("pointermove", start);
+      up(back ? start : end, detail);
+    };
+    click(point(frame("n")), 1);
+    drag(2);
+    check(!board.hasEditor(), "a drag counted as the second click and opened editing");
+    check(findNode("n").x > 220 && selectedIds().join() === "n", "dragging no longer moves the selected group member");
+    drag(1);
+    click(point(frame("n")), 2);
+    check(!board.hasEditor(), "a click after dragging completed a false double-click");
+    board.select(["g"]);
+    const undoDepth = session.doc.undoStack.length;
+    drag(1, true);
+    equal(selectedIds(), ["g"], "a drag returning to its starting point drilled into the group");
+    equal(session.doc.undoStack.length, undoDepth, "a drag returning to its starting point changed the document");
+    const p = point(frame("n"));
+    click(p, 1);
+    click(p, 2);
+    check(board.hasEditor() && selectedIds().join() === "n", "a fresh double-click no longer edits the member");
   });
 
   await scenario("a double click picks the topmost card under the pointer however deep, and a text card goes on to edit", () => {
@@ -4388,6 +4534,149 @@ async function exerciseBoard() {
     check(rangePop, "clicking span bar did not open date editor");
     rangePop.querySelector(".is-danger").click();
     equal(findNode("todo").text.split("\n")[0], "- [ ] 规划任务", "clearing task date from calendar popover failed");
+  });
+
+  await scenario("calendar singles share height, click options and can extend by either edge", async () => {
+    const { board, host } = mount({ nodes: [
+      note("cal", 0, 0, "", { width: 680, height: 540, folio: {
+        kind: "calendar", anchor: "2026-12-01",
+        notes: [{ id: "entry", date: "2026-12-30", text: "Review" }],
+      } }),
+      note("todo", 710, 0, "- [x] Legacy 📅 2026-12-31", { color: "2", folio: { kind: "checklist" } }),
+    ], edges: [] }, {
+      markdown: (text, element) => {
+        const list = element.createEl("ul");
+        const item = list.createEl("li", { cls: "task-list-item", text: text.slice(6) });
+        item.prepend(item.createEl("input", { cls: "task-list-item-checkbox", type: "checkbox" }));
+      },
+    });
+    await tick();
+    board.select(["cal"]);
+    const chip = id => frame("cal").querySelector(`.folio-cal-chip[data-key="${id}"]`);
+    const pop = () => host.querySelector(".folio-card-popover");
+    const dates = () => [...pop().querySelectorAll('input[type="date"]')].map(input => input.value);
+    equal(chip("entry").offsetHeight, chip("todo:0").offsetHeight, "single entry and checked task differ in height");
+    const clickChip = id => selectAt(point(chip(id), .65));
+    clickChip("entry");
+    equal(dates(), ["2026-12-30", "2026-12-30"], "single entry did not open with explicit endpoints");
+    key("Escape");
+    clickChip("todo:0");
+    equal(dates(), ["2026-12-31", "2026-12-31"], "single task did not open with explicit endpoints");
+    const colors = [...pop().querySelectorAll(".folio-cal-color")];
+    check(colors.length === 7 && colors.every(dot => dot.getAttribute("aria-label") && !dot.hasAttribute("title")
+      && getComputedStyle(dot).getPropertyValue("--no-tooltip").trim() === "true"), "calendar swatches still trigger a native or host tooltip");
+    pop().querySelector('.folio-cal-color[data-value="3"]').click();
+    pop().querySelector('button[data-value="high"]').click();
+    pop().querySelector(".mod-cta").click();
+    equal(findNode("todo").text, "- [x] Legacy 📅 2026-12-31{color=3,priority=high}", "task style overwrote the legacy date or check mark");
+    equal(chip("todo:0").dataset.importance, "high", "calendar did not redraw with the saved priority");
+    await tick();
+    check(!frame("todo").textContent.includes("{color="), "task body displayed the style suffix");
+    const dragEdge = (id, edge, date) => {
+      const from = point(chip(id).querySelector(`[data-edge="${edge}"]`));
+      const to = point(frame("cal").querySelector(`.folio-cal-cell[data-date="${date}"]`));
+      pointer("pointerdown", from);
+      pointer("pointermove", to);
+      check(frame("cal").querySelector(".is-span-preview-bar"), "drag did not preview the span");
+      pointer("pointerup", to);
+    };
+    dragEdge("entry", "start", "2026-12-29");
+    equal(findNode("cal").folio.notes[0].date, "2026-12-29", "single entry start did not extend");
+    dragEdge("todo:0", "end", "2027-01-02");
+    equal(findNode("todo").text, "- [x] Legacy @2026-12-31~2027-01-02{color=3,priority=high}", "range extension lost task styling");
+    equal(chip("entry").offsetHeight, chip("todo:0").offsetHeight, "spanning entry and checked task differ in height");
+  });
+
+  await scenario("More places cards at the visible snapped preview and dragging can align legacy tops", () => {
+    const { board, host, stage } = mount({ nodes: [
+      note("calendar", 40, 97, "", { width: 560, height: 400, folio: { kind: "calendar" } }),
+      note("todo", 640, 140, "- [ ] Review", { folio: { kind: "checklist" } }),
+    ], edges: [] });
+    board.setPreference("gridSize", 20);
+    board.setPreference("snap", true);
+    board.camera = { x: 25, y: 45, z: 1 };
+    board.transform();
+    const from = point(frame("todo"));
+    const to = { x: from.x + 2, y: from.y - 34 };
+    pointer("pointerdown", from);
+    pointer("pointermove", to);
+    pointer("pointerup", to);
+    equal([findNode("todo").x, findNode("todo").y], [640, 97], "drag stuck to a nearby grid row rather than matching the older card top");
+    board.setPreference("hiddenTools", ["checklist"]);
+    toolbar(ui("更多", "More"));
+    const before = board.nodes.length;
+    [...host.querySelectorAll(".fc-menu-choice")].find(choice => choice.textContent === ui("待办清单", "Checklist"))
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    equal([board.nodes.length, board.placement?.kind], [before, "checklist"], "More inserted a checklist before placement");
+    board.camera = { x: 25, y: 45, z: .4 };
+    board.transform();
+    const drop = point(stage, .55, .6);
+    pointer("pointermove", drop, { buttons: 0 });
+    const ghost = board.placePreview.getBoundingClientRect();
+    pointer("pointerdown", drop);
+    const inserted = board.nodes.at(-1);
+    const actual = frame(inserted.id).getBoundingClientRect();
+    check(Math.abs(ghost.left - actual.left) < 0.05 && Math.abs(ghost.top - actual.top) < 0.05, "card jumped away from its preview");
+    equal([inserted.x % 40, inserted.y % 40], [0, 0], "card did not land on the grid drawn at low zoom");
+  });
+
+  await scenario("covered group handles resize the group and selected-card popovers avoid it", () => {
+    const { board, host } = mount({ nodes: [
+      group("group", 100, 40, 300, 200, "Planning"),
+      note("cover", 80, 10, "Review", { width: 360, height: 260 }),
+      note("overlap", 430, 140, "Overlapping", { width: 180 }),
+    ], edges: [] });
+    board.camera = { x: 0, y: 0, z: 1 };
+    board.transform();
+    const groupTitle = frame("group").querySelector(".folio-group-title");
+    const titlePoint = point(groupTitle);
+    check(groupTitle.contains(document.elementFromPoint(titlePoint.x, titlePoint.y)), "a covering card hid the group title");
+    const fill = frame("group").querySelector(".folio-card-frame");
+    check(Number(getComputedStyle(fill).zIndex) > Number(getComputedStyle(frame("cover")).zIndex), "group outline is below a card");
+    const cardPoint = point(frame("cover"));
+    selectAt(cardPoint);
+    equal(selectedIds(), ["group"], "covered group could not be picked through its card");
+    pointer("pointerdown", cardPoint);
+    pointer("pointermove", { x: cardPoint.x + 50, y: cardPoint.y });
+    check(Number(getComputedStyle(frame("group")).zIndex) > Number(getComputedStyle(frame("cover")).zIndex),
+      "dragged group is below its member");
+    check(Number(getComputedStyle(frame("cover")).opacity) < 0.5, "cards did not fade during group movement");
+    document.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: 1 }));
+    equal(getComputedStyle(frame("cover")).opacity, "1", "cancelling the group move left cards dimmed");
+    const handle = host.querySelector('.fc-multi-resize [data-side="e"]');
+    const from = point(handle);
+    equal(document.elementFromPoint(from.x, from.y), handle, "covered group handle did not win hit testing");
+    const to = { x: from.x + 40, y: from.y };
+    pointer("pointerdown", from);
+    pointer("pointermove", to);
+    check(Number(getComputedStyle(frame("cover")).opacity) < 0.5, "cards did not fade during group resize");
+    pointer("pointerup", to);
+    equal(getComputedStyle(frame("cover")).opacity, "1", "finishing a resize left cards dimmed");
+    equal(findNode("group").width, 340, "group overlay did not resize the frame");
+    equal(findNode("cover").width, 360, "group overlay resized a member alongside the frame");
+    board.select(["cover"]);
+    for (const label of [
+      ui("字体与文字颜色", "Font and text color"),
+      ui("图层与尺寸", "Layers and dimensions"),
+    ]) {
+      const anchor = hostBar("single").querySelector(`button[aria-label="${label}"]`);
+      check(anchor, "missing contextual command " + label);
+      anchor.click();
+      const popup = host.querySelector(".fc-tool-popover, .folio-card-popover");
+      check(popup, "missing popup " + label);
+      const panel = popup.getBoundingClientRect();
+      const card = frame("cover").getBoundingClientRect();
+      check(panel.right <= card.left || panel.left >= card.right || panel.bottom <= card.top || panel.top >= card.bottom,
+        "popover overlapped the selected card: " + label);
+      key("Escape");
+    }
+    board.select(["overlap"]);
+    rightClick(frame("overlap"), point(frame("overlap"), .025));
+    const pickGroup = [...host.querySelectorAll(".fc-context-choice")]
+      .find(button => button.textContent === ui("选中外层群组", "Select enclosing group"));
+    check(pickGroup, "a covered group without membership had no selection command");
+    pickGroup.click();
+    equal(selectedIds(), ["group"], "right-click selection did not reach the group under the card");
   });
 
   if (language === "en") await scenario("English cards, menus and panels have no Chinese UI strings", () => {

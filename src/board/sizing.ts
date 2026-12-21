@@ -120,7 +120,7 @@ export function mountResizeHandles(board: Board, parent: HTMLElement, id?: strin
       if (e.button !== 0 || board.space || board.penMode || board.connecting) return;
       e.stopPropagation();
       e.preventDefault();
-      board.resize(id, side, e);
+      board.resize(id ?? board.pickedGroup()?.id, side, e);
     });
     // A double click on any handle is 适应内容大小: the same fit as the menu and its shortcut.
     handle.addEventListener("dblclick", (e) => {

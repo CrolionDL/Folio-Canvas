@@ -59,7 +59,17 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
     const p = board.point(event);
     return dragContainer ? undefined : columnDropTarget(board.nodes, ids, p.x, p.y);
   };
-  const bounds = extent(board.nodes.filter(n => ids.has(n.id)));
+  const moving = board.nodes.filter(n => ids.has(n.id));
+  const draggingGroup = !e.altKey && moving.some(n => n.type === "group" && n.folio?.kind !== "column");
+  // Resolve membership once for the dragged group so previewing its larger frame cannot pick up neighbours.
+  const groupFrames = new Map<string, CanvasNode>();
+  if (draggingGroup) {
+    const fitted = fitGroups(board.nodes, [...moving], ids, { movedIds: ids, growMovedGroups: true });
+    fitted.forEach((node, index) => {
+      if (node !== moving[index]) groupFrames.set(node.id, node);
+    });
+  }
+  const bounds = extent(moving.map(node => groupFrames.get(node.id) ?? node));
   // A lone text card dropped on a note becomes the note's last paragraph.
   const single = ids.size === 1 ? board.nodes.find(n => ids.has(n.id)) : null;
   const mergeable = single && single.type === "text" && TEXT_FIT_KINDS.has(single.folio?.kind || "note");
@@ -79,15 +89,44 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
     mapTarget = next;
     mapTarget?.classList.add("is-reparent-target");
   };
+  const alignmentTargets = board.prefs.snap && !e.altKey && single && single.type !== "group"
+    && ![...columnContents(board.nodes).values()].some(members => members.some(n => n.id === single.id))
+    ? board.nodes.filter(n => n.type !== "group" && n.id !== single.id)
+    : [];
   const delta = (p: PointerLike) => {
     const q = board.point(p);
     const v = { x: Math.round(q.x - start.x), y: Math.round(q.y - start.y) };
     // With snapping, the moved block's top-left corner lands on the grid.
     if (board.prefs.snap && bounds) {
       v.x = board.snap(bounds.x + v.x) - bounds.x;
-      v.y = board.snap(bounds.y + v.y) - bounds.y;
+      const rawTop = bounds.y + v.y;
+      const left = bounds.x + v.x;
+      const right = left + bounds.w;
+      const gridTop = board.snap(rawTop);
+      let top = gridTop;
+      let nearest = Infinity;
+      const pointerTolerance = 5 / board.camera.z;
+      const gridTolerance = Math.min(5, board.gridSize / 4);
+      const reach = 160 / board.camera.z;
+      for (const target of alignmentTargets) {
+        const distance = Math.abs(target.y - rawTop);
+        if (distance >= nearest || target.x > right + reach || target.x + target.width < left - reach) continue;
+        // A legacy edge just off this grid row can take precedence over the grid itself.
+        if (distance > pointerTolerance && Math.abs(target.y - gridTop) > gridTolerance) continue;
+        nearest = distance;
+        top = target.y;
+      }
+      v.y = top - bounds.y;
     }
     return v;
+  };
+  let dragged = false;
+  const trackMovement = (p: PointerLike) => {
+    if (!dragged && Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY) >= 3) {
+      dragged = true;
+      board.cardDraggedInClickSeries = true;
+    }
+    return dragged;
   };
   // ⌥ drag leaves the originals in place and drops a copy.
   const copying = e.altKey && !!bounds;
@@ -98,6 +137,7 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
     board.stage.classList.remove("is-copying");
   };
   if (copying) board.track(e, (p) => {
+    if (!trackMovement(p)) return;
     const v = delta(p);
     if (!ghosts) {
       board.stage.classList.add("is-copying");
@@ -114,23 +154,34 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
   }, (p) => {
     clearGhosts();
     const v = delta(p);
-    if (Math.hypot(e.clientX - p.clientX, e.clientY - p.clientY) < 3 || (!v.x && !v.y)) return;
+    if (!trackMovement(p) || (!v.x && !v.y)) return;
     board.insertFragment(board.session.doc.fragment(ids), {
       x: bounds.x + bounds.w / 2 + v.x, y: bounds.y + bounds.h / 2 + v.y,
     });
     board.stage.focus({ preventScroll: true });
   }, clearGhosts);
   if (copying) return;
-  // What moves together rises together over the other cards while it moves: a container (or group)
-  // with its cards, which otherwise keep their layers (containers under every card).
+  const restorePreview = () => {
+    for (const id of groupFrames.keys()) {
+      const item = board.items.get(id);
+      if (item) board.paintFrameBounds(item.el, item.node);
+    }
+  };
   const lift = (on: boolean) => {
     for (const k of ids) board.items.get(k)?.el.classList.toggle("is-drag-unit", on);
+    if (draggingGroup) board.stage.classList.toggle("is-dragging-group", on);
   };
   board.track(
     e,
     (p) => {
+      if (!trackMovement(p)) return;
       const v = delta(p);
       lift(true);
+      const grow = Boolean(v.x || v.y);
+      for (const [id, frame] of groupFrames) {
+        const item = board.items.get(id);
+        if (item) board.paintFrameBounds(item.el, grow ? frame : item.node);
+      }
       for (const k of ids) {
         const item = board.items.get(k);
         if (item) item.el.style.translate = v.x + "px " + v.y + "px";
@@ -145,14 +196,17 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
         left: column.x + 8 + "px", top: drop.y + "px", width: Math.max(8, column.width - 16) + "px",
       });
       board.lines(
-        board.nodes.map((n) =>
-          ids.has(n.id) ? { ...n, x: n.x + v.x, y: n.y + v.y } : n,
-        ),
+        board.nodes.map((n) => {
+          if (!ids.has(n.id)) return n;
+          const frame = grow ? groupFrames.get(n.id) ?? n : n;
+          return { ...frame, x: frame.x + v.x, y: frame.y + v.y };
+        }),
         ids,
       );
     },
     (p) => {
       lift(false);
+      restorePreview();
       markMap(p);
       const joining = mapTarget;
       markMap(null);
@@ -162,7 +216,7 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
       }
       board.paintMergeTarget(null);
       const v = delta(p);
-      if (Math.hypot(e.clientX - p.clientX, e.clientY - p.clientY) < 3) {
+      if (!trackMovement(p)) {
         board.lines();
         return onClick?.();
       }
@@ -181,7 +235,7 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
           board.nodes,
           d.nodes,
           layoutColumns(board.nodes, d.nodes, ids, { drop: dropAt(p) ?? undefined, dragged: !dragContainer }),
-          { movedIds: ids },
+          { movedIds: ids, growMovedGroups: true },
         );
       });
       // Text brought into a container from outside takes its lines' height, as text written there does.
@@ -335,7 +389,12 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
     }];
     }));
   };
+  const resizingGroup = resized.some(n => n.type === "group" && n.folio?.kind !== "column");
+  const dimCards = (on: boolean) => {
+    if (resizingGroup) board.stage.classList.toggle("is-dragging-group", on);
+  };
   board.track(e, (p) => {
+    dimCards(true);
     const changes = geometry(p);
     const font = scaled && changes.get(scaled.id)?.folio?.fontSize;
     if (font && scaledCard) scaledCard.style.setProperty("--folio-card-font-size", font + "px");
@@ -345,6 +404,7 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
     }
     board.lines(board.nodes.map(node => changes.has(node.id) ? { ...node, ...changes.get(node.id) } : node), new Set(changes.keys()));
   }, (p) => {
+    dimCards(false);
     if (p.clientX === e.clientX && p.clientY === e.clientY) return board.refresh();
     const changes = geometry(p);
     if (id) {
@@ -356,7 +416,7 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
       fitGroups(board.nodes, draft.nodes, layoutColumns(board.nodes, draft.nodes, ids, { resizeColumns: true }), { movedIds: ids });
     });
     board.refresh();
-  });
+  }, () => dimCards(false));
 }
 
 export function background(board: Board, e: PointerEvent) {

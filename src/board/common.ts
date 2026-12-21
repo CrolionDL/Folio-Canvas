@@ -208,12 +208,12 @@ const TEXT_FIT_KINDS = new Set(["text", "note", "sticky", "callout", "checklist"
  * Everything edge routing reads: card geometry (cards are obstacles too), the edges, the zoom and
  * the topics of mind maps that edges attach to. Equal keys give equal routes.
  */
-function routingKey(nodes: CanvasNode[], edges: CanvasEdge[], zoom: number) {
+function routingKey(nodes: CanvasNode[], edges: CanvasEdge[]) {
   const topics: Set<string> = new Set();
   for (const e of edges) for (const end of ["from", "to"]) {
     if (e.folio?.[end + "Topic"]) topics.add(endNode(e, end));
   }
-  let key = zoom + "#" + JSON.stringify(edges) + "#";
+  let key = JSON.stringify(edges) + "#";
   for (const n of nodes) {
     key += n.id + "," + n.x + "," + n.y + "," + n.width + "," + n.height + "," + n.type + "," + (n.folio?.kind || "") + ";";
     if (topics.has(n.id) && n.folio?.mm) key += JSON.stringify(n.folio.mm) + (n.folio.ox ?? "") + "," + (n.folio.oy ?? "") + ";";

@@ -239,6 +239,7 @@
   overflow: auto;
   z-index: 50;
 }
+.fc-tool-popover.is-constrained-width { min-width: 0; }
 .fc-tool-popover button.fc-menu-choice {
   display: block;
   width: 100%;
@@ -363,8 +364,13 @@
   overflow: visible;
   z-index: 4;
 }
-/* Groups sit at the back and containers above them, both under cards and edges. */
-.fc-frame.fc-group { z-index: 0; }
+/* Group fills sit behind cards. Their titles and outlines paint above cards and edges. */
+.fc-frame.fc-group { z-index: auto; }
+.fc-frame.fc-group:not(.fc-column-frame) :is(.folio-group-title, .folio-card-frame) { z-index: 9; }
+.fc-frame.fc-group:not(.fc-column-frame) .folio-group-title:not(.folio-editing-host) {
+  width: max-content;
+  max-width: 100%;
+}
 .fc-frame.fc-group.fc-column-frame { z-index: 2; }
 .fc-card {
   position: relative;
@@ -461,10 +467,11 @@
 }
 /* Not a group or container: its own band holds the editor, and lifting it would cover its cards. */
 .fc-frame.is-card-editing:not(.fc-group) { z-index: 6; }
-/* While dragged, a container (or group) and its cards move as one, over every other card: the frame
-   just under its own cards. */
-.fc-frame.fc-group.is-drag-unit { z-index: 7; }
+/* A dragged container stays below its members. A dragged group stays visible over the cards. */
+.fc-frame.fc-column-frame.is-drag-unit { z-index: 7; }
 .fc-frame.is-drag-unit:not(.fc-group) { z-index: 8; }
+.fc-frame.fc-group.is-drag-unit:not(.fc-column-frame) { z-index: 9; }
+.fc-stage.is-dragging-group .fc-frame:not(.fc-group) { opacity: .24; }
 .fc-hit {
   pointer-events: stroke;
   cursor: pointer;
@@ -1316,7 +1323,7 @@
 /* On the canvas itself (cards, their controls, handles, lines) labels are for screen readers only:
    no host hover tip anywhere in the world layer. A card's editor outside it (a settings preview) too. */
 .fc-world, .folio-live-editor, .folio-card-editor { --no-tooltip: true; }
-:is(.folio-card-popover, .folio-card-palette) [aria-label]:not(.fc-tool-button):not([data-fc-tip]):not(.folio-card-palette) { --no-tooltip: false; }
+:is(.folio-card-popover:not([data-tool^='calendar-'], [data-tool^='task-date-']), .folio-card-palette) [aria-label]:not(.fc-tool-button):not([data-fc-tip]):not(.folio-card-palette) { --no-tooltip: false; }
 
 /* Where a double click adds text in a container: a dashed line broken by a small label. It is
    drawn in canvas units, so it keeps its proportion to the container at every zoom, and it fits

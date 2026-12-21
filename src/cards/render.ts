@@ -31,7 +31,7 @@ import {
   type ActiveEditor, type EditOptions, type EditorInput, type SaveEdit, AUTHORING, authoringShortcut,
   editorSubmissions, markdownEdit, SLASH_COMMANDS, textCaret,
 } from "./authoring.ts";
-import { addDays, calendarPatch, calendarTasks, isISO, setTaskDate, taskLines, tasksOf, todayISO, toggleTaskLine } from "./calendar/model.ts";
+import { addDays, calendarPatch, calendarTasks, isISO, setTaskDate, taskDatePattern, taskLines, tasksOf, todayISO, toggleTaskLine } from "./calendar/model.ts";
 import { renderCalendar } from "./calendar/view.ts";
 import { markdown, navigateFile, renderFile, renderGroup, renderLink, renderText } from "./content.ts";
 import { renderDrawing } from "./drawing.ts";
@@ -1004,6 +1004,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     panel.dataset.tool = type;
     // While its colour or border is being chosen, the card shows its own border, not the selection's.
     const styling = ['color', 'font', 'border'].includes(type);
+    const avoidCard = styling || Boolean(anchor.closest('.fc-context-tools'));
     if (styling) host.dataset.styling = 'true';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', label);
@@ -1030,8 +1031,10 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       // Expanding the legacy colours above a toolbar grows away from the card.
       const y = position.bottom == null ? position.y : position.bottom - rect.height;
       const dy = Math.min(0, bottom - (y + rect.height)) || Math.max(0, top - y);
-      panel.style.left = parseFloat(panel.style.left || '0') + (position.x + dx - rect.left) + 'px';
-      panel.style.top = parseFloat(panel.style.top || '0') + (y + dy - rect.top) + 'px';
+      const moveX = position.x + dx - rect.left;
+      const moveY = y + dy - rect.top;
+      if (Math.abs(moveX) >= 0.5) panel.style.left = parseFloat(panel.style.left || '0') + moveX + 'px';
+      if (Math.abs(moveY) >= 0.5) panel.style.top = parseFloat(panel.style.top || '0') + moveY + 'px';
     };
     const reposition = (fresh = false) => {
       if (!anchor.isConnected || anchor.closest('[hidden]')) {
@@ -1042,13 +1045,14 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         keepInView(placed);
         return;
       }
-      if (styling && anchor.parentElement) {
+      if (avoidCard && anchor.parentElement) {
         const target = anchor.getBoundingClientRect();
         const group = anchor.parentElement.getBoundingClientRect();
-        const above = target.bottom <= host.getBoundingClientRect().top;
+        const avoid = host.closest('.fc-frame')?.getBoundingClientRect() ?? host.getBoundingClientRect();
+        const above = target.top < avoid.top;
         const left = (group.left + group.right - panel.offsetWidth) / 2;
         positionPopup(panel, { left, top: target.top, bottom: target.bottom },
-          { within: view, side: above ? 'above' : 'below', preferredRoom: 200 });
+          { within: view, side: above ? 'above' : 'below', preferredRoom: 200, avoid });
       } else positionPopup(panel, anchor, { within: view });
       const rect = panel.getBoundingClientRect();
       placed = { x: rect.left, y: rect.top };
@@ -1364,7 +1368,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
    *  binding a card to it) changes. */
   function datedTaskSignature() {
     return JSON.stringify(calendarTasks(node, ctx.nodes?.() || [], ctx.links?.() || [])
-      .map(({ key, date, endDate, label, done, color }) => [key, date, endDate, label, done, color]));
+      .map(({ key, date, endDate, label, done, color, importance, task }) => [key, date, endDate, label, done, color, importance, task?.color]));
   }
 
   function formatTaskBadge(start: string, end?: string) {
@@ -1374,9 +1378,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   }
 
   function replaceTaskDateToken(item: HTMLElement, format: "folio" | "tasks" | undefined, replacement: HTMLElement): boolean {
-    const pattern = format === 'tasks'
-      ? /📅\s*\d{4}-\d{2}-\d{2}/u
-      : /(?:^|(?<=\s))@\d{4}-\d{2}-\d{2}(?:~\d{4}-\d{2}-\d{2})?(?=$|[\s.,;!?)\]}])/u;
+    const pattern = taskDatePattern(format);
     const walk = (parent: Node): boolean => {
       for (const child of [...parent.childNodes]) {
         if (child.nodeType === 3) {

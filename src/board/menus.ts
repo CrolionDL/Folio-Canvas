@@ -5,6 +5,7 @@ import { mindmapFromOutline, readMindmap } from "../cards/mindmap/model.ts";
 import { tableFromGrid } from "../cards/table/model.ts";
 import { measureTable } from "../cards/table/surface.ts";
 import { columnContents, columnHeader, layoutColumns } from "../layout/columns.ts";
+import { contains } from "../layout/geometry.ts";
 import { fitGroups } from "../layout/groups.ts";
 import { isVaultFile } from "../media/attachments.ts";
 import type { CanvasEdge, CanvasNode, EdgeRoute, MindmapTopic, Point, Rect } from "../types/canvas.ts";
@@ -109,6 +110,11 @@ export function cardMenu(board: Board, id: string, at: Point) {
   const column = [...columnContents(board.nodes)].find(([, members]) => members.some((m) => m.id === id))?.[0];
   const file = node.type === "file" && node.file ? board.view.app?.vault?.getAbstractFileByPath?.(node.file) : null;
   const card = node.type !== "group";
+  // A card can cover the group without belonging to it. The context click can still reach it.
+  const groupUnderCard = card && board.nodes
+    .filter(n => n.type === "group" && n.folio?.kind !== "column" && contains(n, at.x, at.y))
+    .sort((a, b) => a.width * a.height - b.width * b.height)[0];
+  const enclosingGroup = board.groupChain(id).at(-1) ?? (groupUnderCard ? groupUnderCard.id : undefined);
   return [
     [
       { label: t("board.zoomToCard"), icon: "fc-fit-selection", key: board.menuKey("fit-selection"), run: () => board.fitSelection() },
@@ -127,6 +133,7 @@ export function cardMenu(board: Board, id: string, at: Point) {
     ] : [],
     [
       ...(card ? [{ label: t("board.createConnectedCard"), icon: "fc-connect", run: () => board.addConnected(id) }] : []),
+      ...(enclosingGroup ? [{ label: t("board.selectEnclosingGroup"), icon: "layers", run: () => board.select([enclosingGroup]) }] : []),
       ...(column ? [{ label: t("board.removeFromContainer"), icon: "fc-column-out", run: () => board.moveOutOfColumn(id, column) }] : []),
     ],
     [
@@ -311,7 +318,7 @@ export function menu(board: Board, origin: Origin) {
   const context = !origin.getBoundingClientRect;
   const commands = board.contextCommands();
   board.showPopover(origin, context ? t("board.selectionTools") : t("board.moreCanvasTools"), (el) => {
-    const act = (label: string, run: ()=>boolean|void|Promise<void>, icon?: string|null) => board.menuChoice(el, label, run, icon);
+    const act = (label: string, run: (event: MouseEvent)=>boolean|void|Promise<void>, icon?: string|null) => board.menuChoice(el, label, run, icon);
     if (context && commands.sections.length) {
       for (const [group, section] of commands.sections.entries()) for (const [index, command] of section.entries()) {
         if (command.disabled) continue;
@@ -325,7 +332,9 @@ export function menu(board: Board, origin: Origin) {
     }
     // The creation tools kept off the rail, in the order set in the settings.
     for (const [kind, label, icon] of board.orderedTools().filter(([kind]) => board.toolHidden(kind)))
-      act(label, () => { void board.createFromTool(kind); }, icon);
+      act(label, (event) => {
+        void board.createFromTool(kind, event.detail && origin.getBoundingClientRect ? { label, anchor: origin } : undefined);
+      }, icon);
   });
 }
 
