@@ -103,7 +103,8 @@ export function clip(board: Board, type: string, e: ClipboardEvent, at?: Point) 
   } else if (plain.trim()) {
     // Plain text, one line or many, is the card chosen under 粘贴文字.
     const kind = isTextKind(board.prefs.pasteText) ? board.prefs.pasteText : "note";
-    board.add({ type: "text", text: plain, folio: board.createTextFolio(kind) }, at ?? board.viewCenter());
+    const id = board.add({ type: "text", text: plain, folio: { ...board.createTextFolio(kind), autoWidth: true } }, at ?? board.viewCenter());
+    board.settlePastedText(id, at ?? board.viewCenter());
     e.preventDefault();
   }
 }

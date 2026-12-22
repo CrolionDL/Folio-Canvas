@@ -1406,6 +1406,7 @@
 .fc-option-block.has-ground-picker { position: relative; }
 .fc-settings .fc-option-block input.fc-ground-picker { inset-inline-end: 0; bottom: 0; }
 .fc-tool-popover.fc-background-panel { width: 316px; }
+.fc-align-grid:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
 /* The style tools share the normal focus, hover and hit area of the middle section. */
 .fc-context-tools button[data-line="dashed"] .fc-icon rect { stroke-dasharray: 4 3; }

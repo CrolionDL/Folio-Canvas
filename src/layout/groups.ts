@@ -232,4 +232,4 @@ function fitGroups(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedI
   return afterNodes;
 }
 
-export { fitGroups, groupFrame, groupMembers, groupTitleHeight, remapGroupExclusions, titleRoom };
+export { fitGroups, groupExclusions, groupFrame, groupMembers, groupTitleHeight, remapGroupExclusions, titleRoom, withGroupExclusions };

@@ -109,6 +109,8 @@ export interface CardContext {
     finish: (pointer: PointerEvent) => void,
     cancel?: () => void,
   ) => void;
+  /** Lines from topics of this map to another of its topics, as one undo step. */
+  convergeTopics?: (from: string[], to: string) => void;
   dropTopic?: (sourceId: string, topicId: string, pointer: PointerLike, target: HTMLElement | null) => void;
   paragraphHint?: (event: PointerEvent | null) => "merge" | "new";
   dropParagraph?: (event: PointerEvent, block: string, rest: string) => void;

@@ -1,7 +1,8 @@
 import { t } from "../i18n/index.ts";
 import { locale } from "../i18n/index.ts";
 import { comparators, packToAspect, pushTogether, shuffle, stack } from "../layout/arrange.ts";
-import { fitGroups } from "../layout/groups.ts";
+import { columnContents } from "../layout/columns.ts";
+import { fitGroups, groupExclusions, groupMembers, withGroupExclusions } from "../layout/groups.ts";
 import type { CanvasNode, Point } from "../types/canvas.ts";
 import { art } from "../ui/art.ts";
 import { optionStrip } from "../ui/controls.ts";
@@ -84,6 +85,45 @@ export function arrangeBy(board: Board, command: string) {
       draft.nodes = [...draft.nodes.filter((n) => !raise.includes(n.id)), ...lifted];
     }
     fitGroups(board.nodes, draft.nodes, deltas.keys(), { movedIds: deltas.keys(), growMovedGroups: true });
+  });
+}
+
+/**
+ * The cards whose corner lies off the grid, and how far each is from it. A group moves with what it holds and
+ * a container with its cards; drawings stay on what they were drawn over. The grid is the one that is set,
+ * whatever the zoom shows of it.
+ */
+export function offGrid(board: Board): Map<string, Point> {
+  const inside = new Set([...columnContents(board.nodes).values()].flat().map(n => n.id));
+  for (const n of board.nodes) if (n.type === "group") for (const id of groupMembers(board.nodes, n.id)) inside.add(id);
+  const near = (value: number) => Math.round(value / board.gridSize) * board.gridSize - value;
+  const found = new Map<string, Point>();
+  for (const n of board.nodes) {
+    if (inside.has(n.id) || n.folio?.kind === "drawing") continue;
+    const by = { x: near(n.x), y: near(n.y) };
+    if (by.x || by.y) found.set(n.id, by);
+  }
+  return found;
+}
+
+/** Every card of the board to its nearest grid point, as one undo step. */
+export function alignToGrid(board: Board) {
+  const deltas: Map<string, Point> = new Map();
+  for (const [id, by] of offGrid(board)) for (const member of board.expanded([id])) if (!deltas.has(member)) deltas.set(member, by);
+  if (!deltas.size) return;
+  const groups = board.nodes.filter(n => n.type === "group" && n.folio?.kind !== "column");
+  const before = new Map(groups.map(n => [n.id, new Set(groupMembers(board.nodes, n.id))]));
+  board.commitNodes((draft) => {
+    for (const n of draft.nodes) {
+      const by = deltas.get(n.id);
+      if (by) Object.assign(n, { x: n.x + by.x, y: n.y + by.y });
+    }
+    // A neighbour that comes to lie in a group by this does not join it.
+    for (const [id, members] of before) {
+      const joined = groupMembers(draft.nodes, id).filter(member => !members.has(member));
+      const at = draft.nodes.findIndex(n => n.id === id);
+      if (joined.length) draft.nodes[at] = withGroupExclusions(draft.nodes[at], [...groupExclusions(draft.nodes[at]), ...joined]);
+    }
   });
 }
 

@@ -126,6 +126,7 @@ test("closing finishes pending edits and awaits the write before destroying the 
       calls.push("finish");
       session.doc.edit(data => { data.nodes[0].text = "new"; });
     },
+    viewState: () => null,
     destroy() { calls.push("destroy"); },
   };
   const view = Object.assign(Object.create(CanvasView.prototype), { board, session, file });
@@ -288,4 +289,28 @@ test("opening a canvas already shown natively takes over that tab instead of add
   assert.equal(state.attempts, 0, "a new tab was allocated");
   assert.equal(state.reveals, 1);
   assert.deepEqual(native.changes, [[{type:TYPE,state:{file:file.path},active:true}]]);
+});
+
+test("a saved view comes back within a run of Obsidian and not after a restart", async () => {
+  const { FileView } = require("obsidian");
+  const original = Object.getOwnPropertyDescriptor(FileView.prototype, "setState");
+  FileView.prototype.setState = async () => {};
+  const get = Object.getOwnPropertyDescriptor(FileView.prototype, "getState");
+  FileView.prototype.getState = () => ({ file: "a.canvas" });
+  try {
+    const opened = [];
+    const board = { viewState: () => ({ centerX: 10, centerY: 20, zoom: 2 }), openView: view => opened.push(view) };
+    const view = Object.assign(Object.create(CanvasView.prototype), { board });
+    const state = view.getState();
+    await view.setState(state, {});
+    assert.deepEqual(opened, [{ centerX: 10, centerY: 20, zoom: 2 }]);
+    await view.setState({ ...state, folioViewport: { ...state.folioViewport, run: state.folioViewport.run - 1 } }, {});
+    await view.setState({ folioViewport: { centerX: 1, centerY: 2, zoom: 1 } }, {});
+    assert.equal(opened.length, 1);
+    board.viewState = () => null;
+    assert.equal(view.getState().folioViewport, undefined);
+  } finally {
+    if (original) Object.defineProperty(FileView.prototype, "setState", original); else delete FileView.prototype.setState;
+    if (get) Object.defineProperty(FileView.prototype, "getState", get); else delete FileView.prototype.getState;
+  }
 });

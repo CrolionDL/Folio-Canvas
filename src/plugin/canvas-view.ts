@@ -21,8 +21,14 @@ type CanvasState = {
     centerX: number;
     centerY: number;
     zoom: number;
+    /** The run of Obsidian it was saved in. */
+    run?: number;
   };
 };
+/** This run of Obsidian: a restart changes it, reloading the plugin does not. */
+const RUN = performance.timeOrigin;
+/** Where each canvas was last looked at in this run, for a tab closed and opened again. */
+const lastViews = new WeakMap<TFile, { centerX: number; centerY: number; zoom: number }>();
 const TYPE = "folio-canvas-view";
 
 // Track sessions separately: split views can close the same file concurrently.
@@ -96,14 +102,8 @@ class CanvasView extends FileView {
   }
   getState() {
     const state = (super.getState() as CanvasState);
-    if (this.board?.fitted) {
-      const vp = this.board.viewport();
-      state.folioViewport = {
-        centerX: vp.x + vp.width / 2,
-        centerY: vp.y + vp.height / 2,
-        zoom: this.board.camera.z,
-      };
-    }
+    const view = this.board?.viewState();
+    if (view) state.folioViewport = { ...view, run: RUN };
     return state;
   }
   async setState(state: CanvasState, result: import("obsidian").ViewStateResult) {
@@ -112,11 +112,13 @@ class CanvasView extends FileView {
     if (
       this.board &&
       vp &&
+      // After a restart a canvas opens on all its cards.
+      vp.run === RUN &&
       [vp.centerX, vp.centerY, vp.zoom].every(Number.isFinite) &&
       vp.zoom >= 0.04 &&
       vp.zoom <= 8
     ) {
-      this.board.restoreViewport(vp);
+      this.board.openView({ centerX: vp.centerX, centerY: vp.centerY, zoom: vp.zoom });
     }
   }
   markdown(text: string, element: HTMLElement, path: string = this.file?.path || "") {
@@ -185,7 +187,12 @@ class CanvasView extends FileView {
     window.clearTimeout(this.languageTimer);
     redraw();
   }
+  private rememberView() {
+    const view = this.board?.viewState();
+    if (view && this.session) lastViews.set(this.session.file, view);
+  }
   show() {
+    this.rememberView();
     this.board?.destroy();
     this.board = null;
     this.contentEl.empty();
@@ -198,7 +205,10 @@ class CanvasView extends FileView {
       box.createEl("pre", { text: (this.session as FileSession).doc.source });
       return;
     }
-    this.board = new Board(this.contentEl, (this.session as FileSession), this);
+    const session = this.session as FileSession;
+    this.board = new Board(this.contentEl, session, this);
+    const view = lastViews.get(session.file);
+    if (view) this.board.openView(view);
   }
   scheduleSave() {
     window.clearTimeout(this.timer);
@@ -321,6 +331,7 @@ class CanvasView extends FileView {
       this.board?.finishEditors();
       await this.flush();
       if (this.session !== session) return;
+      this.rememberView();
       this.board?.destroy();
       this.board = null;
       this.session = null;

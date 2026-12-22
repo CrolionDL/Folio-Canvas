@@ -3255,7 +3255,8 @@ async function exerciseBoard() {
     equal(host.querySelector(".folio-card-editor").value, "字", "typing did not replace the previous topic text");
     key("Enter", { metaKey: true });
     const start = point(topic("a"));
-    const end = point(topic("b"));
+    // Pulled outwards: straight onto a sibling is sorting.
+    const end = { x: point(topic("b")).x + 45, y: point(topic("b")).y };
     pointer("pointerdown", start);
     pointer("pointermove", end);
     check(topic("b").closest(".folio-map-topic").classList.contains("is-reparent-target"), "valid parent was not highlighted");
@@ -4587,7 +4588,7 @@ async function exerciseBoard() {
     equal(chip("entry").offsetHeight, chip("todo:0").offsetHeight, "spanning entry and checked task differ in height");
   });
 
-  await scenario("More places cards at the visible snapped preview and dragging can align legacy tops", () => {
+  await scenario("More places cards at the visible snapped preview and dragging keeps to the grid beside an older card", () => {
     const { board, host, stage } = mount({ nodes: [
       note("calendar", 40, 97, "", { width: 560, height: 400, folio: { kind: "calendar" } }),
       note("todo", 640, 140, "- [ ] Review", { folio: { kind: "checklist" } }),
@@ -4601,7 +4602,7 @@ async function exerciseBoard() {
     pointer("pointerdown", from);
     pointer("pointermove", to);
     pointer("pointerup", to);
-    equal([findNode("todo").x, findNode("todo").y], [640, 97], "drag stuck to a nearby grid row rather than matching the older card top");
+    equal([findNode("todo").x, findNode("todo").y], [640, 100], "a card off the grid beside it pulled the dragged one off the grid");
     board.setPreference("hiddenTools", ["checklist"]);
     toolbar(ui("更多", "More"));
     const before = board.nodes.length;
@@ -4677,6 +4678,303 @@ async function exerciseBoard() {
     check(pickGroup, "a covered group without membership had no selection command");
     pickGroup.click();
     equal(selectedIds(), ["group"], "right-click selection did not reach the group under the card");
+  });
+
+  const sorterMap = (extra = {}) => ({ nodes: [{
+    id: "map", type: "text", x: 0, y: 0, width: 420, height: 260, text: "Root",
+    folio: { kind: "mindmap", ox: 80, oy: 120, mm: { layout: "right", root: { id: "root", text: "Root", children: [
+      { id: "a", text: "Alpha beta", children: [] }, { id: "b", text: "Beta", children: [] }, { id: "c", text: "Gamma", children: [] },
+    ] }, ...extra } },
+  }], edges: [] });
+  const mapTopic = id => active.host.querySelector('[data-topic-id="' + id + '"]');
+  const pressTopic = (id, options = {}) => {
+    const text = mapTopic(id).querySelector(".folio-map-topic-text"), p = point(text);
+    const fire = (Type, type) => text.dispatchEvent(new Type(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: p.x, clientY: p.y, ...options }));
+    fire(PointerEvent, "pointerdown");
+    // A real press moves the focus to the topic it lands on.
+    mapTopic(id).focus();
+    fire(PointerEvent, "pointerup");
+    fire(MouseEvent, "click");
+  };
+  const topLevel = () => findNode("map").folio.mm.root.children.map(topic => topic.id).join("");
+
+  await scenario("a hidden or resized pane keeps the view it opened with (F-44)", async () => {
+    const { board, host } = mount({ nodes: [note("n", 900, 450, "x")], edges: [] });
+    const round = view => view && [view.centerX, view.centerY, view.zoom].map(v => Math.round(v * 100) / 100);
+    const settle = () => new Promise(resolve => setTimeout(resolve, 60));
+    const saved = host.getAttribute("style");
+    try {
+      host.style.width = "600px";
+      await settle();
+      board.openView({ centerX: 1000, centerY: 500, zoom: 1 });
+      host.style.width = "800px";
+      await settle();
+      equal(round(board.viewState()), [1000, 500, 1], "a pane that widened moved the restored centre");
+      host.style.display = "none";
+      await settle();
+      equal(round(board.viewState()), [1000, 500, 1], "a hidden tab saved another view");
+      host.style.display = "";
+      await settle();
+      equal(round(board.viewState()), [1000, 500, 1], "showing the tab again moved the view");
+      host.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      const { x, y } = board.camera;
+      host.style.width = "700px";
+      await settle();
+      equal([board.camera.x, board.camera.y], [x, y], "resizing a board in use moved its cards");
+    } finally {
+      if (saved === null) host.removeAttribute("style"); else host.setAttribute("style", saved);
+      await settle();
+    }
+  });
+
+  await scenario("a coloured calendar tints its days and entries; own colours stay (F-45)", () => {
+    const calendar = (id, x, extra) => ({ id, type: "text", text: "", x, y: 0, width: 560, height: 400, ...extra, folio: { kind: "calendar", anchor: "2026-12-01",
+      days: { "2026-12-09": { color: "#00aa00" } }, notes: [{ id: "p", date: "2026-12-02", text: "Plain" }, { id: "o", date: "2026-12-03", text: "Own", color: "#00aa00" }] } });
+    mount({ nodes: [calendar("plain", 0, {}), calendar("red", 600, { color: "#cc3300" }), calendar("soft", 1200, { color: "5" })], edges: [] });
+    const look = (id, selector, field = "backgroundColor") => getComputedStyle(frame(id).querySelector(selector))[field];
+    const day = '[data-date="2026-12-08"]', plainChip = '[data-date="2026-12-02"] .folio-cal-chip', ownChip = '[data-date="2026-12-03"] .folio-cal-chip';
+    for (const id of ["red", "soft"]) {
+      check(look(id, day) !== look("plain", day), id + ": the days kept the default colour");
+      check(look(id, plainChip, "borderLeftColor") !== look("plain", plainChip, "borderLeftColor"), id + ": an entry kept the default colour");
+      equal(look(id, ownChip, "borderLeftColor"), "rgb(0, 170, 0)", id + ": an entry lost its own colour");
+      check(look(id, '[data-date="2026-12-09"]') !== look(id, day), id + ": a day lost its own colour");
+    }
+  });
+
+  await scenario("Delete removes every topic picked with Shift (F-46)", () => {
+    mount(sorterMap());
+    active.board.select(["map"]);
+    pressTopic("a");
+    pressTopic("b", { shiftKey: true });
+    equal(document.activeElement.dataset.topicId, "a", "picking another topic lost the keyboard focus");
+    key("Delete", {}, document.activeElement);
+    equal(topLevel(), "c", "Delete left a picked topic");
+    active.board.history(false);
+    equal(topLevel(), "abc", "deleting several topics took more than one undo step");
+  });
+
+  await scenario("presses inside an edited topic stay with its editor (F-47)", () => {
+    mount(sorterMap());
+    active.board.select(["map"]);
+    pressTopic("a");
+    mapTopic("a").querySelector(".folio-map-topic-text").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    const input = mapTopic("a").querySelector(".folio-card-editor");
+    check(input, "no editor opened");
+    input.setSelectionRange(2, 2);
+    for (const type of ["pointerdown", "pointerup", "click", "pointerdown", "pointerup", "click", "dblclick"])
+      input.dispatchEvent(new (type.startsWith("pointer") ? PointerEvent : MouseEvent)(type, { bubbles: true, cancelable: true, button: 0 }));
+    equal([mapTopic("a").querySelector(".folio-card-editor") === input, input.selectionStart, document.activeElement === input], [true, 2, true], "a press on the text closed or reopened the editor");
+    const outer = mapTopic("a").getBoundingClientRect(), inner = input.getBoundingClientRect();
+    check(inner.left - outer.left < 4 && outer.right - inner.right < 4 && inner.top - outer.top < 4, "the editor leaves the topic's padding uncovered");
+    const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    mapTopic("a").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }));
+    mapTopic("a").dispatchEvent(press);
+    check(press.defaultPrevented && active.board.hasEditor(), "a press on the topic's edge took the focus from the editor");
+    pressTopic("b");
+    check(!mapTopic("a").querySelector(".folio-card-editor"), "a press on another topic left the editor open");
+  });
+
+  await scenario("long topic text of every kind is shown whole (F-48)", () => {
+    const texts = ["很长的中文内容，用来检查换行。".repeat(12), "WWWW MMMM ".repeat(12), "a\tb\tc\td\te\tf\tg\th\ti\tj", "👨‍👩‍👧‍👦🎉🚀".repeat(12),
+      "Folio 中英文混排 with long words 和 https://example.com/a/very/long/path ".repeat(3), "Pneumonoultramicroscopic".repeat(5), "一\n\n三\nWWWWWWWWWWWWWWWWWWWWWWWWWW\n尾"];
+    for (const style of [{}, { borderWidth: 8, borderColor: "#cc3300" }, { fontSize: 32, bold: true }]) for (const size of ["compact", "large"]) {
+      const data = sorterMap({ size });
+      data.nodes[0].folio.mm.root.text = texts[1];
+      data.nodes[0].folio.mm.root.children = texts.map((text, i) => ({ id: "t" + i, text, style, children: [] }));
+      const { session } = mount(data);
+      equal(session.doc.source, active.getDisk(), "opening a map wrote to it");
+      active.board.fitToContent("map", "se");
+      for (const el of frame("map").querySelectorAll(".folio-map-topic")) {
+        const text = el.querySelector(".folio-map-topic-text");
+        check(text.scrollHeight <= text.clientHeight && text.scrollWidth <= text.clientWidth, "cut off: " + JSON.stringify([size, style, text.textContent.slice(0, 20), text.scrollHeight, text.clientHeight]));
+        check(el.offsetTop + el.offsetHeight <= findNode("map").height, "a topic reaches out of its card");
+      }
+    }
+    equal(document.querySelectorAll(".folio-topic-probe").length, 0, "a measuring probe was left on the page");
+  });
+
+  await scenario("pasted text is sized to its lines and fits its width until a width is set by hand (F-49)", () => {
+    const { board, stage, session } = mount({ nodes: [], edges: [] });
+    const paste = text => {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      stage.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      return selectedIds()[0];
+    };
+    const long = paste("很长的段落文字，".repeat(40)), short = paste("短句");
+    check(findNode(short).width < 200 && findNode(long).width === 640, "pasted cards kept the default width: " + findNode(short).width + ", " + findNode(long).width);
+    equal(session.doc.undoStack.length, 2, "sizing a pasted card took an undo step of its own");
+    board.patch(short, { text: "这是一行改长了很多但还不需要换行的文字" }, { redraw: true });
+    board.fitSelectedToContent([short]);
+    const width = findNode(short).width;
+    check(width > 250 && width < 640, "fit did not follow the new text: " + width);
+    board.select([short]);
+    const side = point(frame(short).querySelector('.fc-resize[data-side="e"]'));
+    pointer("pointerdown", side);
+    pointer("pointermove", { x: side.x - 100 * board.camera.z, y: side.y });
+    pointer("pointerup", { x: side.x - 100 * board.camera.z, y: side.y });
+    equal([findNode(short).width, "autoWidth" in findNode(short).folio], [width - 100, false], "a width set by hand was not taken as the user's");
+    board.fitSelectedToContent([short]);
+    equal(findNode(short).width, width - 100, "fit changed a width set by hand");
+  });
+
+  await scenario("snapping goes one dot at a time and never back; the whole board can be aligned (F-35)", () => {
+    const { board, session } = mount({ nodes: [note("a", 203, 47, "a"), note("b", 420, 60, "b"), note("beside", 700, 113, "s"),
+      { id: "g", type: "group", x: 1003, y: 7, width: 300, height: 260, label: "G" }, note("in", 1050, 50, "in"),
+      { id: "col", type: "group", x: 1407, y: 9, width: 300, height: 200, label: "C", folio: { kind: "column" } }, note("held", 1419, 65, "held", { width: 276 })], edges: [] });
+    board.setPreference("snap", true);
+    board.setPreference("gridSize", 20);
+    const steps = (sign) => {
+      board.camera.z = 1;
+      board.transform();
+      board.select(["a", "b"]);
+      const from = point(frame("a")), seen = [];
+      pointer("pointerdown", from);
+      for (let by = 3; by <= 75; by += 1) {
+        pointer("pointermove", { x: from.x, y: from.y + by * sign });
+        const y = 47 + (parseFloat(frame("a").style.translate.split(" ")[1]) || 0);
+        if (y !== seen.at(-1)) seen.push(y);
+      }
+      pointer("pointercancel", from);
+      return seen;
+    };
+    try {
+      equal(steps(1), [60, 80, 100, 120], "the steps down are uneven or go back");
+      equal(steps(-1), [40, 20, 0, -20], "the steps up are uneven or go back");
+      const panel = document.body.appendChild(document.createElement("div"));
+      board.gridMenu(panel);
+      const row = panel.querySelector(".fc-align-grid");
+      check(!row.hidden && row.textContent.includes("4"), "the panel does not tell how many cards are off the grid: " + row.textContent);
+      const depth = session.doc.undoStack.length;
+      row.querySelector("button").click();
+      equal(["a", "b", "beside", "g", "in", "col", "held"].map(id => [findNode(id).x, findNode(id).y]),
+        [[200, 40], [420, 60], [700, 120], [1000, 0], [1047, 43], [1400, 0], [1412, 56]], "cards did not go to their nearest grid points with what they hold");
+      equal([row.hidden, session.doc.undoStack.length - depth], [true, 1], "aligning did not finish in one step");
+      board.history(false);
+      equal([findNode("a").x, findNode("in").x], [203, 1050], "undo did not bring the cards back");
+      board.setPreference("snap", false);
+      panel.replaceChildren();
+      board.gridMenu(panel);
+      check(panel.querySelector(".fc-align-grid").hidden, "aligning is offered with snapping off");
+      panel.remove();
+    } finally {
+      board.setPreference("snap", false);
+    }
+  });
+
+  await scenario("a topic is as wide as its text, up to a width where it wraps, also while typing", async () => {
+    // A board can open before the plugin's stylesheet is there.
+    const sheets = [...document.styleSheets];
+    for (const sheet of sheets) sheet.disabled = true;
+    const early = sorterMap();
+    early.nodes[0].folio.mm.root.children[0].text = "早";
+    mount(early);
+    for (const sheet of sheets) sheet.disabled = false;
+    check(mapTopic("a").offsetWidth < 52, "a topic measured without the stylesheet is " + mapTopic("a").offsetWidth);
+    mount(sorterMap());
+    active.board.select(["map"]);
+    const width = id => mapTopic(id).offsetWidth;
+    active.board.items.get("map").ctrl.focusMarqueeTopic("b");
+    pressTopic("b");
+    mapTopic("b").querySelector(".folio-map-topic-text").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    const input = mapTopic("b").querySelector(".folio-card-editor"), before = mapTopic("c").offsetTop;
+    // The size follows within the input event: no frame shows the text wrapped in the old one.
+    const type = (value) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return [width("b"), mapTopic("b").offsetHeight];
+    };
+    const [one, line] = type("字");
+    check(one >= 40 && one < 52, "one character takes " + one);
+    const [more] = type("一二三四五六七八");
+    check(more > one, "the topic does not widen while typing");
+    const [broken, two] = type("一二三四\n");
+    check(broken < more && two > line, "a line begun with ⇧↵ takes no room");
+    const [most, tall] = type("很长的内容".repeat(20)), [same, taller] = type("很长的内容".repeat(30));
+    check(most === same && most < 380 && taller > tall, "long text does not wrap at one width: " + [most, same]);
+    check(mapTopic("c").offsetTop > before, "the topics below do not make room");
+    key("Enter", { metaKey: true }, input);
+    equal([width("b"), mapTopic("b").offsetHeight], [same, taller], "the topic changes size when its editor closes");
+    const text = mapTopic("b").querySelector(".folio-map-topic-text");
+    check(text.scrollHeight <= text.clientHeight + 1, "the last line is cut off");
+  });
+
+  await scenario("topics are sorted by dragging, with a see-through preview, and with ⌥↑/↓ (D-07)", () => {
+    mount(sorterMap());
+    const { board, host } = active;
+    board.select(["map"]);
+    pressTopic("c");
+    const a = mapTopic("a").getBoundingClientRect(), start = point(mapTopic("c"));
+    const end = { x: a.left + a.width / 2, y: a.top + 2 };
+    pointer("pointerdown", start);
+    pointer("pointermove", end);
+    check(mapTopic("c").classList.contains("is-drop-preview") && mapTopic("a").style.translate, "no preview of the new order");
+    equal(document.querySelector(".folio-topic-ghost").dataset.label, ui("排到这里 · ", "Place here · "), "the drag does not say what it will do");
+    pointer("pointerup", end);
+    equal(topLevel(), "cab", "the topic was not put first");
+    check(!host.querySelector(".is-drop-preview") && !document.querySelector(".folio-topic-ghost"), "the preview stayed after the drop");
+    board.history(false);
+    equal(topLevel(), "abc", "sorting is not one undo step");
+    // Straight along its siblings a topic is only ever sorted; pulled outwards it goes into the one beside it.
+    pressTopic("c");
+    const from = point(mapTopic("c")), over = point(mapTopic("b"));
+    const label = () => document.querySelector(".folio-topic-ghost").dataset.label || "";
+    const seen = new Set();
+    pointer("pointerdown", from);
+    for (let y = from.y; y > a.top - 40; y -= 3) {
+      pointer("pointermove", { x: from.x, y });
+      if (document.querySelector(".folio-topic-ghost")) seen.add(document.querySelector(".folio-topic-ghost").dataset.mode + label());
+    }
+    equal([...seen], ["stay", "attach" + ui("排到这里 · ", "Place here · ")], "sorting turned into something else on the way up");
+    pointer("pointermove", { x: from.x + 45, y: over.y });
+    check(mapTopic("b").classList.contains("is-reparent-target") && mapTopic("c").classList.contains("is-drop-preview"), "pulling outwards does not go into the topic beside it");
+    pointer("pointerup", { x: from.x + 45, y: over.y });
+    equal([topLevel(), findNode("map").folio.mm.root.children[1].children.map(topic => topic.id).join()], ["ab", "c"], "the topic did not go into the one beside it");
+    board.history(false);
+    // Just outside the card nothing is split off.
+    pressTopic("c");
+    const card = frame("map").getBoundingClientRect(), beside = { x: card.right + 30, y: from.y };
+    pointer("pointerdown", from);
+    pointer("pointermove", beside);
+    equal(document.querySelector(".folio-topic-ghost").dataset.mode, "stay", "a step out of the card splits the topic off");
+    pointer("pointerup", beside);
+    equal([topLevel(), board.nodes.length], ["abc", 1], "a drop beside the card changed the map");
+    pressTopic("a");
+    key("ArrowDown", { altKey: true }, document.activeElement);
+    equal([topLevel(), document.activeElement.dataset.topicId], ["bac", "a"], "⌥↓ did not move the topic");
+    key("ArrowUp", { altKey: true }, document.activeElement);
+    key("ArrowUp", { altKey: true }, document.activeElement);
+    equal(topLevel(), "abc", "⌥↑ did not stop at the first place");
+  });
+
+  await scenario("picked topics join into another; the lines follow deletes, folds and splits (D-06)", () => {
+    mount(sorterMap());
+    const { board, session } = active;
+    board.select(["map"]);
+    pressTopic("a");
+    pressTopic("b", { shiftKey: true });
+    const open = () => {
+      hostBar("single").querySelector(`[aria-label="${ui("主题操作", "Topic actions")}"]`).click();
+      [...document.querySelectorAll(".folio-topic-commands button")].find(b => b.textContent === ui("汇入到…", "Join into…")).click();
+    };
+    open();
+    check(document.querySelector(".folio-topic-ghost"), "nothing tells to pick a topic");
+    key("Escape");
+    check(!document.querySelector(".folio-topic-ghost") && !session.doc.data.edges.length, "Escape did not call it off");
+    open();
+    mapTopic("c").querySelector(".folio-map-topic-text").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }));
+    const ends = () => session.doc.data.edges.map(edge => edge.folio.fromTopic + edge.folio.toTopic).join();
+    equal([ends(), session.doc.undoStack.length], ["ac,bc", 1], "the topics did not join in one step");
+    const drawn = [...board.edgeLayer.querySelectorAll("[data-edge-id]")];
+    const branches = [...active.host.querySelectorAll(".folio-mindmap-branches path")].map(path => path.getAttribute("stroke"));
+    equal([drawn.map(g => g.firstChild.getAttribute("stroke")), drawn.filter(g => g.querySelector(".fc-edge-head")).length], [branches.slice(0, 2), 0], "joined lines do not look like the map's branches");
+    const tips = drawn.map(g => g.firstChild.getAttribute("d").trim().split(/[ ,]+/).slice(-2).join());
+    equal(tips[0], tips[1], "joined lines do not meet at one point");
+    pressTopic("b");
+    key("Delete", {}, document.activeElement);
+    equal(ends(), "ac", "a line outlived its topic");
+    board.history(false);
+    equal(ends(), "ac,bc", "undo did not bring the line back");
   });
 
   if (language === "en") await scenario("English cards, menus and panels have no Chinese UI strings", () => {

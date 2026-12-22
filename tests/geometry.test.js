@@ -578,3 +578,16 @@ test("a container's fitted height is its header and its cards stacked", () => {
   assert.equal(columnStackHeight(nodes, column), 44 + 12 + 60 + 12 + 40 + 12);
   assert.equal(columnStackHeight([column], column), 100);
 });
+
+test("hand-placed ends in the middle of facing sides straighten a small step; other places stay", () => {
+  const { routeEdges } = require("../src/layout/routing.ts");
+  const route = (folio, y) => routeEdges([
+    { id: "a", type: "text", text: "", x: 0, y: 0, width: 200, height: 100 },
+    { id: "b", type: "text", text: "", x: 400, y, width: 200, height: 100 },
+  ], [{ id: "e", fromNode: "a", toNode: "b", fromSide: "right", toSide: "left", folio: { route: "elbow", autoRoute: false, ...folio } }], undefined, { zoom: 1 }).get("e");
+  const step = (item) => { const ys = item.d.match(/-?[\d.]+/g).map(Number); return Math.round(Math.abs(ys.at(-1) - ys[1])); };
+  assert.equal(step(route({ fromT: 0.5, toT: 0.5 }, 10)), 0);
+  assert.equal(step(route({ fromT: 0.5, toT: 0.5 }, 14)), 14);
+  assert.equal(step(route({ fromT: 0.4, toT: 0.5 }, 10)), 20);
+  assert.equal(step(route({ fromT: 0.5, toT: 0.5, manualBend: true, bend: 20 }, 10)), 10);
+});

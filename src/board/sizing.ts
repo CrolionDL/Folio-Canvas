@@ -1,11 +1,12 @@
 import { t } from "../i18n/index.ts";
-import { EXTRA_FIELDS, extractTopic, findTopic, graftTopic, mindmapFromTopic, mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
+import { EXTRA_FIELDS, extractTopic, findTopic, graftTopic, locateTopic, mindmapFromTopic, mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
 import { columnContents, columnStackHeight, layoutColumns } from "../layout/columns.ts";
 import { fitGroups, groupFrame, groupMembers } from "../layout/groups.ts";
-import type { CanvasNode, MindmapData, Rect } from "../types/canvas.ts";
+import type { CanvasNode, MindmapData, MindmapTopic, Point, Rect } from "../types/canvas.ts";
 import type { PointerLike } from "../types/card.ts";
 import type { Board } from "./board.ts";
 import { type CanvasWithNodes, TEXT_FIT_KINDS, uid } from "./common.ts";
+import { placementCorner } from "./creation.ts";
 
 // Let Markdown render first. Grow overflowing cards together, retaining intentional extra space.
 export function growColumnText(board: Board, columnId: string, members: Set<string>) {
@@ -73,7 +74,7 @@ export function textFits(board: Board, id: string) {
   return !!node && height !== null && node.height <= height + FIT_SLACK;
 }
 
-function inColumn(board: Board, id: string) {
+export function inColumn(board: Board, id: string) {
   return [...columnContents(board.nodes).values()].some((members) => members.some((m) => m.id === id));
 }
 
@@ -131,6 +132,26 @@ export function mountResizeHandles(board: Board, parent: HTMLElement, id?: strin
   }
 }
 
+/** Lines within a map go with a topic they joined. */
+export function dropDeadTopicLines(d: CanvasWithNodes, id: string, folio: CanvasNode["folio"]) {
+  const inside = (edge: { fromNode?: string, toNode?: string }) => edge.fromNode === id && edge.toNode === id;
+  if (!d.edges?.some(inside)) return;
+  const mm = readMindmap(folio);
+  if (!mm) return;
+  const gone = (topic: unknown) => typeof topic === "string" && !locateTopic(mm, topic);
+  d.edges = d.edges.filter(edge => !inside(edge) || !(gone(edge.folio?.fromTopic) || gone(edge.folio?.toTopic)));
+}
+
+/** Lines to topics that moved to another map follow them there. */
+function moveTopicLines(d: CanvasWithNodes, from: string, to: string, branch: MindmapTopic, folio: CanvasNode["folio"]) {
+  const mm = readMindmap(folio);
+  if (!mm) return;
+  for (const edge of [...(d.edges || []), ...(d.folio?.lines || [])]) for (const end of ["from", "to"] as const) {
+    const topic = edge.folio?.[`${end}Topic`];
+    if (edge[`${end}Node`] === from && typeof topic === "string" && findTopic(branch, topic) && findTopic(mm.root, topic)) edge[`${end}Node`] = to;
+  }
+}
+
 /**
  * A mind map branch dropped outside its own map: onto a topic of another map it joins that
  * topic; onto open canvas it becomes a map of its own there. One undo step either way.
@@ -156,6 +177,7 @@ export function dropTopic(board: Board, sourceId: string, topicId: string, point
     if (!grafted) return false;
     const moved = board.commitNodes((d) => {
       if (!update(d, source, mm, taken.mm) || !update(d, target, targetMap, grafted)) return false;
+      moveTopicLines(d, source.id, target.id, taken.topic, { kind: "mindmap", mm: grafted });
       fitGroups(board.nodes, d.nodes, new Set([source.id, target.id]));
     });
     if (!moved) return false;
@@ -176,6 +198,7 @@ export function dropTopic(board: Board, sourceId: string, topicId: string, point
   const split = board.commitNodes((d) => {
     if (!update(d, source, mm, taken.mm)) return false;
     d.nodes.push(node);
+    moveTopicLines(d, source.id, id, taken.topic, node.folio);
     fitGroups(board.nodes, d.nodes, new Set([source.id, id]));
   });
   if (!split) return false;
@@ -310,13 +333,38 @@ export function measureContent(board: Board, id: string, side: string) {
   }
 }
 
-export function fitToText(board: Board, id: string, side: string) {
+/** Pasted text takes the size of its lines, centred where it was pasted, as part of the paste. */
+export function settlePastedText(board: Board, id: string, center: Point) {
+  const depth = board.session.doc.undoStack.length;
+  const settle = () => {
+    const node = board.items.get(id)?.node;
+    if (!node || board.life.signal.aborted || board.session.doc.undoStack.length !== depth || node.folio?.autoWidth !== true) return;
+    const size = measureText(board, id, "se");
+    if (!size || (size.width === node.width && size.height === node.height)) return;
+    board.patch(id, { ...size, ...placementCorner(board, center, size) }, { history: false });
+  };
+  settle();
+  // Markdown and web fonts may still be on their way.
+  board.dom.defaultView.requestAnimationFrame(settle);
+}
+
+/** A width set by hand is the user's: fitting keeps it from then on. */
+export function ownWidth(node: CanvasNode, width: number | undefined) {
+  if (width === undefined || width === node.width || node.folio?.autoWidth === undefined) return node.folio;
+  const folio = { ...node.folio };
+  delete folio.autoWidth;
+  return folio;
+}
+
+/** The size a text card's lines take: `e` or `w` in `side` fits the width too (up to 640). */
+function measureText(board: Board, id: string, side: string) {
   const item = board.items.get(id);
   const node = item?.node;
-  if (!node || node.type !== "text" || !TEXT_FIT_KINDS.has(node.folio?.kind || "note")) return false;
+  if (!node || node.type !== "text" || !TEXT_FIT_KINDS.has(node.folio?.kind || "note")) return null;
   const frame = item.el;
   const body = frame.querySelector(".folio-card-body");
-  if (!body || frame.querySelector("textarea")) return false;
+  // Without a layout (a hidden tab) nothing can be measured.
+  if (!body || !frame.offsetWidth || frame.querySelector("textarea")) return null;
   const saved = { width: frame.style.width, height: frame.style.height };
   let width = node.width;
   try {
@@ -327,19 +375,24 @@ export function fitToText(board: Board, id: string, side: string) {
       frame.classList.remove("fc-measure-wide");
     }
     frame.style.width = width + "px";
-    const height = Math.max(30, Math.ceil(body.scrollHeight) + 2);
-    const fields = {
-      width, height,
-      x: side.includes("w") ? node.x + node.width - width : node.x,
-      y: side.includes("n") ? node.y + node.height - height : node.y,
-    };
-    if ((["x", "y", "width", "height"] as (keyof Rect)[]).every(key => fields[key] === node[key])) return false;
-    frame.classList.remove("fc-measure-flat", "fc-measure-wide");
-    Object.assign(frame.style, saved);
-    board.patch(id, fields);
-    return true;
+    return { width, height: Math.max(30, Math.ceil(body.scrollHeight) + 2) };
   } finally {
     frame.classList.remove("fc-measure-flat", "fc-measure-wide");
-    if (frame.isConnected) Object.assign(frame.style, saved);
+    Object.assign(frame.style, saved);
   }
+}
+
+export function fitToText(board: Board, id: string, side: string) {
+  const node = board.items.get(id)?.node;
+  const size = measureText(board, id, side);
+  if (!node || !size) return false;
+  const { width, height } = size;
+  const fields = {
+    width, height,
+    x: side.includes("w") ? node.x + node.width - width : node.x,
+    y: side.includes("n") ? node.y + node.height - height : node.y,
+  };
+  if ((["x", "y", "width", "height"] as (keyof Rect)[]).every(key => fields[key] === node[key])) return false;
+  board.patch(id, fields);
+  return true;
 }

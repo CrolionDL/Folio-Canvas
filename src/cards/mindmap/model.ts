@@ -4,6 +4,7 @@ import type {
   CanvasNode, MindmapData, MindmapExtra, MindmapSummary, MindmapTopic,
   MindmapTopicStyle, Point, Rect,
 } from "../../types/canvas.ts";
+import type { BranchLook } from "../../layout/routing.ts";
 import { CLASSIC, classicColor } from "../../ui/color-controls.ts";
 
 type MindmapFields = import("../../types/canvas.ts").TextCardFields<"mindmap"> & Pick<Rect, "width" | "height">;
@@ -63,7 +64,11 @@ type LayoutExtras = {
     box: TopicBox;
   }[];
 };
+/** How a line leaving a topic looks when it follows its map: see `BranchLook` in the router. */
+type TopicLine = BranchLook & { color: string; width: number };
 type TopicRects = Map<string, Rect & {
+  path?: SVGElement;
+  line: TopicLine;
   topic: MindmapTopic;
   contents: HTMLElement;
   el: HTMLElement;
@@ -276,6 +281,63 @@ function topicMove(mm: MindmapData, id: string, destination: string) {
   return readMindmap({ mm: { ...mm, root } }) || mm;
 }
 
+/** Put a branch right before or after another topic, among that topic's siblings. */
+function topicReorder(mm: MindmapData, id: string, anchorId: string, after: boolean) {
+  const source = findTopic(mm.root, id);
+  const anchor = findTopic(mm.root, anchorId);
+  if (!source?.parent || !anchor?.parent || id === anchorId || findTopic(source.topic, anchorId)) return mm;
+  const parentId = anchor.parent.id;
+  let base = mm.root;
+  let moved = source.topic;
+  if (mm.layout === 'both' && (parentId === base.id || source.parent.id === base.id)) {
+    // Sides not chosen alternate by position: fix them first, so only the moved branch can change side.
+    base = { ...base, children: base.children.map((child, i) => ({ ...child, side: rootSide(child, i) })) };
+    if (parentId === base.id) moved = { ...moved, side: rootSide(anchor.topic, anchor.index) };
+  }
+  const siblings = (parent: MindmapTopic) => parent.children.filter((child, i) =>
+    mm.layout !== 'both' || parent.id !== base.id || rootSide(child, i) === moved.side).map((child) => child.id).join();
+  const without = updateTree(base, id, () => null);
+  const root = without && updateTree(without, parentId, (parent) => {
+    const children = [...parent.children];
+    children.splice(children.findIndex((child) => child.id === anchorId) + (after ? 1 : 0), 0, moved);
+    return { ...parent, children };
+  });
+  if (!root) return mm;
+  const landed = findTopic(root, id)?.parent;
+  if (source.parent.id === parentId && landed && siblings(source.parent) === siblings(landed)) return mm;
+  const next = readMindmap({ mm: { ...mm, root } });
+  return next ? reanchorExtras(pruneExtras(next, new Set(), mm), mm, id) : mm;
+}
+
+/** A boundary or summary keeps its topics when one of them moves within it, and lets go of one moved away. */
+function reanchorExtras(mm: MindmapData, before: MindmapData, id: string) {
+  const next = { ...mm };
+  for (const field of EXTRA_FIELDS) {
+    if (!Array.isArray(mm[field])) continue;
+    next[field] = mm[field].map((entry) => {
+      const old = validExtra(entry) && before[field]?.find((item) => validExtra(item) && item.id === entry.id);
+      const run = old && extraRun(before, old);
+      const children = run && findTopic(mm.root, run.parent.id)?.topic.children;
+      if (!run || !children || !run.topics.some((topic) => topic.id === id)) return entry;
+      const places = (ids: string[]) => ids.map((item) => children.findIndex((child) => child.id === item)).filter((i) => i >= 0).sort((a, b) => a - b);
+      const all = places(run.topics.map((topic) => topic.id));
+      const rest = places(run.topics.map((topic) => topic.id).filter((item) => item !== id));
+      const kept = !rest.length || all[all.length - 1] - all[0] === all.length - 1 ? all : rest;
+      return kept.length ? { ...entry, from: children[kept[0]].id, to: children[kept[kept.length - 1]].id } : entry;
+    });
+  }
+  return next;
+}
+
+/** The sibling a branch trades places with, one step earlier or later; on a two-sided map, on its own side. */
+function topicNeighbour(mm: MindmapData, id: string, later: boolean) {
+  const match = locateTopic(mm, id);
+  if (!match?.parent) return null;
+  const sided = mm.layout === 'both' && match.parent.id === mm.root.id;
+  const siblings = match.parent.children.filter((child, i) => !sided || rootSide(child, i) === rootSide(match.topic, match.index));
+  return siblings[siblings.findIndex((child) => child.id === id) + (later ? 1 : -1)]?.id ?? null;
+}
+
 function topicChange(mm: MindmapData, id: string, action: string, value?: TopicValue): MindmapData {
   if (action === 'delete' && mm.root.id === id) return mm;
   const summary = summaryOfTopic(mm, id);
@@ -292,6 +354,9 @@ function topicChange(mm: MindmapData, id: string, action: string, value?: TopicV
     if (typeof value !== 'string') return mm;
     const moved = topicMove(mm, id, value);
     return moved === mm ? mm : pruneExtras(moved, new Set(), mm);
+  }
+  if (action === 'before' || action === 'after') {
+    return typeof value === 'string' ? topicReorder(mm, id, value, action === 'after') : mm;
   }
   if (action === 'sibling') {
     if (typeof value !== 'string') return mm;
@@ -633,8 +698,9 @@ function mindmapFromTopic(topic: MindmapTopic, base: MindmapData, extras: Extras
 
 // Older IMEs send 229 before isComposing becomes true.
 function mapKeyboardAction(event: Pick<KeyboardEvent, "isComposing" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "key"> & { keyCode?: number }) {
-  if (event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return '';
+  if (event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.shiftKey) return '';
   const key = event.key;
+  if (event.altKey) return key === 'ArrowUp' ? 'earlier' : key === 'ArrowDown' ? 'later' : '';
   if (key === 'Tab') return 'add';
   if (key === 'Enter') return 'sibling';
   if (key === 'Delete' || key === 'Backspace') return 'delete';
@@ -669,7 +735,28 @@ function nextVisibleTopic(topicRects: TopicRects, id: string, direction: string)
   return closest;
 }
 
-function topicSize(topic: MindmapTopic, scale: number, root: boolean, base: number = root ? 18 : 14) {
+const TOPIC_SHAPES = ['rect', 'rounded-sm', 'rounded', 'pill', 'underline'];
+
+/** A topic's shape and the width of its border: its level's look under its own style. */
+function topicEdge(topic: MindmapTopic, look: MapLevel) {
+  const style: MindmapTopicStyle = plainObject(topic.style) ? topic.style : {};
+  const shape = style.shape && TOPIC_SHAPES.includes(style.shape) ? style.shape : look.shape;
+  let width = shape === 'underline' || look.border ? look.borderWidth : style.border === true || style.borderColor ? 1.5 : 0;
+  if (typeof style.borderWidth === 'number' && style.borderWidth >= 0 && style.borderWidth <= 10) width = style.borderWidth;
+  return { shape, width };
+}
+
+/** How text wraps for real: the box `text` takes when no wider than `maxWidth`. */
+type TopicMeasure = (text: string, font: { size: number; bold: boolean; italic: boolean; family?: string }, maxWidth: number) => { width: number; height: number } | null;
+type OpenTopicMeasure = () => { measure: TopicMeasure; close: () => void };
+let openMeasure: OpenTopicMeasure | null = null;
+/** The view supplies the measurer; without one (no page to measure in) sizes are estimated. */
+function setTopicMeasure(open: OpenTopicMeasure | null) {
+  openMeasure = open;
+}
+
+function topicSize(topic: MindmapTopic, scale: number, root: boolean, look: MapLevel, measure?: TopicMeasure, family?: string) {
+  const base = look.size;
   const requested = topic.style?.fontSize;
   const fontSize = (typeof requested === 'number' && Number.isFinite(requested) && requested >= 8 && requested <= 72 ? requested : base) * scale;
   const maxUnits = root ? 19 : 22;
@@ -680,14 +767,37 @@ function topicSize(topic: MindmapTopic, scale: number, root: boolean, base: numb
     measured = Math.max(measured, Math.min(units, maxUnits));
     lineCount += Math.max(1, Math.ceil(units / maxUnits));
   }
-  return {
-    fontSize,
-    width: Math.ceil(Math.max(root ? 104 : 96, measured * fontSize + 38)),
-    height: Math.ceil(Math.max(root ? 42 : 31, lineCount * fontSize * 1.42 + 12)),
-  };
+  const edge = topicEdge(topic, look);
+  const sides = edge.shape === 'underline' ? 0 : edge.width * 2;
+  const ends = edge.shape === 'underline' ? edge.width : edge.width * 2;
+  // The estimate allows for a border of up to 2 a side; a wider one adds to the box, not to the text's cost.
+  const extra = Math.max(0, sides - 4);
+  const smallest = { width: (root ? 64 : 40) + extra, height: root ? 42 : 31 };
+  // As wide as its longest line up to this, then the text wraps.
+  const maxInner = Math.ceil(maxUnits * fontSize + 38) + extra - sides - 20;
+  let width = Math.ceil(Math.max(smallest.width, measured * fontSize + 38 + extra));
+  let height = Math.ceil(Math.max(smallest.height, lineCount * fontSize * 1.42 + 12 + Math.max(0, ends - 4)));
+  const style: MindmapTopicStyle = plainObject(topic.style) ? topic.style : {};
+  const box = topic.text && measure?.(topic.text, {
+    size: fontSize, bold: typeof style.bold === 'boolean' ? style.bold : look.bold, italic: Boolean(style.italic), family,
+  }, maxInner);
+  if (box) {
+    width = Math.max(smallest.width, Math.ceil(box.width + sides + 20));
+    height = Math.max(smallest.height, Math.ceil(box.height + ends + 8));
+  }
+  return { fontSize, width, height };
 }
 
-function layoutMindmap(mm: MindmapData) {
+function layoutMindmap(mm: MindmapData, family?: string) {
+  const probe = openMeasure?.();
+  try {
+    return arrangeMindmap(mm, probe?.measure, family);
+  } finally {
+    probe?.close();
+  }
+}
+
+function arrangeMindmap(mm: MindmapData, measure?: TopicMeasure, family?: string) {
   const layout = mm.layout && ['left', 'both', 'down', 'up', 'list', 'timeline'].includes(mm.layout) ? mm.layout : 'right';
   const timeline = layout === 'timeline';
   const vertical = layout === 'down' || layout === 'up' || timeline;
@@ -697,7 +807,7 @@ function layoutMindmap(mm: MindmapData) {
   const levels: number[] = [];
   const rects: TopicBox[] = [];
   const make = (topic: MindmapTopic, parent: TopicBox|null, depth: number, branch: number): TopicBox => {
-    const box: TopicBox = { topic, parent, depth, branch, x: 0, y: 0, span: 0, children: [], ...topicSize(topic, scale, depth === 0, mapLook(mm, depth).size) };
+    const box: TopicBox = { topic, parent, depth, branch, x: 0, y: 0, span: 0, children: [], ...topicSize(topic, scale, depth === 0, mapLook(mm, depth), measure, family) };
     rects.push(box);
     const cross = vertical ? box.width : box.height;
     levels[depth] = Math.max(levels[depth] || 0, vertical ? box.height : box.width);
@@ -770,7 +880,7 @@ function layoutMindmap(mm: MindmapData) {
     box.children.forEach(mark);
     placeBranch(box.children, across === 'right' ? box.y + box.height / 2 : box.x + box.width / 2, side);
   };
-  const extras = layoutExtras(mm, rects, layout, scale, growSummary);
+  const extras = layoutExtras(mm, rects, layout, scale, (topic) => topicSize(topic, scale, false, mapLook(mm, 2), measure, family), growSummary);
   const bounds = { left: root.x, top: root.y, right: root.x + root.width, bottom: root.y + root.height };
   for (const box of [...rects, ...extras.boundaries, ...extras.summaries.map((item) => item.box)]) {
     bounds.left = Math.min(bounds.left, box.x);
@@ -782,7 +892,7 @@ function layoutMindmap(mm: MindmapData) {
 }
 
 /** Where boundaries and summaries go: around (or beside) their run's visible branches. */
-function layoutExtras(mm: MindmapData, rects: TopicBox[], layout: string, scale: number, growSummary: (box:TopicBox,side:string)=>void) {
+function layoutExtras(mm: MindmapData, rects: TopicBox[], layout: string, scale: number, sizeOf: (topic: MindmapTopic) => Pick<TopicBox, 'fontSize' | 'width' | 'height'>, growSummary: (box:TopicBox,side:string)=>void) {
   const extras: LayoutExtras = { boundaries: [], summaries: [] };
   if (!EXTRA_FIELDS.some((field) => Array.isArray(mm[field]))) return extras;
   const byId = new Map(rects.map((box) => [box.topic.id, box]));
@@ -824,7 +934,7 @@ function layoutExtras(mm: MindmapData, rects: TopicBox[], layout: string, scale:
     const side = layout === 'down' || layout === 'up' || layout === 'left' ? layout
       : layout === 'timeline' ? (first.y < 0 ? 'up' : 'down')
       : layout === 'both' && first.x + first.width / 2 < 0 ? 'left' : 'right';
-    const size = topicSize(entry.topic, scale, false, mapLook(mm, 2).size);
+    const size = sizeOf(entry.topic);
     const box: TopicBox = { topic: entry.topic, x: 0, y: 0, span: 0, parent: null, depth: 1, branch: first.branch, children: [], summary: entry, first, side, ...size };
     let brace;
     if (side === 'right' || side === 'left') {
@@ -862,8 +972,8 @@ function mapAnchor(node: CanvasNode, geometry: ReturnType<typeof layoutMindmap>)
 }
 
 function mindmapPatch(node: CanvasNode, previous: MindmapData, next: MindmapData) {
-  const before = mapAnchor(node, layoutMindmap(previous));
-  const { bounds } = layoutMindmap(next);
+  const before = mapAnchor(node, layoutMindmap(previous, node.folio?.fontFamily));
+  const { bounds } = layoutMindmap(next, node.folio?.fontFamily);
   const ox = Math.ceil(-bounds.left + 14);
   const oy = Math.ceil(-bounds.top + 14);
   return {
@@ -879,7 +989,7 @@ export {
   graftTopic, layoutMindmap, locateTopic, MAP_LAYOUTS, MAP_THEME_ACCENTS, MAP_THEMES, mapAnchor,
   mapFill, mapKeyboardAction, mapLook, mapTheme, mindmapFromOutline, mindmapFromTopic, mindmapPatch,
   newMindmapFields, nextVisibleTopic, outermostTopics, plainObject, pruneExtras, readMindmap, rootSide,
-  summaryOfTopic, summaryTree, topicChange, topicId, topicLines, topicOutline, validExtra,
+  setTopicMeasure, summaryOfTopic, summaryTree, topicChange, topicEdge, topicId, topicNeighbour, topicPath, topicLines, topicOutline, validExtra,
   validSummary, WHOLE_MAP, type ExtraEdit, type ExtraField, type Extras, type TopicBox,
-  type TopicRects, type TopicValue,
+  type TopicLine, type TopicMeasure, type TopicRects, type TopicValue,
 };

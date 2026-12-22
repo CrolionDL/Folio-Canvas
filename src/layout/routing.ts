@@ -1,4 +1,5 @@
 import type { CanvasEdge, CanvasNode, FolioEdgeData, Point, Rect, Side } from "../types/canvas.ts";
+import { joinPath, loopPath } from "./branch.ts";
 import { center, clamp, isRect } from "./geometry.ts";
 
 type TopicRect = (node: CanvasNode, topic: string) => Rect | null | undefined;
@@ -70,10 +71,14 @@ export type ShapeGeometry = Path & {
   toTopicId: string | undefined;
 };
 type ShapeOptions = { lane?: number, clearBend?: boolean };
-type RouteOptions = { zoom?: number, optimize?: boolean, topicRect?: TopicRect };
+/** A line drawn like the branches of its mind map; `outward` is the way its topics grow. */
+export type BranchLook = { vertical: boolean, outward: number, mode?: string, underline: boolean };
+type RouteOptions = { zoom?: number, optimize?: boolean, topicRect?: TopicRect, branch?: (edge: CanvasEdge) => BranchLook | null };
 type NearestPort = { side: Side, t: number, anchor: Point, distance: number };
 type SocketNeighbor = { route: Route, name: "from" | "to", order: number };
 const ALIGN_SCREEN = 48;
+/** Ends joined at the middle of a side straighten up to here even when their place was chosen by hand. */
+const MIDDLE_SCREEN = 12;
 const PIN_PENALTY = 80;
 const SIDES: Side[] = ["left", "right", "top", "bottom"];
 const NORMAL: Record<string, Point | undefined> = {
@@ -360,7 +365,9 @@ function assignLanes(routes: Route[]): void {
 
 function alignPorts(route: Route, zoom: number): void {
   const { from, to, fromSide, toSide } = route;
-  if (!from.node || !to.node || route.lane || route.edge.folio?.manualBend || route.edge.folio?.autoRoute === false
+  const manual = route.edge.folio?.autoRoute === false;
+  if (!from.node || !to.node || route.lane || route.edge.folio?.manualBend
+    || (manual && [route.fromT, route.toT].some((t) => Math.abs(t - 0.5) > 0.02))
     || (route.fromCrowded && route.toCrowded)) return;
   const opposite = (fromSide === "left" && toSide === "right") || (fromSide === "right" && toSide === "left")
     || (fromSide === "top" && toSide === "bottom") || (fromSide === "bottom" && toSide === "top");
@@ -385,6 +392,7 @@ function alignPorts(route: Route, zoom: number): void {
     Math.abs(from.node[axis] - to.node[axis]),
     Math.abs(from.node[axis] + from.node[extent] - to.node[axis] - to.node[extent]),
   ) * zoom <= 12;
+  if (manual && Math.abs(a - b) * zoom > MIDDLE_SCREEN) return;
   if (Math.abs(a - b) * zoom > ALIGN_SCREEN && (!sharedEdge || route.fromCrowded || route.toCrowded)) return;
   route.fromT = (aligned - from.node[axis]) / from.node[extent];
   route.toT = (aligned - to.node[axis]) / to.node[extent];
@@ -556,18 +564,39 @@ function shape(route: Route, { lane = route.lane, clearBend = false }: ShapeOpti
       };
     }
   }
+  return finishShape(route, path, a, b, lane, bent ? mid : undefined);
+}
+
+function finishShape(route: Route, path: Path, a: Point, b: Point, lane: number, bend?: Point): ShapeGeometry {
+  const { from, to, fromSide, toSide, fromT, toT } = route;
+  const folio: FolioEdgeData = route.edge.folio ?? {};
   const metrics = sampleMetrics(path.samples);
   // The label sits in the middle unless it was dragged along the line (folio.labelT); the bend handle
   // stays in the middle either way.
   const center = labelPosition(path.samples, metrics);
   const label = Number.isFinite(folio.labelT) ? labelPosition(path.samples, metrics, clamp((folio.labelT as number), 0.04, 0.96)) : center;
-  const handle = bent ? mid : center;
+  const handle = bend ?? center;
   return {
     ...path, metrics, lane, x1: a.x, y1: a.y, x2: b.x, y2: b.y,
     x: label.x, y: label.y, labelX: label.x, labelY: label.y, bendX: handle.x, bendY: handle.y,
     fromSide, toSide, fromT, toT,
     fromNodeId: from.nodeId, toNodeId: to.nodeId, fromTopicId: from.topicId, toTopicId: to.topicId
   };
+}
+
+/** From the middle of one topic's side to the middle of the other's, as the map draws its own branches. */
+function branchShape(route: Route, look: BranchLook): ShapeGeometry {
+  const { vertical, mode, outward } = look;
+  const a = route.from.node as Rect, b = route.to.node as Rect;
+  const [axis, extent] = vertical ? (["y", "height"] as const) : (["x", "width"] as const);
+  const ahead = b[axis] >= a[axis] + a[extent] ? 1 : a[axis] >= b[axis] + b[extent] ? -1 : 0;
+  const side = (sign: number): Side => vertical ? sign > 0 ? "bottom" : "top" : sign > 0 ? "right" : "left";
+  // Underlined topics are joined along their underline.
+  const t = look.underline && !vertical ? 1 : 0.5;
+  Object.assign(route, { fromSide: side(ahead || outward), toSide: side(-ahead || outward), fromT: t, toT: t });
+  const start = port(route.from, route.fromSide, t), end = port(route.to, route.toSide, t);
+  const path = ahead ? joinPath(start, end, vertical, mode) : loopPath(start, end, vertical, outward, mode);
+  return finishShape(route, path, start, end, 0);
 }
 
 function cross(a: Point, b: Point): number {
@@ -752,14 +781,20 @@ function optimizeRoutes(routes: Route[], output: Map<string, ShapeGeometry>, zoo
   }
 }
 
-function routeEdges(nodes: CanvasNode[], edges: CanvasEdge[], previousRoutes?: Map<string, PreviousRoute>, { zoom = 1, optimize = false, topicRect }: RouteOptions = {}): Map<string, ShapeGeometry> {
+function routeEdges(nodes: CanvasNode[], edges: CanvasEdge[], previousRoutes?: Map<string, PreviousRoute>, { zoom = 1, optimize = false, topicRect, branch }: RouteOptions = {}): Map<string, ShapeGeometry> {
   const byId: Map<string, CanvasNode> = new Map(nodes.map(node => [node.id, node]));
   const routes: Route[] = [];
+  const output: Map<string, ShapeGeometry> = new Map();
   for (const edge of edges) {
     const from = endpoint(edge, "from", byId, topicRect);
     const to = endpoint(edge, "to", byId, topicRect);
     if (!from || !to) continue;
     const route: Route = { edge, from, to, fromT: portFraction(from), toT: portFraction(to), lane: 0 };
+    const look = from.topicId && to.topicId && branch?.(edge);
+    if (look) {
+      output.set(edge.id, branchShape(route, look));
+      continue;
+    }
     route.pairs = sidePairs(route, previousRoutes?.get(edge.id), zoom);
     Object.assign(route, route.pairs[0]);
     if (sameAnchor(from, to) && route.fromSide === route.toSide) {
@@ -770,7 +805,6 @@ function routeEdges(nodes: CanvasNode[], edges: CanvasEdge[], previousRoutes?: M
   }
   distributePorts(routes);
   assignLanes(routes);
-  const output: Map<string, ShapeGeometry> = new Map();
   for (const route of routes) {
     alignPorts(route, zoom);
     output.set(route.edge.id, shape(route));

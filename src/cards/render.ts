@@ -7,7 +7,7 @@ import { isVaultFile, locksRatio } from "../media/attachments.ts";
 import { aspectLabel, cropOf, flipOf, formatBytes, formatDuration, isCropped } from "../media/crop.ts";
 import { GifPlayer } from "../media/gif.ts";
 import type {
-  CanvasData, CanvasNode, FolioNodeData, MindmapData, MindmapExtra, MindmapTopic, Point,
+  CanvasData, CanvasNode, FolioNodeData, MindmapData, MindmapExtra, MindmapTopic, Point, Rect,
 } from "../types/canvas.ts";
 import type { CalendarUi, CardContext, CardUiState, PatchOptions, ToolCommand } from "../types/card.ts";
 import type { ViewWindow } from "../types/host.ts";
@@ -41,10 +41,10 @@ import {
   type ExtraEdit, type ExtraField, type Extras, type TopicRects, type TopicValue, addExtra,
   CANVAS_CLIPBOARD, EXTRA_FIELDS, extraChange, extractTopic, extraRun, findTopic, graftTopic,
   layoutMindmap, locateTopic, MAP_LAYOUTS, MAP_THEMES, mapKeyboardAction, mindmapFromTopic,
-  mindmapPatch, nextVisibleTopic, outermostTopics, readMindmap, summaryOfTopic, topicChange, topicId,
-  topicLines, topicOutline, validExtra, validSummary, WHOLE_MAP,
+  mindmapPatch, nextVisibleTopic, outermostTopics, readMindmap, rootSide, summaryOfTopic, topicChange, topicId,
+  topicLines, topicNeighbour, topicOutline, topicPath, validExtra, validSummary, WHOLE_MAP,
 } from "./mindmap/model.ts";
-import { drawMindmap, MAP_THEME_NAMES, mapExample } from "./mindmap/view.ts";
+import { drawMindmap, reflowMindmap, MAP_THEME_NAMES, mapExample } from "./mindmap/view.ts";
 import { markdownBlocks, moveBlock, takeBlock } from "./paragraphs.ts";
 import { mountScrollThumb } from "./scroll-thumb.ts";
 
@@ -128,7 +128,12 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (!current) return false;
     selectTopic(id);
     return startEditor(current.contents, current.topic.text, t("card.editMindMapTopic"),
-      (text) => changeTopic(id, 'text', text), { topicId: id, selectAll });
+      (text) => changeTopic(id, 'text', text), { topicId: id, selectAll, onInput: () => {
+        // The topic is as large as what is typed so far; a line just begun counts too.
+        const mm = readMindmap(node.folio);
+        const body = current.el.parentElement;
+        if (mm && body && editor) reflowMindmap(body, node, topicChange(mm, id, 'text', editor.input.value.replace(/\n$/, '\n\u200b')), topicRects);
+      } });
   }
 
   function changeTopic(id: string, action: string, value?: TopicValue, { focus = false, editNew = false }: {focus?:boolean,editNew?:boolean} = {}) {
@@ -164,6 +169,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (pickedTopics.has(id)) pickedTopics.delete(id);
     else pickedTopics.add(id);
     paintTopics();
+    // The press left the focus on the picked topic; keys act from the selected one.
+    focusTopic(selectedTopic);
     ctx.onToolsChange?.();
   }
 
@@ -192,13 +199,24 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     ctx.onToolsChange?.();
   }
 
+  /** A topic as drawn; one folded away stands in the topic it is folded into, where its lines end. */
+  function shownTopic(id: string) {
+    const rect = topicRects.get(id);
+    if (rect) return rect;
+    const mm = readMindmap(node.folio);
+    const summary = mm && locateTopic(mm, id)?.summary?.topic;
+    const shown = mm && topicPath(summary || mm.root, id)?.reverse().find((topic) => topicRects.has(topic.id));
+    return shown ? topicRects.get(shown.id) : undefined;
+  }
+
   function dragTopic(id: string, event: PointerEvent) {
     // A topic not yet picked moves the whole map with the card; a picked one is dragged on its own
     // (to another topic, or out as a map of its own).
     if (!ctx.trackTopic || !ctx.selected || selectedTopic !== id) return;
-    const mm = readMindmap(node.folio);
-    const origin = mm && findTopic(mm.root, id);
-    if (!origin?.parent) return;
+    const map = readMindmap(node.folio);
+    const origin = map && findTopic(map.root, id);
+    if (!map || !origin?.parent) return;
+    const mm: MindmapData = map;
     event.stopPropagation();
     const dom = host.ownerDocument;
     let marked: HTMLElement | null;
@@ -207,48 +225,225 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       marked?.classList.remove('is-reparent-target');
       marked = null;
     };
+    const moved = (pointer: PointerEvent) => Math.hypot(pointer.clientX - event.clientX, pointer.clientY - event.clientY) >= 5;
+    const { topic: branch, parent } = origin;
+    const family = node.folio?.fontFamily;
+    const geometry = layoutMindmap(mm, family);
+    const across = ['down', 'up', 'timeline'].includes(geometry.direction);
+    const [axis, extent, cross, breadth] = across ? (['x', 'width', 'y', 'height'] as const) : (['y', 'height', 'x', 'width'] as const);
+    const own = [...topicRects.values()].filter((rect) => findTopic(mm.root, rect.topic.id) && !findTopic(branch, rect.topic.id));
+    type Drop = { el: HTMLElement; next?: MindmapData; anchor?: string; after?: boolean };
+    const orders = new Map<string, Drop | null>();
+    // Between two siblings (or past the first or last): the map as it would be, or null when nothing moves.
+    const orderAt = (anchor: string, after: boolean) => {
+      const key = `${after} ${anchor}`;
+      if (!orders.has(key)) {
+        const next = topicChange(mm, id, after ? 'after' : 'before', anchor);
+        const el = topicRects.get(anchor)?.el;
+        orders.set(key, next === mm || !el ? null : { el, next, anchor, after });
+      }
+      return orders.get(key) ?? null;
+    };
+    // Topics are found by where they lay when the drag began: the preview moves them about.
+    const start = topicRects.get(id);
+    const middle = (rect: Rect) => rect[cross] + rect[breadth] / 2;
+    const block = (topic: MindmapTopic) => {
+      const rects = [...topicRects.values()].filter((rect) => findTopic(topic, rect.topic.id));
+      return { from: Math.min(...rects.map((rect) => rect[axis])), to: Math.max(...rects.map((rect) => rect[axis] + rect[extent])) };
+    };
+    const hub = topicRects.get(parent.id);
+    const twoSided = geometry.direction === 'both' && parent.id === mm.root.id;
+    const isBack = (rect: Rect) => Boolean(hub && geometry.direction !== 'list' && middle(rect) < middle(hub));
+    const kin = parent.children.map((topic) => ({ topic, rect: topicRects.get(topic.id), ...block(topic) }))
+      .flatMap(({ rect, ...item }) => rect ? [{ ...item, rect, back: isBack(rect) }] : []);
+    const wasBack = Boolean(start && isBack(start));
+    /** How near the card still counts as in it, and how far a topic is pulled outwards to go into another. */
+    const NEAR = 48, PULL = 36;
+    let last: { into: boolean; order?: string } = { into: false };
+    let grabbed: number | null = null;
+    /**
+     * Along its siblings a topic is sorted, however it crosses them. Pulled outwards, towards where subtopics
+     * grow, it goes into the sibling beside it. Elsewhere in the map: onto a topic goes into it, between two
+     * goes between them.
+     */
+    const dropInside = (pointer: PointerEvent): Drop | null => {
+      const sheet = start?.el.parentElement;
+      if (!sheet) return null;
+      const box = sheet.getBoundingClientRect();
+      const scale = box.width / sheet.offsetWidth || 1;
+      const p = { x: (pointer.clientX - box.left) / scale, y: (pointer.clientY - box.top) / scale };
+      grabbed ??= cross === 'x' ? (event.clientX - box.left) / scale : (event.clientY - box.top) / scale;
+      const near = NEAR / scale;
+      const back = twoSided && hub ? p.x < middle(hub) : wasBack;
+      const run = kin.filter((item) => !twoSided || item.back === back);
+      const others = run.filter((item) => item.topic.id !== id).sort((a, b) => a.from - b.from);
+      const from = back === wasBack ? grabbed : others[0] ? middle(others[0].rect) : p[cross];
+      const outward = (p[cross] - from) * ((geometry.direction === 'timeline' || twoSided ? back : wasBack) ? -1 : 1);
+      const pulled = outward >= (last.into ? PULL - 10 : PULL) / scale;
+      const beside = others.length > 0 && !pulled
+        && p[cross] >= Math.min(...run.map((item) => item.rect[cross])) - near
+        && p[cross] <= Math.max(...run.map((item) => item.rect[cross] + item.rect[breadth])) + near;
+      const sort = () => {
+        const place = (at: number) => {
+          const next = others.find((item) => at < (item.from + item.to) / 2);
+          return { anchor: (next ?? others[others.length - 1]).topic.id, after: !next };
+        };
+        // A hand resting on the line between two places does not flicker between them.
+        const spots = [p[axis], p[axis] - 4 / scale, p[axis] + 4 / scale].map(place);
+        const spot = spots.find((item) => `${item.after} ${item.anchor}` === last.order) ?? spots[0];
+        last = { into: false, order: `${spot.after} ${spot.anchor}` };
+        return orderAt(spot.anchor, spot.after);
+      };
+      const into = (el: HTMLElement): Drop => {
+        last = { into: true };
+        return { el };
+      };
+      if (beside && p[axis] >= Math.min(...run.map((item) => item.from)) && p[axis] <= Math.max(...run.map((item) => item.to))) return sort();
+      const hit = own.find((rect) => p.x >= rect.x && p.x <= rect.x + rect.width && p.y >= rect.y && p.y <= rect.y + rect.height);
+      if (hit && hit.topic.id !== parent.id) return into(hit.el);
+      let best: { size: number; anchor: string; after: boolean } | null = null;
+      for (const item of own) {
+        if (item.topic.id === parent.id) continue;
+        const children = item.topic.collapsed ? [] : item.topic.children
+          .filter((child, i) => geometry.direction !== 'both' || item.topic.id !== mm.root.id
+            || (p.x < item.x + item.width / 2) === (rootSide(child, i) === 'left'))
+          .map((child) => topicRects.get(child.id)).filter((rect) => rect !== undefined);
+        for (let i = 0; i <= children.length && children.length; i++) {
+          const before = children[i - 1], after = children[i];
+          // In an outline a branch's own topics lie between it and its next sibling.
+          const end = before && (geometry.direction === 'list' ? block(before.topic).to : before[axis] + before[extent]);
+          const from = end ?? after[axis] - 14;
+          const to = after ? after[axis] : from + 14;
+          const beside = [before, after].filter((rect) => rect !== undefined);
+          if (p[axis] < from || p[axis] > to || p[cross] < Math.min(...beside.map((rect) => rect[cross])) - 12
+            || p[cross] > Math.max(...beside.map((rect) => rect[cross] + rect[breadth])) + 12) continue;
+          if (!best || to - from <= best.size) best = { size: to - from, anchor: (before ?? after).topic.id, after: Boolean(before) };
+        }
+      }
+      last = { into: false };
+      if (best) return orderAt(best.anchor, best.after);
+      const row = pulled && others.find((item) => p[axis] >= item.rect[axis] && p[axis] <= item.rect[axis] + item.rect[extent]
+        && Math.abs(p[cross] - middle(item.rect)) <= item.rect[breadth] / 2 + near);
+      if (row) return into(row.rect.el);
+      return beside ? sort() : null;
+    };
+    const over = (pointer: PointerEvent) => dom.elementFromPoint(pointer.clientX, pointer.clientY);
+    // Leaving the map takes a clear step away from its card.
+    const isNear = (pointer: PointerEvent) => {
+      const box = host.getBoundingClientRect();
+      return pointer.clientX >= box.left - NEAR && pointer.clientX <= box.right + NEAR
+        && pointer.clientY >= box.top - NEAR && pointer.clientY <= box.bottom + NEAR;
+    };
+    // Into a topic of this map or beside one, or into a topic of another map.
+    const dropAt = (pointer: PointerEvent): Drop | null => {
+      if (!moved(pointer)) return null;
+      const under = over(pointer);
+      const hit = under && !host.contains(under) ? under.closest<HTMLElement>('[data-topic-id]') : null;
+      if (hit && hit.dataset.summary !== 'true' && hit.closest('.folio-mindmap')) return { el: hit };
+      return isNear(pointer) ? dropInside(pointer) : null;
+    };
+    let shown: Drop | null = null;
+    // The topics take the places they would have, the dragged branch see-through in its new one.
+    const preview = (drop: Drop | null) => {
+      const next = drop?.next ? drop : null;
+      if (next === shown) return;
+      shown = next;
+      const after = next?.next && layoutMindmap(next.next, family);
+      const boxes = (map: ReturnType<typeof layoutMindmap>) => new Map([...map.rects, ...map.extras.summaries.map((item) => item.box)].map((box) => [box.topic.id, box]));
+      const old = boxes(geometry), places = after && boxes(after);
+      for (const [topicId, { el }] of topicRects) {
+        const a = old.get(topicId), b = places?.get(topicId);
+        if (a && b) el.style.translate = `${b.x - a.x}px ${b.y - a.y}px`;
+        else el.style.removeProperty('translate');
+      }
+      host.classList.toggle('is-topic-sorting', Boolean(places));
+    };
     const finish = () => {
       clear();
+      preview(null);
+      for (const { el } of topicRects.values()) el.classList.remove('is-drop-preview');
+      if (ghost) dom.defaultView?.setTimeout(() => host.classList.remove('is-topic-dragging'), 160);
       ghost?.remove();
       ghost = null;
     };
-    const moved = (pointer: PointerEvent) => Math.hypot(pointer.clientX - event.clientX, pointer.clientY - event.clientY) >= 5;
-    // A topic of this map (not the branch's own parent or inside it), or of another map.
-    const targetAt = (pointer: PointerEvent) => {
-      if (!moved(pointer)) return null;
-      const hit = (dom.elementFromPoint(pointer.clientX, pointer.clientY)?.closest('[data-topic-id]') as HTMLElement | null);
-      if (!hit || hit.dataset.summary === 'true') return null;
-      if (!host.contains(hit)) return hit.closest('.folio-mindmap') ? hit : null;
-      const target = hit.dataset.topicId;
-      return !target || target === origin.parent?.id || findTopic(origin.topic, target) ? null : hit;
-    };
     ctx.trackTopic(event, (pointer) => {
       if (moved(pointer)) {
-        ghost ??= element(dom.body, 'div', 'folio-topic-ghost', origin.topic.text.trim() || t("card.emptyTopic"));
+        if (!ghost) {
+          ghost = element(dom.body, 'div', 'folio-topic-ghost', branch.text.trim() || t("card.emptyTopic"));
+          // The dragged branch is see-through wherever it is shown; every change of place is animated.
+          host.classList.add('is-topic-dragging');
+          for (const [topicId, { el }] of topicRects) el.classList.toggle('is-drop-preview', Boolean(findTopic(branch, topicId)));
+        }
         ghost.style.left = `${pointer.clientX + 14}px`;
         ghost.style.top = `${pointer.clientY + 10}px`;
       }
-      const target = targetAt(pointer);
+      const drop = dropAt(pointer);
       if (ghost) {
-        ghost.dataset.mode = target ? 'attach' : host.contains(dom.elementFromPoint(pointer.clientX, pointer.clientY)) ? 'stay' : 'split';
-        ghost.dataset.label = target ? t("card.moveInto") : t("card.split");
+        ghost.dataset.mode = drop ? 'attach' : isNear(pointer) ? 'stay' : 'split';
+        ghost.dataset.label = drop?.next ? t("card.reorderHere") : drop ? t("card.moveInto") : isNear(pointer) ? '' : t("card.split");
       }
+      preview(drop);
+      const target = drop && !drop.next ? drop.el : null;
       if (target === marked) return;
       clear();
       marked = target;
       marked?.classList.add('is-reparent-target');
     }, (pointer) => {
-      const target = targetAt(pointer);
+      const drop = dropAt(pointer);
+      const inside = isNear(pointer);
       finish();
       if (!moved(pointer)) return;
-      if (target && host.contains(target)) {
+      if (drop && host.contains(drop.el)) {
         if (!ctx.selected) ctx.select?.();
-        changeTopic(id, 'move', target.dataset.topicId, { focus: true });
+        if (drop.anchor) changeTopic(id, drop.after ? 'after' : 'before', drop.anchor, { focus: true });
+        else changeTopic(id, 'move', drop.el.dataset.topicId, { focus: true });
         return;
       }
+      if (inside) return;
       // Onto another map, or out onto the canvas: the board moves the branch between cards.
-      ctx.dropTopic?.(node.id, id, pointer, target);
+      ctx.dropTopic?.(node.id, id, pointer, drop?.el ?? null);
     }, finish);
+  }
+
+  let endConverge: (() => void) | null = null;
+  /** Lines from the picked topics to one chosen next with a click: several branches lead into it. */
+  function startConverge() {
+    const ids = topicSelection();
+    if (!ids.length || !ctx.convergeTopics) return;
+    endConverge?.();
+    closeTools();
+    const dom = host.ownerDocument;
+    const watch = new AbortController();
+    const hint = element(dom.body, 'div', 'folio-topic-ghost', t("card.convergeHint"));
+    const anchor = topicRects.get(ids[0])?.el.getBoundingClientRect();
+    const place = (x: number, y: number) => { hint.style.left = `${x + 14}px`; hint.style.top = `${y + 10}px`; };
+    if (anchor) place(anchor.right, anchor.top);
+    host.classList.add('is-converging');
+    const end = () => {
+      watch.abort();
+      hint.remove();
+      host.classList.remove('is-converging');
+      endConverge = null;
+    };
+    endConverge = end;
+    const options = { capture: true, signal: watch.signal };
+    dom.addEventListener('pointermove', (event) => place(event.clientX, event.clientY), options);
+    dom.addEventListener('pointerdown', (event) => {
+      const topic = (event.target as Element | null)?.closest<HTMLElement>('[data-topic-id]');
+      const target = topic && host.contains(topic) ? topic.dataset.topicId : undefined;
+      end();
+      if (!target || event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      ctx.convergeTopics?.(ids, target);
+    }, options);
+    dom.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      end();
+    }, options);
+    focusTopic(ids[0]);
   }
 
   function changeExtra(field: ExtraField, id: string, change: ExtraEdit) {
@@ -461,6 +656,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     }
     const actions = element(drawer, 'div', 'folio-topic-commands');
     button(actions, t("card.editTopic"), () => editTopic(topic.id));
+    if (ctx.convergeTopics) button(actions, t("card.convergeInto"), startConverge, null, t("card.convergeHelp"));
     button(actions, t("card.addChildTopic"), () => changeTopic(topic.id, 'add', t("card.newTopic"), { editNew: true }));
     const match = findTopic(mm.root, topic.id);
     if (!match?.parent) {
@@ -1512,6 +1708,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     interactions = undefined;
     const kind = cardKind(node);
     const safeKind = SUPPORTED.has(kind) ? kind : 'unsupported';
+    endConverge?.();
     table?.dispose();
     table = null;
     gif?.destroy();
@@ -1669,7 +1866,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       };
       input.addEventListener('input', () => window.setTimeout(grow, 0));
     }
-    if (options.onInput) input.addEventListener('input', () => window.setTimeout(() => editor === active && options.onInput?.(), 0));
+    // At once: a frame later the text would first show wrapped and scrolled in the topic's old size.
+    if (options.onInput) input.addEventListener('input', () => { if (editor === active) options.onInput?.(); });
     const view = host.closest('.fc-view');
     const portal = view || host.ownerDocument.body;
     const lifecycle = new (host.ownerDocument.defaultView as ViewWindow).AbortController();
@@ -1925,7 +2123,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       }
     });
     // Obsidian's own popups (link suggestions, menus) belong to the live editor too.
-    const belongsToEditor = (target: EventTarget | null) => pane.contains((target as Node | null)) || toolbar?.contains((target as Node | null)) || inkMenu?.panel.contains((target as Node | null)) || slash?.contains((target as Node | null))
+    const belongsToEditor = (target: EventTarget | null) => pane.contains((target as Node | null)) || (options.topicId && pane.parentElement === target) || toolbar?.contains((target as Node | null)) || inkMenu?.panel.contains((target as Node | null)) || slash?.contains((target as Node | null))
       || Boolean(live && (target as Element | null)?.closest?.('.suggestion-container, .menu, .modal-container'));
     const handleFocusOut = ({ relatedTarget }: FocusEvent) => {
       if (editor === active && !belongsToEditor(relatedTarget)) finish();
@@ -2176,6 +2374,11 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       if (anchor) openTopicTools(anchor);
     }
     else if (action === 'edit') editTopic(id);
+    else if (action === 'earlier' || action === 'later') {
+      const mm = readMindmap(node.folio);
+      const other = mm && topicNeighbour(mm, id, action === 'later');
+      if (other) changeTopic(id, action === 'later' ? 'after' : 'before', other, { focus: true });
+    }
     else if (action.startsWith('Arrow')) {
       const target = nextVisibleTopic(topicRects, id, action);
       if (target) {
@@ -2249,11 +2452,12 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       else if (selectionChanged) paintSelection();
     },
     topicRect(id: string) {
-      const rect = topicRects.get(id);
+      const rect = shownTopic(id);
       if (!rect) return null;
       const { x, y, width, height } = rect;
       return { x, y, width, height };
     },
+    topicLine: (id: string) => shownTopic(id)?.line ?? null,
     visibleTopics: () => topicRects.keys(),
     focusMarqueeTopic(id: string|string[]) {
       const ids = Array.isArray(id) ? id : [id];
@@ -2267,6 +2471,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       interactions?.abort();
       bodyWatch?.disconnect();
       closeTools();
+      endConverge?.();
       table?.dispose();
       gif?.destroy();
       gif = null;

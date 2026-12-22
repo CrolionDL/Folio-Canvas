@@ -16,6 +16,7 @@ export function fit(board: Board, nodes: CanvasNode[]) {
     board.restoreViewport(vp);
     return;
   }
+  board.stageSize = { width: w, height: h };
   const r = extent(nodes);
   board.camera.z = r
     ? Math.max(
@@ -110,13 +111,33 @@ export function gridMenu(board: Board, el: HTMLElement) {
   optionStrip(el, {
     title: t("board.gridSpacing"), field: "gridSize", value: board.gridSize, tiles: true,
     options: [16, 20, 24, 32].map((value) => ({ value, label: t("board.pixels", { value }), text: String(value), art: art.pitch(value) })),
-    onChange: (value) => board.setPreference("gridSize", value),
+    onChange: (value) => {
+      board.setPreference("gridSize", value);
+      offer();
+    },
   });
   optionStrip(el, {
     title: t("board.snapToGrid"), field: "snap", value: !!board.prefs.snap, tiles: true,
     options: ([[false, t("board.off")], [true, t("board.on")]] as [boolean, string][]).map(([value, label]) => ({ value, label, art: art.snap(value), text: label })),
-    onChange: (value) => board.setPreference("snap", value),
+    onChange: (value) => {
+      board.setPreference("snap", value);
+      offer();
+    },
   });
+  // Cards placed before snapping was on stay where they are until this is pressed.
+  const row = el.createDiv({ cls: "fc-align-grid" });
+  const offer = () => {
+    row.replaceChildren();
+    const count = board.prefs.snap ? board.offGrid().size : 0;
+    row.hidden = !count;
+    if (!count) return;
+    row.createDiv({ cls: "fc-option-note", text: t("board.offGrid", { count }) });
+    row.createEl("button", { text: t("board.alignAll") }).addEventListener("click", () => {
+      board.alignToGrid();
+      offer();
+    });
+  };
+  offer();
 }
 
 export function transform(board: Board) {

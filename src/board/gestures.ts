@@ -7,7 +7,7 @@ import type { CanvasEdge, CanvasNode, FolioNodeData, Point, Rect } from "../type
 import type { PointerLike } from "../types/card.ts";
 import type { Board } from "./board.ts";
 import { type TrackPointer, TEXT_FIT_KINDS, extent, isInput, mergeNoteText, noteAt, uid } from "./common.ts";
-import { minCardSize } from "./sizing.ts";
+import { minCardSize, ownWidth } from "./sizing.ts";
 
 export function track(board: Board, e: PointerEvent, move: TrackPointer, finish: TrackPointer, cancel?: ()=>void) {
   board.endGesture?.();
@@ -89,34 +89,16 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
     mapTarget = next;
     mapTarget?.classList.add("is-reparent-target");
   };
-  const alignmentTargets = board.prefs.snap && !e.altKey && single && single.type !== "group"
-    && ![...columnContents(board.nodes).values()].some(members => members.some(n => n.id === single.id))
-    ? board.nodes.filter(n => n.type !== "group" && n.id !== single.id)
-    : [];
-  const delta = (p: PointerLike) => {
+  const contained = new Set([...columnContents(board.nodes).values()].flat().map(n => n.id));
+  const delta = (p: PointerLike, free = false) => {
     const q = board.point(p);
     const v = { x: Math.round(q.x - start.x), y: Math.round(q.y - start.y) };
-    // With snapping, the moved block's top-left corner lands on the grid.
-    if (board.prefs.snap && bounds) {
-      v.x = board.snap(bounds.x + v.x) - bounds.x;
-      const rawTop = bounds.y + v.y;
-      const left = bounds.x + v.x;
-      const right = left + bounds.w;
-      const gridTop = board.snap(rawTop);
-      let top = gridTop;
-      let nearest = Infinity;
-      const pointerTolerance = 5 / board.camera.z;
-      const gridTolerance = Math.min(5, board.gridSize / 4);
-      const reach = 160 / board.camera.z;
-      for (const target of alignmentTargets) {
-        const distance = Math.abs(target.y - rawTop);
-        if (distance >= nearest || target.x > right + reach || target.x + target.width < left - reach) continue;
-        // A legacy edge just off this grid row can take precedence over the grid itself.
-        if (distance > pointerTolerance && Math.abs(target.y - gridTop) > gridTolerance) continue;
-        nearest = distance;
-        top = target.y;
-      }
-      v.y = top - bounds.y;
+    // With snapping, the moved block's top-left corner lands on the dots that are shown, one dot a step.
+    // Over a container there is no place on the grid to show: the container places the card.
+    if (board.prefs.snap && bounds && !free) {
+      const sideways = Math.abs(v.x) >= Math.abs(v.y);
+      v.x = board.snapMove(bounds.x, v.x, sideways);
+      v.y = board.snapMove(bounds.y, v.y, !sideways);
     }
     return v;
   };
@@ -175,7 +157,9 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
     e,
     (p) => {
       if (!trackMovement(p)) return;
-      const v = delta(p);
+      const merge = mergeAt(p);
+      const drop = merge || (lonelyMap && board.mapTargetAt(lonelyMap.id, p)) ? null : dropAt(p);
+      const v = delta(p, Boolean(drop));
       lift(true);
       const grow = Boolean(v.x || v.y);
       for (const [id, frame] of groupFrames) {
@@ -186,10 +170,8 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
         const item = board.items.get(k);
         if (item) item.el.style.translate = v.x + "px " + v.y + "px";
       }
-      const merge = mergeAt(p);
       board.paintMergeTarget(merge);
       markMap(p);
-      const drop = merge || mapTarget ? null : dropAt(p);
       const column = drop && board.items.get(drop.id)?.node;
       board.columnDropMark.hidden = !column;
       if (column) Object.assign(board.columnDropMark.style, {
@@ -215,7 +197,7 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
         if (item) item.el.style.removeProperty("translate");
       }
       board.paintMergeTarget(null);
-      const v = delta(p);
+      const v = delta(p, Boolean(dropAt(p)));
       if (!trackMovement(p)) {
         board.lines();
         return onClick?.();
@@ -224,7 +206,6 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
       if (joining && lonelyMap && board.mergeMap(lonelyMap.id, joining)) return;
       const merge = mergeAt(p);
       if (merge && single) return board.mergeIntoNote(single.id, merge.id);
-      const contained = new Set([...columnContents(board.nodes).values()].flat().map(n => n.id));
       board.commitNodes((d) => {
         for (const n of d.nodes)
           if (ids.has(n.id)) {
@@ -356,8 +337,8 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
       // The dragged edges land on the grid.
       const edgeX = horizontal > 0 ? bounds.x + bounds.w : bounds.x;
       const edgeY = vertical > 0 ? bounds.y + bounds.h : bounds.y;
-      if (horizontal) q.x = board.snap(edgeX + q.x - start.x) - edgeX + start.x;
-      if (vertical) q.y = board.snap(edgeY + q.y - start.y) - edgeY + start.y;
+      if (horizontal) q.x = board.snapMove(edgeX, q.x - start.x, true) + start.x;
+      if (vertical) q.y = board.snapMove(edgeY, q.y - start.y, true) + start.y;
     }
     let sx = 1 + horizontal * (q.x - start.x) / bounds.w;
     let sy = 1 + vertical * (q.y - start.y) / bounds.h;
@@ -409,9 +390,15 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
     const changes = geometry(p);
     if (id) {
       const change = changes.get(id);
-      if (change) board.patch(id, change);
+      if (change) board.patch(id, single?.folio?.autoWidth && change.width !== single.width
+        ? { ...change, folio: ownWidth({ ...single, folio: change.folio ?? single.folio }, change.width) } : change);
     } else board.commitNodes(draft => {
-      for (const n of draft.nodes) if (changes.has(n.id)) Object.assign(n, changes.get(n.id));
+      for (const n of draft.nodes) {
+        const change = changes.get(n.id);
+        if (!change) continue;
+        if (n.folio?.autoWidth) n.folio = ownWidth(n, change.width);
+        Object.assign(n, change);
+      }
       const ids = new Set(changes.keys());
       fitGroups(board.nodes, draft.nodes, layoutColumns(board.nodes, draft.nodes, ids, { resizeColumns: true }), { movedIds: ids });
     });

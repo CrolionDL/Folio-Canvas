@@ -18,7 +18,7 @@ import {
   inks, isEdgeRoute, toolIcon, uid,
 } from "./common.ts";
 import { formatCombo } from "./shortcuts.ts";
-import { minCardSize } from "./sizing.ts";
+import { minCardSize, ownWidth } from "./sizing.ts";
 
 export function batchColors(board: Board, el: HTMLElement) {
   const ids = new Set(board.selected);
@@ -607,11 +607,12 @@ export function geometryMenu(board: Board, el: HTMLElement, ids: string[]) {
     if (height.value !== "") fields.height = height.valueAsNumber;
     board.closePopover(true);
     if (!Object.keys(fields).length) return;
-    if (single) board.patch(node.id, fields);
+    if (single) board.patch(node.id, node.folio?.autoWidth ? { ...fields, folio: ownWidth(node, fields.width) } : fields);
     else board.commitNodes((d) => {
       const resized = new Set<string>();
       for (const item of d.nodes) {
         if (!selected.has(item.id) || Object.entries(fields).every(([k, value]) => item[k] === value)) continue;
+        if (item.folio?.autoWidth) item.folio = ownWidth(item, fields.width);
         Object.assign(item, fields);
         resized.add(item.id);
       }

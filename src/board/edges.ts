@@ -9,7 +9,7 @@ import {
 } from "./common.ts";
 
 export function lines(board: Board, nodes: CanvasNode[], moved: Set<string>|null) {
-  const edges = allEdges(board.data);
+  const edges = allEdges(board.data).filter(edge => !isFolded(board, edge));
   // Reuse settled paths when selection changes; camera translation only moves the world.
   if (
     nodes !== board.routedNodes ||
@@ -19,6 +19,7 @@ export function lines(board: Board, nodes: CanvasNode[], moved: Set<string>|null
     const options: Parameters<typeof routeEdges>[3] = {
       optimize: !board.gesture,
       topicRect: (node, topicId) => board.topicRect(node, topicId),
+      branch: edge => mapLine(board, edge),
     };
     if (board.gesture && moved?.size && board.routes.size) {
       // While cards move, only their edges and their neighbours' edges change; the release
@@ -79,7 +80,7 @@ export function drawEdgeHandles(board: Board, e: CanvasEdge, r: Route) {
   const preview = (edge: CanvasEdge) => {
     const nodes = [endNode(edge, "from"), endNode(edge, "to")]
       .map((id) => id ? board.items.get(id)?.node : undefined).filter(node => node !== undefined);
-    const route = routeEdges(nodes, [edge], undefined, { topicRect: (n, t) => board.topicRect(n, t) }).get(edge.id);
+    const route = routeEdges(nodes, [edge], undefined, { topicRect: (n, t) => board.topicRect(n, t), branch: item => mapLine(board, item) }).get(edge.id);
     if (route) board.connectionPreview.setAttribute("d", route.d);
     return route;
   };
@@ -187,9 +188,10 @@ export function paintEdges(board: Board, edges: CanvasEdge[]) {
   for (const e of edges) {
     const r = board.routes.get(e.id);
     if (!r) continue;
+    const own = topicLine(board, e);
     const colors = e.folio?.palette === "light" ? inks : classic;
     // Graphite, stored as its hex value, is the default line: it takes the mode's own shade.
-    const color = colors[Number(e.color) - 1] || (e.color && e.color.toUpperCase() !== "#595959" ? e.color : "var(--folio-edge-line)");
+    const color = colors[Number(e.color) - 1] || (e.color && e.color.toUpperCase() !== "#595959" ? e.color : !e.color && own?.color || "var(--folio-edge-line)");
     const ends = [["from", "none"], ["to", "arrow"]].filter(([side, fallback]) => (e[side + "End"] ?? fallback) === "arrow")
       .map(([side]) => {
         const isTo = side === "to";
@@ -200,7 +202,7 @@ export function paintEdges(board: Board, edges: CanvasEdge[]) {
           : ({ left: 0, right: 180, top: 90, bottom: -90 }[(r[(side + "Side" as "fromSide"|"toSide")] as import("../types/canvas.ts").Side)] ?? 0);
         return [isTo ? r.x2 : r.x1, isTo ? r.y2 : r.y1, a];
       });
-    const width = e.folio?.width || 2;
+    const width = e.folio?.width || own?.width || 2;
     // Arrowheads stay legible at normal zoom and shrink with crowded ports at low zoom.
     const head = 6 + width * 2.2;
     const look = [r.d, color, width, e.folio?.dash ? 1 : 0, JSON.stringify(ends), e.label || "", r.labelX, r.labelY].join("|");
@@ -367,6 +369,41 @@ export function makeEdge(board: Board, from: Connection, to: Connection) {
     else (d.edges ??= []).push(edge);
   });
   board.select([], edge.id);
+}
+
+/** Lines from several topics of a map to another of its topics; ones already there stay as they are. */
+export function convergeTopics(board: Board, id: string, from: string[], to: string) {
+  const edges = from.filter(topic => topic !== to && !board.duplicateEdge({ id, topic }, { id, topic: to }))
+    .map(topic => board.connectionEdge(uid(), { id, topic }, { id, topic: to }));
+  if (!edges.length) {
+    if (from.some(topic => topic !== to)) new Notice(t("board.connectionExists"));
+    return;
+  }
+  // Without a look of their own they are drawn as branches of the map: no arrowhead either.
+  for (const edge of edges) edge.toEnd = "none";
+  board.commit((d) => { (d.edges ??= []).push(...edges); });
+}
+
+/** The look a line between two topics of one map takes from the map. */
+function topicLine(board: Board, edge: CanvasEdge) {
+  const { fromTopic, toTopic } = edge.folio ?? {};
+  if (!edge.fromNode || edge.fromNode !== edge.toNode || typeof fromTopic !== "string" || typeof toTopic !== "string") return null;
+  return board.items.get(edge.fromNode)?.ctrl?.topicLine?.(fromTopic) ?? null;
+}
+
+/** The same, for its path: a route, bend or side chosen by hand is kept. */
+function mapLine(board: Board, edge: CanvasEdge) {
+  const { route, manualBend, bend, autoRoute } = edge.folio ?? {};
+  return route || manualBend || bend || autoRoute === false || edge.fromSide || edge.toSide ? null : topicLine(board, edge);
+}
+
+/** Both ends in one map, folded into the same topic: there is nothing to draw. */
+function isFolded(board: Board, edge: CanvasEdge) {
+  const { fromTopic, toTopic } = edge.folio ?? {};
+  if (edge.fromNode !== edge.toNode || typeof fromTopic !== "string" || typeof toTopic !== "string" || fromTopic === toTopic) return false;
+  const node = board.items.get(edge.fromNode)?.node;
+  const a = node && board.topicRect(node, fromTopic), b = node && board.topicRect(node, toTopic);
+  return Boolean(a && b && a.x === b.x && a.y === b.y);
 }
 
 /** An existing edge joining the same two ends (same cards, topics and sides), either way round. */

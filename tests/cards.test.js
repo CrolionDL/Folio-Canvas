@@ -504,3 +504,47 @@ test("runs of blank lines keep their height when a card renders", async () => {
   assert.equal(keepBlankLines("一\n\n\n"), "一", "trailing blank lines still draw");
   assert.equal(keepBlankLines("```\na\n\n\n\nb\n```\n\n\n后"), "```\na\n\n\n\nb\n```\n\n<br class=\"folio-blank-line\">\n\n后", "code was changed");
 });
+
+test('topics are put before or after another, keeping sides, frames and no-op drops', () => {
+  const { topicNeighbour } = require('../src/cards/mindmap/model.ts');
+  const leaf = (id, extra = {}) => ({ id, text: id, children: [], ...extra });
+  const map = (extra = {}) => ({ layout: 'right', root: { id: 'r', text: 'R', children: [leaf('a', { children: [leaf('a1')] }), leaf('b'), leaf('c'), leaf('d')] }, ...extra });
+  const order = (mm, side) => mm.root.children.filter((child) => !side || child.side === side).map((child) => child.id).join('');
+  assert.equal(order(topicChange(map(), 'd', 'before', 'a')), 'dabc');
+  assert.equal(order(topicChange(map(), 'a', 'after', 'c')), 'bcad');
+  const nested = topicChange(map(), 'd', 'after', 'a1');
+  assert.deepEqual(nested.root.children[0].children.map((child) => child.id), ['a1', 'd']);
+  // Where it already is, inside itself, beside the root: nothing changes.
+  const mm = map();
+  for (const [id, action, anchor] of [['b', 'after', 'a'], ['b', 'before', 'c'], ['a', 'after', 'a1'], ['a', 'before', 'r'], ['r', 'before', 'a']])
+    assert.equal(topicChange(mm, id, action, anchor), mm, id + ' ' + action + ' ' + anchor);
+  // On a two-sided map only the moved branch may change side.
+  const both = map({ layout: 'both' });
+  const crossed = topicChange(both, 'c', 'before', 'b');
+  assert.deepEqual([order(crossed, 'right'), order(crossed, 'left')], ['a', 'cbd']);
+  assert.equal(topicNeighbour(both, 'c', false), 'a');
+  assert.equal(topicNeighbour(both, 'c', true), null);
+  // A frame keeps a topic moved within it and lets go of one moved away.
+  const framed = map({ boundaries: [{ id: 'f', parent: 'r', from: 'a', to: 'b' }] });
+  const ends = (next) => next.boundaries.map((entry) => entry.from + entry.to).join();
+  assert.equal(ends(topicChange(framed, 'a', 'after', 'b')), 'ba');
+  assert.equal(ends(topicChange(framed, 'a', 'after', 'd')), 'bb');
+});
+
+test('topic boxes take the size of measured text, down to a smallest one, and count their borders', () => {
+  const { setTopicMeasure } = require('../src/cards/mindmap/model.ts');
+  const size = (style) => layoutMindmap({ root: { id: 'r', text: 'R', children: [{ id: 'a', text: 'wide', style, children: [] }] } }).rects[1];
+  const plain = size();
+  assert.ok(size({ borderWidth: 10 }).height >= plain.height && size({ borderWidth: 10 }).width === plain.width + 16);
+  let closed = 0;
+  setTopicMeasure(() => ({ measure: (text) => text === 'wide' ? { width: 200, height: 90 } : null, close: () => { closed += 1; } }));
+  try {
+    const grown = size();
+    assert.deepEqual([grown.width, grown.height], [222, 100]);
+    assert.equal(closed, 1);
+    setTopicMeasure(() => ({ measure: () => ({ width: 1, height: 1 }), close() {} }));
+    assert.deepEqual([size().width, size().height], [40, 31]);
+  } finally {
+    setTopicMeasure(null);
+  }
+});

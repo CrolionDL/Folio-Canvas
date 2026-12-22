@@ -124,6 +124,10 @@ class Board {
   declare searchActive?: string | null;
   declare popover?: Popover | null;
   declare pendingViewport?: Viewport | null;
+  /** The stage's last usable size: a hidden tab has none, and its view is still worth saving. */
+  stageSize = { width: 0, height: 0 };
+  /** The view the board opened with, until it is used: the pane may still be taking its final size. */
+  opening: { view: Viewport | null; x: number; y: number; z: number } | null = null;
   declare fitted?: boolean;
   declare groundPainted?: string;
   declare gridPainted?: { size: string; position: string; };
@@ -433,8 +437,12 @@ class Board {
       setCenter: (x, y) => this.center(x, y),
     });
     this.resizeObs = new ResizeObserver(() => {
-      if (!this.fitted) this.fit();
-      else {
+      const { clientWidth: width, clientHeight: height } = this.stage;
+      const resized = width !== this.stageSize.width || height !== this.stageSize.height;
+      if (!this.fitted) this.openView();
+      else if (width >= 50 && height >= 50) {
+        if (resized) this.settleOpening();
+        this.stageSize = { width, height };
         if (!this.mapPanel.hidden) this.map.update();
         this.positionContext();
         this.positionPopover();
@@ -444,8 +452,10 @@ class Board {
     this.resizeObs.observe(this.stage);
     this.themeObs = new MutationObserver(() => applyCanvasTheme(this.host, this.prefs.canvasTheme));
     this.themeObs.observe(this.dom.body, { attributes: true, attributeFilter: ["class"] });
+    for (const name of (["pointerdown", "wheel", "keydown"] as const))
+      this.bind(this.host, name, () => { this.opening = null; }, { capture: true, passive: true });
     this.refresh();
-    this.fit();
+    this.openView();
   }
   bind<K extends keyof HTMLElementEventMap>(el: EventTarget, type: K, fn: (event:HTMLElementEventMap[K])=>void, opts: AddEventListenerOptions = {}) {
     el.addEventListener(type, (fn as EventListener), { ...opts, signal: this.life.signal });
@@ -627,6 +637,28 @@ class Board {
     }
     return view;
   }
+  /** The centre and zoom on screen, or last on screen while the tab is hidden. */
+  viewState(): Viewport | null {
+    if (this.pendingViewport) return this.pendingViewport;
+    const { width, height } = this.stageSize;
+    if (!this.fitted || !width || !height) return null;
+    const { x, y, z } = this.camera;
+    return { centerX: (width / 2 - x) / z, centerY: (height / 2 - y) / z, zoom: z };
+  }
+  /** Opens on `view`, or on every card. */
+  openView(view: Viewport | null = this.pendingViewport ?? null) {
+    if (view) this.restoreViewport(view);
+    else this.fit();
+    this.opening = this.fitted ? { view, ...this.camera } : null;
+  }
+  /** A pane that changes size before the board is used opens again in its new size. */
+  settleOpening() {
+    const opening = this.opening;
+    if (!opening) return;
+    const { x, y, z } = this.camera;
+    if (opening.x === x && opening.y === y && opening.z === z) this.openView(opening.view);
+    else this.opening = null;
+  }
   center(x: number, y: number) {
     this.camera.x = this.stage.clientWidth / 2 - x * this.camera.z;
     this.camera.y = this.stage.clientHeight / 2 - y * this.camera.z;
@@ -638,6 +670,8 @@ class Board {
       this.fitted = false;
       return;
     }
+    this.pendingViewport = null;
+    this.stageSize = { width: this.stage.clientWidth, height: this.stage.clientHeight };
     this.camera.z = view.zoom;
     this.center(view.centerX, view.centerY);
     this.fitted = true;
@@ -669,6 +703,15 @@ class Board {
     if (!this.prefs.snap) return value;
     const pitch = this.prefs.grid === "none" ? this.gridSize : camera.visibleGridPitch(this);
     return Math.round(value / pitch) * pitch;
+  }
+  /**
+   * How far something at `from` goes when it is moved by `by`: to the nearest dot. From a place off the
+   * grid the first step goes the way it is moved (`leading`), never back.
+   */
+  snapMove(from: number, by: number, leading: boolean) {
+    if (!this.prefs.snap) return by;
+    const step = this.snap(from + by) - from;
+    return leading && step * by <= 0 ? 0 : step;
   }
   paintGrid() {
     return camera.paintGrid(this);
@@ -741,6 +784,7 @@ class Board {
         const before = this.nodes;
         const node = d.nodes.find((n) => n.id === id);
         if (!node) return;
+        if (fields.folio?.mm) sizing.dropDeadTopicLines(d, node.id, fields.folio);
         Object.assign(node, fields);
         if (members?.size && field && fields.folio) {
           for (const child of d.nodes) {
@@ -920,6 +964,7 @@ class Board {
           renderTable,
           boardOwnsPointer: () => this.space || this.connecting || this.penMode,
           trackTopic: (...args) => this.track(...args),
+          convergeTopics: (from, to) => edgesModule.convergeTopics(this, n.id, from, to),
           dropTopic: (...args) => this.dropTopic(...args),
           icon: toolIcon,
           move: (e) => board.pressCard(n.id, e),
@@ -1100,7 +1145,8 @@ class Board {
   }
   /**
    * Fits each selected card (or `ids`) to its content, as one undo step. A text card keeps its width
-   * (the width it was made with, or the one it was given since) and takes its wrapped text's height.
+   * (the width it was made with, or the one it was given since) and takes its wrapped text's height;
+   * one made from pasted text, whose width nobody has set, fits its width too.
    * A double click on a resize handle does the same.
    */
   fitSelectedToContent(ids: string[] = [...this.selected]) {
@@ -1109,12 +1155,17 @@ class Board {
     const depth = this.session.doc.undoStack.length;
     for (const id of targets) {
       const node = this.items.get(id)?.node;
-      this.fitToContent(id, node?.type === "text" && TEXT_FIT_KINDS.has(node.folio?.kind || "note") ? "s" : "se");
+      const text = node?.type === "text" && TEXT_FIT_KINDS.has(node.folio?.kind || "note");
+      const keepWidth = text && (node.folio?.autoWidth !== true || sizing.inColumn(this, id));
+      this.fitToContent(id, keepWidth ? "s" : "se");
     }
     // Several cards fitted undo together: keep only the step taken before the first.
     const stack = this.session.doc.undoStack;
     if (stack.length > depth + 1) stack.splice(depth + 1);
     return true;
+  }
+  settlePastedText(id: string, center: Point) {
+    return sizing.settlePastedText(this, id, center);
   }
   measureContent(id: string, side: string) {
     return sizing.measureContent(this, id, side);
@@ -1587,6 +1638,12 @@ class Board {
   }
   finishCrop(apply = true) {
     return filesModule.finishCrop(this, apply);
+  }
+  offGrid() {
+    return arrangement.offGrid(this);
+  }
+  alignToGrid() {
+    return arrangement.alignToGrid(this);
   }
   arrangeBy(command: string) {
     return arrangement.arrangeBy(this, command);

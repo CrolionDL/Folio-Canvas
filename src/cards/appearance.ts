@@ -188,6 +188,8 @@ function paintColors(card: HTMLElement, node: CanvasNode, kind: string) {
   // A recipe or a soft colour keeps both its day and night colours; the stylesheet picks one for the mode.
   const prefix = tone || night ? '--folio-day-' : '--folio-card-';
   for (const [token, value] of Object.entries(colors)) if (typeof value === 'string') card.style.setProperty(prefix + token, value);
+  // A soft colour's accent is too pale to mark anything inside the card: mixed with its ink it is the same hue, deeper.
+  card.toggleAttribute('data-soft-accent', Boolean(night || (tone && tone.familyId === 'light')));
   if (colors.fill) card.dataset.fill = night ? 'soft' : 'defined';
   const textColor = fontColorValue(node, kind, colors);
   card.toggleAttribute('data-explicit-ink', Boolean(folio.fontColor && textColor !== 'auto'));
@@ -587,7 +589,7 @@ function referencePatch(_node: CanvasNode, kind: string, value: string) {
 }
 
 export {
-  shapeSettings, appearanceSettings, applyAppearance, borderPaint, borderStyleStrip, borderWidthStrip, cardBorder,
+  FONTS, shapeSettings, appearanceSettings, applyAppearance, borderPaint, borderStyleStrip, borderWidthStrip, cardBorder,
   cardColorPatch, cardColors, cardKind, colorRibbon, CONVERTIBLE_TEXT, defaultBorder, EDITABLE,
   FILE_CHROME, fontSizeStrip, IMAGE_EXTENSIONS, isBarePicture, isBlankText, isImagePath, LABELS,
   newSwatchFields, paintColors, palette, presetColor, RADII, REFERENCE_TYPES, referenceFields,

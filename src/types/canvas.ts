@@ -220,7 +220,11 @@ type SwatchData = {
 };
 
 export type TextKind = "note" | "text" | "sticky" | "callout" | "checklist";
-type TextData = { markdown?: boolean };
+type TextData = {
+  markdown?: boolean;
+  /** The width came from pasted text, not from the user: fitting may change it. A width set by hand drops it. */
+  autoWidth?: boolean;
+};
 
 // Storage accepts additional fields. Only use validated fields when creating a new card.
 export interface FolioNodeData extends AppearanceData, GroupData, ColumnData, FileData,
