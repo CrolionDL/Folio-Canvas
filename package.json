@@ -3,7 +3,7 @@
   "private": true,
   "description": "Organize ideas, notes, and tasks in your existing Obsidian Canvas files with mind maps, Markdown tables, Kanban boards, calendars, and freehand drawing. Connect and arrange cards to build visual workflows.",
   "license": "MIT",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "scripts": {
     "build": "node tools/build.js",
     "test": "node --import ./tests/obsidian-hooks.mjs --test \"tests/**/*.test.js\"",
