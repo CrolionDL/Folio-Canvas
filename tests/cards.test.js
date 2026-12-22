@@ -548,3 +548,40 @@ test('topic boxes take the size of measured text, down to a smallest one, and co
     setTopicMeasure(null);
   }
 });
+
+test('joined topics stand ahead of and midway between what leads into them, clear of other topics', () => {
+  const leaf = (id, ...children) => ({ id, text: id, children });
+  const root = leaf('r', leaf('a', leaf('a1', leaf('x1'), leaf('x2'), leaf('x3')), leaf('a2')), leaf('b', leaf('b1'), leaf('b2')), leaf('c', leaf('c1')), leaf('d'));
+  const joins = (text) => text.split(' ').map((pair) => ({ from: pair.split('>')[0], to: pair.split('>')[1] }));
+  const sets = { none: [], near: joins('b>a1'), far: joins('c>a1'), many: joins('b1>a1 c1>a1'), top: joins('a>d b>d'), chain: joins('b>a1 x1>c1'), circle: joins('b1>a1 a1>b1'), own: joins('x1>a1 a>x1 zz>a1 r>a1') };
+  for (const layout of ['right', 'left', 'both', 'down', 'up', 'timeline', 'list']) for (const align of [false, true]) for (const [name, lines] of Object.entries(sets)) {
+    const label = [layout, align, name].join(' ');
+    const { rects, bounds, joined } = layoutMindmap({ root, layout, theme: 'classic', align }, undefined, lines);
+    assert.equal(rects.length, 13, label);
+    for (const [i, a] of rects.entries()) {
+      assert.ok([a.x, a.y].every(Number.isFinite), label);
+      assert.ok(a.x >= bounds.left && a.y >= bounds.top && a.x + a.width <= bounds.right && a.y + a.height <= bounds.bottom, label + ' bounds');
+      for (const b of rects.slice(i + 1)) assert.ok(a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5, `${label}: ${a.topic.id} on ${b.topic.id}`);
+    }
+    if (['none', 'circle', 'own'].includes(name) || layout === 'list') {
+      assert.equal(joined.size, 0, label);
+      assert.deepEqual(rects.map((r) => [r.x, r.y]), layoutMindmap({ root, layout, theme: 'classic', align }).rects.map((r) => [r.x, r.y]), label);
+    }
+    const at = Object.fromEntries(rects.map((r) => [r.topic.id, r]));
+    const across = layout !== 'right' && layout !== 'left';
+    const mid = (id, wide = across) => wide ? at[id].x + at[id].width / 2 : at[id].y + at[id].height / 2;
+    if (['near', 'far', 'many'].includes(name) && ['right', 'left', 'down', 'up'].includes(layout)) {
+      // Midway between the first and last that lead into it, and further out than all that lies between them.
+      const ends = ['a', ...lines.map((line) => line.from)].map((id) => mid(id));
+      assert.ok(Math.abs(mid('a1') - (Math.min(...ends) + Math.max(...ends)) / 2) < 0.5, label + ' is not midway');
+      const out = (id) => layout === 'right' ? at[id].x : layout === 'left' ? -at[id].x - at[id].width : layout === 'down' ? at[id].y : -at[id].y - at[id].height;
+      const end = (id) => out(id) + (across ? at[id].height : at[id].width);
+      for (const id of ['a2', 'b', ...(name === 'near' ? [] : ['b1', 'b2'])]) assert.ok(out('a1') > end(id), `${label}: beside ${id}`);
+    }
+    if (name === 'top' && layout === 'timeline') {
+      // Its own topics are joined at its end, on the axis; the rest keep taking turns above and below.
+      assert.ok(Math.abs(mid('d', false)) < 0.5 && rects.every((r) => r.topic.id === 'd' || r.x + r.width < at.d.x), label + ' is not at the end');
+      assert.deepEqual(['a', 'b', 'c'].map((id) => Math.sign(mid(id, false))), [-1, 1, -1], label);
+    }
+  }
+});

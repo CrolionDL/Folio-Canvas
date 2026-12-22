@@ -381,7 +381,8 @@ export function convergeTopics(board: Board, id: string, from: string[], to: str
   }
   // Without a look of their own they are drawn as branches of the map: no arrowhead either.
   for (const edge of edges) edge.toEnd = "none";
-  board.commit((d) => { (d.edges ??= []).push(...edges); });
+  // The map keeps its controller, and with it the topics picked.
+  board.commit((d) => { (d.edges ??= []).push(...edges); }, {}, id);
 }
 
 /** The look a line between two topics of one map takes from the map. */
@@ -394,7 +395,14 @@ function topicLine(board: Board, edge: CanvasEdge) {
 /** The same, for its path: a route, bend or side chosen by hand is kept. */
 function mapLine(board: Board, edge: CanvasEdge) {
   const { route, manualBend, bend, autoRoute } = edge.folio ?? {};
-  return route || manualBend || bend || autoRoute === false || edge.fromSide || edge.toSide ? null : topicLine(board, edge);
+  if (route || manualBend || bend || autoRoute === false || edge.fromSide || edge.toSide) return null;
+  const line = topicLine(board, edge);
+  const node = line && board.items.get(edge.fromNode)?.node;
+  if (!node) return line;
+  const topics = [...(board.items.get(node.id)?.ctrl?.visibleTopics?.() ?? [])];
+  const target = board.items.get(node.id)?.ctrl?.topicLine?.(edge.folio?.toTopic as string);
+  const over = target?.tip && line.vertical ? { past: line.past } : undefined;
+  return { ...line, over, avoid: topics.map(id => board.topicRect(node, id)).filter(rect => rect !== null) };
 }
 
 /** Both ends in one map, folded into the same topic: there is nothing to draw. */

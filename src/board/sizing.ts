@@ -1,8 +1,9 @@
 import { t } from "../i18n/index.ts";
+import { topicJoins } from "../cards/mindmap/joins.ts";
 import { EXTRA_FIELDS, extractTopic, findTopic, graftTopic, locateTopic, mindmapFromTopic, mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
 import { columnContents, columnStackHeight, layoutColumns } from "../layout/columns.ts";
 import { fitGroups, groupFrame, groupMembers } from "../layout/groups.ts";
-import type { CanvasNode, MindmapData, MindmapTopic, Point, Rect } from "../types/canvas.ts";
+import type { CanvasData, CanvasEdge, CanvasNode, MindmapData, MindmapTopic, Point, Rect } from "../types/canvas.ts";
 import type { PointerLike } from "../types/card.ts";
 import type { Board } from "./board.ts";
 import { type CanvasWithNodes, TEXT_FIT_KINDS, uid } from "./common.ts";
@@ -142,6 +143,23 @@ export function dropDeadTopicLines(d: CanvasWithNodes, id: string, folio: Canvas
   d.edges = d.edges.filter(edge => !inside(edge) || !(gone(edge.folio?.fromTopic) || gone(edge.folio?.toTopic)));
 }
 
+/** A map whose joins changed is laid out anew, so its card takes the new size in the same step. */
+export function settleJoinedMaps(before: CanvasData, draft: CanvasData) {
+  if (!draft.nodes || !(before.edges?.some(edge => edge.folio?.toTopic) || draft.edges?.some(edge => edge.folio?.toTopic))) return;
+  const settled = new Set<string>();
+  const old = before.nodes ?? [];
+  for (const node of draft.nodes) {
+    if (node.folio?.kind !== "mindmap") continue;
+    const joins = topicJoins(draft, node.id);
+    if (JSON.stringify(joins) === JSON.stringify(topicJoins(before, node.id))) continue;
+    const mm = readMindmap(node.folio);
+    if (!mm) continue;
+    Object.assign(node, mindmapPatch(node, mm, mm, joins));
+    if (old.some(item => item.id === node.id)) settled.add(node.id);
+  }
+  if (settled.size) fitGroups(old, draft.nodes, layoutColumns(old, draft.nodes, settled));
+}
+
 /** Lines to topics that moved to another map follow them there. */
 function moveTopicLines(d: CanvasWithNodes, from: string, to: string, branch: MindmapTopic, folio: CanvasNode["folio"]) {
   const mm = readMindmap(folio);
@@ -167,7 +185,7 @@ export function dropTopic(board: Board, sourceId: string, topicId: string, point
   const update = (draft: CanvasWithNodes, node: CanvasNode, before: MindmapData, after: MindmapData) => {
     const current = draft.nodes.find(n => n.id === node.id);
     if (!current) return false;
-    Object.assign(current, mindmapPatch(node, before, after));
+    Object.assign(current, mindmapPatch(node, before, after, topicJoins(board.data, node.id)));
     return true;
   };
   if (targetMap) {
@@ -236,18 +254,19 @@ export function mergeMap(board: Board, sourceId: string, targetEl: HTMLElement) 
   const merged = board.commitNodes((d) => {
     const current = d.nodes.find(n => n.id === target.id);
     if (!current) return false;
-    Object.assign(current, mindmapPatch(target, targetMap, grafted));
+    Object.assign(current, mindmapPatch(target, targetMap, grafted, topicJoins(board.data, target.id)));
     for (const edge of [...(d.edges || []), ...(d.folio?.lines || [])]) {
       for (const end of ["from", "to"] as const) {
         if (edge[`${end}Node`] !== sourceId) continue;
         edge[`${end}Node`] = target.id;
         // A line to a topic keeps it if the topic kept its id; otherwise it ends at the card.
-        const topic = edge[`${end}Topic`];
-        if (typeof topic === "string" && !findTopic(grafted.root, topic)) delete edge[`${end}Topic`];
+        const topic = edge.folio?.[`${end}Topic`];
+        if (edge.folio && typeof topic === "string" && !findTopic(grafted.root, topic)) delete edge.folio[`${end}Topic`];
       }
     }
-    const loop = (edge: { fromNode?: string, toNode?: string, fromTopic?: string, toTopic?: string }) =>
-      edge.fromNode === target.id && edge.toNode === target.id && (!edge.fromTopic || edge.fromTopic === edge.toTopic);
+    // Lines between two of its topics stay; one from the card to itself has nothing left to show.
+    const loop = (edge: CanvasEdge) => edge.fromNode === target.id && edge.toNode === target.id
+      && (!edge.folio?.fromTopic || !edge.folio.toTopic || edge.folio.fromTopic === edge.folio.toTopic);
     if (d.edges) d.edges = d.edges.filter(edge => !loop(edge));
     if (d.folio?.lines) d.folio.lines = d.folio.lines.filter(edge => !loop(edge));
     d.nodes = d.nodes.filter(n => n.id !== sourceId);

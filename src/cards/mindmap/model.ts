@@ -5,6 +5,7 @@ import type {
   MindmapTopicStyle, Point, Rect,
 } from "../../types/canvas.ts";
 import type { BranchLook } from "../../layout/routing.ts";
+import { joinedTopics, placeJoined, rootSide, type TopicJoin } from "./joins.ts";
 import { CLASSIC, classicColor } from "../../ui/color-controls.ts";
 
 type MindmapFields = import("../../types/canvas.ts").TextCardFields<"mindmap"> & Pick<Rect, "width" | "height">;
@@ -37,6 +38,8 @@ type TopicBox = Rect & {
   fontSize: number;
   side?: string;
   via?: string;
+  /** At the end of a timeline, on its axis: a topic that others join. */
+  tip?: boolean;
   summary?: MindmapSummary;
   first?: TopicBox;
   branchColor?: string;
@@ -65,7 +68,7 @@ type LayoutExtras = {
   }[];
 };
 /** How a line leaving a topic looks when it follows its map: see `BranchLook` in the router. */
-type TopicLine = BranchLook & { color: string; width: number };
+type TopicLine = BranchLook & { color: string; width: number; tip?: boolean; past: number | null };
 type TopicRects = Map<string, Rect & {
   path?: SVGElement;
   line: TopicLine;
@@ -252,10 +255,6 @@ function updateTree(root: MindmapTopic, id: string, change: (topic:MindmapTopic)
     if (next) children.push(next);
   }
   return changed ? { ...root, children } : root;
-}
-
-function rootSide(topic: Partial<MindmapTopic>, index: number): "left" | "right" {
-  return topic.side === 'left' || topic.side === 'right' ? topic.side : index % 2 ? 'left' : 'right';
 }
 
 function findTopic(root: MindmapTopic, id: string): TopicMatch | null {
@@ -788,16 +787,17 @@ function topicSize(topic: MindmapTopic, scale: number, root: boolean, look: MapL
   return { fontSize, width, height };
 }
 
-function layoutMindmap(mm: MindmapData, family?: string) {
+/** `joins` are the lines of the map that lead topics into others: those stand midway between what leads into them. */
+function layoutMindmap(mm: MindmapData, family?: string, joins: TopicJoin[] = []) {
   const probe = openMeasure?.();
   try {
-    return arrangeMindmap(mm, probe?.measure, family);
+    return arrangeMindmap(mm, probe?.measure, family, joins);
   } finally {
     probe?.close();
   }
 }
 
-function arrangeMindmap(mm: MindmapData, measure?: TopicMeasure, family?: string) {
+function arrangeMindmap(mm: MindmapData, measure?: TopicMeasure, family?: string, joins: TopicJoin[] = []) {
   const layout = mm.layout && ['left', 'both', 'down', 'up', 'list', 'timeline'].includes(mm.layout) ? mm.layout : 'right';
   const timeline = layout === 'timeline';
   const vertical = layout === 'down' || layout === 'up' || timeline;
@@ -809,28 +809,34 @@ function arrangeMindmap(mm: MindmapData, measure?: TopicMeasure, family?: string
   const make = (topic: MindmapTopic, parent: TopicBox|null, depth: number, branch: number): TopicBox => {
     const box: TopicBox = { topic, parent, depth, branch, x: 0, y: 0, span: 0, children: [], ...topicSize(topic, scale, depth === 0, mapLook(mm, depth), measure, family) };
     rects.push(box);
-    const cross = vertical ? box.width : box.height;
     levels[depth] = Math.max(levels[depth] || 0, vertical ? box.height : box.width);
     box.children = topic.collapsed ? [] : topic.children.map((child, i) => make(child, box, depth + 1, depth ? branch : i));
-    box.span = Math.max(cross, box.children.reduce((sum, child) => sum + child.span + spread, -spread));
     return box;
   };
   const root = make(mm.root, null, 0, 0);
+  const joined = joinedTopics(rects, mm, layout, joins);
+  const rows = (box: TopicBox) => box.children.filter((child) => !joined.has(child));
+  const measureSpan = (box: TopicBox) => {
+    box.children.forEach(measureSpan);
+    box.span = Math.max((box.via ? box.via === 'down' : vertical) ? box.width : box.height, rows(box).reduce((sum, child) => sum + child.span + spread, -spread));
+  };
+  measureSpan(root);
   root.x = -root.width / 2;
   root.y = -root.height / 2;
 
-  const placeBranch = (children: TopicBox[], center: number, side: string) => {
+  const placeBranch = (all: TopicBox[], center: number, side: string) => {
+    const children = all.filter((child) => !joined.has(child));
     const total = children.reduce((sum, child) => sum + child.span + spread, -spread);
     let position = center - total / 2;
     for (const child of children) {
       const axisCenter = position + child.span / 2;
       const parent = (child.parent as TopicBox);
-      if (vertical) {
+      if (side === 'up' || side === 'down') {
         child.x = axisCenter - child.width / 2;
         const extent = mm.align && !parent.summary ? levels[parent.depth] : parent.height;
         child.y = side === 'up' ? parent.y + parent.height - extent - gap - child.height : parent.y + extent + gap;
       } else {
-        const extent = mm.align && !parent.summary ? levels[parent.depth] : parent.width;
+        const extent = mm.align && !parent.summary && !vertical ? levels[parent.depth] : parent.width;
         child.x = side === 'left' ? parent.x + parent.width - extent - gap - child.width : parent.x + extent + gap;
         child.y = axisCenter - child.height / 2;
       }
@@ -841,7 +847,7 @@ function arrangeMindmap(mm: MindmapData, measure?: TopicMeasure, family?: string
 
   if (timeline) {
     let x = root.x + root.width + gap;
-    for (const [i, child] of root.children.entries()) {
+    for (const [i, child] of rows(root).entries()) {
       const isAbove = i % 2 === 0;
       const center = x + child.span / 2;
       child.x = center - child.width / 2;
@@ -868,6 +874,8 @@ function arrangeMindmap(mm: MindmapData, measure?: TopicMeasure, family?: string
     placeBranch(root.children, 0, 'right');
   }
 
+  placeJoined(joined, rects, { layout, gap, spread, levels: mm.align ? levels : null, placeBranch });
+
   // A summary's own subtopics grow out past it, on its side, like the topics one level below its run.
   const growSummary = (box: TopicBox, side: string) => {
     if (!box.summary || !box.first) return;
@@ -878,6 +886,7 @@ function arrangeMindmap(mm: MindmapData, measure?: TopicMeasure, family?: string
     box.children = tree.children.map((child) => make(child, box, depth, box.branch));
     const mark = (item: TopicBox) => { item.via = across; item.children.forEach(mark); };
     box.children.forEach(mark);
+    box.children.forEach(measureSpan);
     placeBranch(box.children, across === 'right' ? box.y + box.height / 2 : box.x + box.width / 2, side);
   };
   const extras = layoutExtras(mm, rects, layout, scale, (topic) => topicSize(topic, scale, false, mapLook(mm, 2), measure, family), growSummary);
@@ -888,7 +897,7 @@ function arrangeMindmap(mm: MindmapData, measure?: TopicMeasure, family?: string
     bounds.right = Math.max(bounds.right, box.x + box.width);
     bounds.bottom = Math.max(bounds.bottom, box.y + box.height);
   }
-  return { rects, bounds, direction: layout, extras };
+  return { rects, bounds, direction: layout, extras, joined: new Set([...joined.keys()].map((box) => box.topic.id)) };
 }
 
 /** Where boundaries and summaries go: around (or beside) their run's visible branches. */
@@ -971,9 +980,9 @@ function mapAnchor(node: CanvasNode, geometry: ReturnType<typeof layoutMindmap>)
   };
 }
 
-function mindmapPatch(node: CanvasNode, previous: MindmapData, next: MindmapData) {
-  const before = mapAnchor(node, layoutMindmap(previous, node.folio?.fontFamily));
-  const { bounds } = layoutMindmap(next, node.folio?.fontFamily);
+function mindmapPatch(node: CanvasNode, previous: MindmapData, next: MindmapData, joins: TopicJoin[] = []) {
+  const before = mapAnchor(node, layoutMindmap(previous, node.folio?.fontFamily, joins));
+  const { bounds } = layoutMindmap(next, node.folio?.fontFamily, joins);
   const ox = Math.ceil(-bounds.left + 14);
   const oy = Math.ceil(-bounds.top + 14);
   return {

@@ -78,6 +78,9 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   // Kanban and calendar cards: state kept across redraws (an open day, an inline edit).
   const widgetState: CardUiState = {};
   let taskSignature = '';
+  /** The lines inside this map that lead topics into others; they take part in its layout. */
+  const joins = () => ctx.topicJoins?.() ?? [];
+  let drawnJoins = '';
 
   function patch(fields: Partial<CanvasNode>, options?: PatchOptions) {
     if (disposed) return false;
@@ -132,7 +135,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         // The topic is as large as what is typed so far; a line just begun counts too.
         const mm = readMindmap(node.folio);
         const body = current.el.parentElement;
-        if (mm && body && editor) reflowMindmap(body, node, topicChange(mm, id, 'text', editor.input.value.replace(/\n$/, '\n\u200b')), topicRects);
+        if (mm && body && editor) reflowMindmap(body, node, topicChange(mm, id, 'text', editor.input.value.replace(/\n$/, '\n\u200b')), topicRects, joins());
       } });
   }
 
@@ -152,7 +155,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     } else {
       selectedTopic = id;
     }
-    patch(mindmapPatch(node, mm, next));
+    patch(mindmapPatch(node, mm, next, joins()));
     if (editNew) editTopic(selectedTopic, true);
     else if (focus) focusTopic(selectedTopic);
   }
@@ -228,7 +231,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const moved = (pointer: PointerEvent) => Math.hypot(pointer.clientX - event.clientX, pointer.clientY - event.clientY) >= 5;
     const { topic: branch, parent } = origin;
     const family = node.folio?.fontFamily;
-    const geometry = layoutMindmap(mm, family);
+    const geometry = layoutMindmap(mm, family, joins());
     const across = ['down', 'up', 'timeline'].includes(geometry.direction);
     const [axis, extent, cross, breadth] = across ? (['x', 'width', 'y', 'height'] as const) : (['y', 'height', 'x', 'width'] as const);
     const own = [...topicRects.values()].filter((rect) => findTopic(mm.root, rect.topic.id) && !findTopic(branch, rect.topic.id));
@@ -247,14 +250,17 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     // Topics are found by where they lay when the drag began: the preview moves them about.
     const start = topicRects.get(id);
     const middle = (rect: Rect) => rect[cross] + rect[breadth] / 2;
+    // A topic others join stands between their branches, not in the row of its own.
+    const isApart = (topic: MindmapTopic) => geometry.joined.has(topic.id);
     const block = (topic: MindmapTopic) => {
-      const rects = [...topicRects.values()].filter((rect) => findTopic(topic, rect.topic.id));
+      const apart = [...topicRects.values()].filter((rect) => rect.topic !== topic && isApart(rect.topic) && findTopic(topic, rect.topic.id));
+      const rects = [...topicRects.values()].filter((rect) => findTopic(topic, rect.topic.id) && !apart.some((item) => findTopic(item.topic, rect.topic.id)));
       return { from: Math.min(...rects.map((rect) => rect[axis])), to: Math.max(...rects.map((rect) => rect[axis] + rect[extent])) };
     };
     const hub = topicRects.get(parent.id);
     const twoSided = geometry.direction === 'both' && parent.id === mm.root.id;
     const isBack = (rect: Rect) => Boolean(hub && geometry.direction !== 'list' && middle(rect) < middle(hub));
-    const kin = parent.children.map((topic) => ({ topic, rect: topicRects.get(topic.id), ...block(topic) }))
+    const kin = isApart(branch) ? [] : parent.children.filter((topic) => !isApart(topic)).map((topic) => ({ topic, rect: topicRects.get(topic.id), ...block(topic) }))
       .flatMap(({ rect, ...item }) => rect ? [{ ...item, rect, back: isBack(rect) }] : []);
     const wasBack = Boolean(start && isBack(start));
     /** How near the card still counts as in it, and how far a topic is pulled outwards to go into another. */
@@ -348,7 +354,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       const next = drop?.next ? drop : null;
       if (next === shown) return;
       shown = next;
-      const after = next?.next && layoutMindmap(next.next, family);
+      const after = next?.next && layoutMindmap(next.next, family, joins());
       const boxes = (map: ReturnType<typeof layoutMindmap>) => new Map([...map.rects, ...map.extras.summaries.map((item) => item.box)].map((box) => [box.topic.id, box]));
       const old = boxes(geometry), places = after && boxes(after);
       for (const [topicId, { el }] of topicRects) {
@@ -450,7 +456,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const mm = readMindmap(node.folio);
     const next = mm && extraChange(mm, field, id, change);
     if (!next || next === mm) return false;
-    patch(mindmapPatch(node, mm, next));
+    patch(mindmapPatch(node, mm, next, joins()));
     return true;
   }
 
@@ -462,7 +468,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const added = addExtra(mm, ids.length ? ids : id, kind);
     if (!added) return;
     closeTools();
-    patch(mindmapPatch(node, mm, added.mm));
+    patch(mindmapPatch(node, mm, added.mm, joins()));
     if (kind === 'summary') editTopic(added.id, true);
     else focusTopic(id);
   }
@@ -546,7 +552,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     }
     if (!made.length) return false;
     event.preventDefault();
-    patch(mindmapPatch(node, mm, next));
+    patch(mindmapPatch(node, mm, next, joins()));
     selectedTopic = made[0];
     pickedTopics = new Set(made.slice(1));
     paintTopics();
@@ -563,7 +569,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (next === mm) return;
     selectedTopic = locateTopic(mm, ids[0])?.parent?.id || next.root.id;
     pickedTopics = new Set();
-    patch(mindmapPatch(node, mm, next));
+    patch(mindmapPatch(node, mm, next, joins()));
     focusTopic(selectedTopic);
   }
 
@@ -884,7 +890,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   function mapSettings(drawer: HTMLElement, mm: MindmapData) {
     const change = (field: string, value: string|boolean) => {
       const current = readMindmap(node.folio);
-      if (current && current[field] !== value) patch(mindmapPatch(node, current, { ...current, [field]: value }));
+      if (current && current[field] !== value) patch(mindmapPatch(node, current, { ...current, [field]: value }, joins()));
     };
     const layout = mm.layout && MAP_LAYOUTS().some(([value]) => value === mm.layout) ? mm.layout : 'right';
     const theme = mm.theme && MAP_THEMES.includes(mm.theme) ? mm.theme : 'classic';
@@ -1736,6 +1742,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (kind === 'mindmap') {
       const mm = readMindmap(node.folio);
       if (mm) {
+        const lines = joins();
+        drawnJoins = JSON.stringify(lines);
         topicRects = drawMindmap(body, node, mm, {
           boardOwnsPointer: () => Boolean(ctx.boardOwnsPointer?.()),
           selected: () => Boolean(ctx.selected),
@@ -1750,7 +1758,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
           editBoundary,
           drag: dragTopic,
           change: (id, action) => changeTopic(id, action, undefined, { focus: true }),
-        });
+        }, lines);
         if (selectedTopic && !topicRects.has(selectedTopic)) selectedTopic = mm.root.id;
         for (const id of pickedTopics) if (!topicRects.has(id)) pickedTopics.delete(id);
       } else {
@@ -2160,7 +2168,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const kind = cardKind(node);
     if (kind === 'mindmap') {
       const mm = readMindmap(node.folio);
-      return mm ? mindmapPatch(node, mm, mm) : null;
+      return mm ? mindmapPatch(node, mm, mm, joins()) : null;
     }
     if (table) {
       // As wide as its cells, up to the limit and not past the right of the view (a card already
@@ -2449,6 +2457,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       if (selectionChanged || (changed && !applying)) closeTools();
       if (changed) redraw();
       else if (cardKind(node) === 'calendar' && datedTaskSignature() !== taskSignature) redraw();
+      else if (cardKind(node) === 'mindmap' && JSON.stringify(joins()) !== drawnJoins) redraw();
       else if (selectionChanged) paintSelection();
     },
     topicRect(id: string) {

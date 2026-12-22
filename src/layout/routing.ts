@@ -1,5 +1,5 @@
 import type { CanvasEdge, CanvasNode, FolioEdgeData, Point, Rect, Side } from "../types/canvas.ts";
-import { joinPath, loopPath } from "./branch.ts";
+import { clearJoin, clearLoop, overPath } from "./branch.ts";
 import { center, clamp, isRect } from "./geometry.ts";
 
 type TopicRect = (node: CanvasNode, topic: string) => Rect | null | undefined;
@@ -72,7 +72,8 @@ export type ShapeGeometry = Path & {
 };
 type ShapeOptions = { lane?: number, clearBend?: boolean };
 /** A line drawn like the branches of its mind map; `outward` is the way its topics grow. */
-export type BranchLook = { vertical: boolean, outward: number, mode?: string, underline: boolean };
+/** `avoid` holds the boxes of the map's topics, which the line goes around; `over` leads it to the end of a timeline. */
+export type BranchLook = { vertical: boolean, outward: number, mode?: string, underline: boolean, avoid?: Rect[], over?: { past: number | null } };
 type RouteOptions = { zoom?: number, optimize?: boolean, topicRect?: TopicRect, branch?: (edge: CanvasEdge) => BranchLook | null };
 type NearestPort = { side: Side, t: number, anchor: Point, distance: number };
 type SocketNeighbor = { route: Route, name: "from" | "to", order: number };
@@ -588,6 +589,13 @@ function finishShape(route: Route, path: Path, a: Point, b: Point, lane: number,
 function branchShape(route: Route, look: BranchLook): ShapeGeometry {
   const { vertical, mode, outward } = look;
   const a = route.from.node as Rect, b = route.to.node as Rect;
+  const others = (look.avoid ?? []).filter(box => ![a, b].some(own => own.x === box.x && own.y === box.y));
+  if (look.over) {
+    const path = overPath(a, b, outward, look.over.past, mode, others), { samples } = path;
+    const off: Side = outward > 0 ? "bottom" : "top";
+    Object.assign(route, { fromSide: look.over.past === null ? off : "right", toSide: off, fromT: 0.5, toT: 0.5 });
+    return finishShape(route, path, samples[0], samples[samples.length - 1], 0);
+  }
   const [axis, extent] = vertical ? (["y", "height"] as const) : (["x", "width"] as const);
   const ahead = b[axis] >= a[axis] + a[extent] ? 1 : a[axis] >= b[axis] + b[extent] ? -1 : 0;
   const side = (sign: number): Side => vertical ? sign > 0 ? "bottom" : "top" : sign > 0 ? "right" : "left";
@@ -595,7 +603,7 @@ function branchShape(route: Route, look: BranchLook): ShapeGeometry {
   const t = look.underline && !vertical ? 1 : 0.5;
   Object.assign(route, { fromSide: side(ahead || outward), toSide: side(-ahead || outward), fromT: t, toT: t });
   const start = port(route.from, route.fromSide, t), end = port(route.to, route.toSide, t);
-  const path = ahead ? joinPath(start, end, vertical, mode) : loopPath(start, end, vertical, outward, mode);
+  const path = ahead ? clearJoin(start, end, vertical, mode, others) : clearLoop(start, end, vertical, outward, mode, others);
   return finishShape(route, path, start, end, 0);
 }
 

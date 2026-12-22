@@ -4977,6 +4977,88 @@ async function exerciseBoard() {
     equal(ends(), "ac,bc", "undo did not bring the line back");
   });
 
+  await scenario("a topic others join stands midway between them, in every direction and as lines come and go (D-06)", () => {
+    const leaf = (id, ...children) => ({ id, text: id, children });
+    const root = leaf("r", leaf("a", leaf("a1", leaf("x"), leaf("y"))), leaf("b"), leaf("c"));
+    const join = (id, from, to, node = "map") => ({ id, fromNode: node, toNode: node, toEnd: "none", folio: { fromFloat: true, fromTopic: from, toFloat: true, toTopic: to } });
+    const map = (layout) => ({ id: "map", type: "text", text: "r", x: 0, y: 0, width: 420, height: 300, folio: { kind: "mindmap", ox: 60, oy: 150, mm: { layout, theme: "classic", root } } });
+    const show = (data) => {
+      active?.board.destroy();
+      document.getElementById("fixture").replaceChildren();
+      return mount(data);
+    };
+    const middle = (id, axis) => { const r = mapTopic(id).getBoundingClientRect(); return axis === "x" ? r.x + r.width / 2 : r.y + r.height / 2; };
+    const off = (axis) => Math.abs(middle("a1", axis) - (middle("a", axis) + middle("b", axis)) / 2);
+    for (const [layout, axis] of [["right", "y"], ["left", "y"], ["down", "x"], ["up", "x"], ["timeline", "x"]]) {
+      const { session } = show({ nodes: [map(layout)], edges: [join("e", "b", "a1")] });
+      const source = session.doc.source;
+      check(off(axis) < 1, layout + ": the joined topic is not midway, off by " + off(axis));
+      equal(session.doc.source, source, layout + ": opening the map wrote to the file");
+    }
+    // Lines go around the topics on their way, and still meet the topic at the same point.
+    for (const [layout, from] of [["both", "b"], ["both", "b2"], ["list", "b"], ["list", "c"], ["timeline", "c"], ["right", "c"], ["down", "c"]]) for (const line of ["curve", "elbow", "rounded", "straight", "arc", "brace"]) {
+      const node = map(layout);
+      node.folio.mm = { ...node.folio.mm, line, root: leaf("r", leaf("a", leaf("a1", leaf("x"), leaf("a wide topic of its own"))), leaf("b", leaf("b1"), leaf("b2")), leaf("c", leaf("c1")), leaf("d")) };
+      const { board } = show({ nodes: [node], edges: [join("e", from, "a1")] });
+      const drawn = board.edgeLayer.querySelector('[data-edge-id="e"]').firstChild;
+      const boxes = [...frame("map").querySelectorAll("[data-topic-id]")].map(el => el.dataset.topicId).filter(id => id !== from && id !== "a1").map(id => ({ id, ...board.topicRect(board.nodes[0], id) }));
+      // The branch from its own parent is drawn in the card; it keeps clear too (the second of the map's branches).
+      const shift = { x: board.nodes[0].x, y: board.nodes[0].y }, own = frame("map").querySelectorAll(".folio-mindmap-branches path")[1];
+      const hit = new Set();
+      for (const [path, dx, dy] of [[drawn, 0, 0], ...(layout === "list" ? [] : [[own, shift.x, shift.y]])]) {
+        const length = path.getTotalLength();
+        for (let i = 0; i <= 400; i++) {
+          const point = path.getPointAtLength(length * i / 400), p = { x: point.x + dx, y: point.y + dy };
+          for (const box of boxes) if (box.id !== "a" || path === drawn) if (p.x > box.x + 1 && p.x < box.x + box.width - 1 && p.y > box.y + 1 && p.y < box.y + box.height - 1) hit.add(box.id);
+        }
+      }
+      equal([...hit], [], [layout, line, from].join(" ") + ": the line runs over topics");
+    }
+    // At the end of a timeline: from above and below, never over the axis.
+    {
+      const node = map("timeline");
+      node.folio.mm.root = leaf("r", leaf("j", leaf("x"), leaf("y")), leaf("a", leaf("a1"), leaf("a2"), leaf("a3")), leaf("b"), leaf("c", leaf("c1")), leaf("d"));
+      const { board } = show({ nodes: [node], edges: ["a", "b", "d", "a2"].map(from => join(from, from, "j")) });
+      const box = id => board.topicRect(board.nodes[0], id), end = box("j"), axis = end.y + end.height / 2;
+      check(["r", "a", "b", "c", "d", "a3"].every(id => box(id).x + box(id).width < end.x), "the joined topic is not at the end of the timeline");
+      check(["x", "y"].every(id => box(id).x > end.x + end.width), "its own topics do not grow on from it");
+      for (const from of ["a", "b", "d", "a2"]) {
+        const path = board.edgeLayer.querySelector('[data-edge-id="' + from + '"]').firstChild, length = path.getTotalLength();
+        const points = Array.from({ length: 401 }, (_, i) => path.getPointAtLength(length * i / 400));
+        const side = Math.sign(box(from).y + box(from).height / 2 - axis);
+        check(points.every(p => (p.y - axis) * side > 0), from + ": the line crosses the axis");
+        const over = ["a", "b", "c", "d", "a1", "a2", "a3", "c1", "x", "y"].filter(id => id !== from && points.some(p => p.x > box(id).x + 1 && p.x < box(id).x + box(id).width - 1 && p.y > box(id).y + 1 && p.y < box(id).y + box(id).height - 1));
+        equal(over, [], from + ": the line runs over topics");
+      }
+    }
+    // The card follows the lines in the same step, and undo brings both back.
+    const { board, session } = show({ nodes: [map("right")], edges: [] });
+    check(off("y") > 5, "the topic was midway before anything joined it");
+    const before = session.doc.source;
+    board.commit(d => { d.edges.push(join("e", "b", "a1")); });
+    check(off("y") < 1, "a new line did not move the topic");
+    equal(session.doc.undoStack.length, 1, "joining took more than one step");
+    const card = frame("map").getBoundingClientRect();
+    for (const topic of frame("map").querySelectorAll("[data-topic-id]")) {
+      const r = topic.getBoundingClientRect();
+      check(r.left >= card.left && r.right <= card.right && r.top >= card.top && r.bottom <= card.bottom, topic.dataset.topicId + " is outside the card");
+    }
+    board.commit(d => { d.edges = []; });
+    check(off("y") > 5, "the topic stayed midway after its line went");
+    board.history(false);
+    check(off("y") < 1, "undo of the deletion did not move it back");
+    board.history(false);
+    check(off("y") > 5 && session.doc.source === before, "undo did not restore the file");
+    // A line with an arrowhead is a note on the map, not a join.
+    show({ nodes: [map("right")], edges: [{ ...join("e", "b", "a1"), toEnd: "arrow" }] });
+    check(off("y") > 5, "an arrow moved the topic");
+    // Joins of both maps outlive a merge.
+    const other = { ...map("right"), id: "other", x: 900, folio: { kind: "mindmap", ox: 60, oy: 150, mm: { layout: "right", theme: "classic", root: leaf("s", leaf("p", leaf("p1")), leaf("q")) } } };
+    const merged = show({ nodes: [map("right"), other], edges: [join("e", "b", "a1"), join("f", "q", "p1", "other")] });
+    check(merged.board.mergeMap("other", mapTopic("c")), "the map did not merge");
+    equal(merged.session.doc.data.edges.map(edge => edge.fromNode + edge.folio.fromTopic + edge.folio.toTopic).join(), "mapba1,mapqp1", "a merge lost joins");
+  });
+
   if (language === "en") await scenario("English cards, menus and panels have no Chinese UI strings", () => {
     // Synthetic English-only content makes every unexpected Chinese string a failure.
     const { board, host, stage } = mount({ nodes: [], edges: [] });

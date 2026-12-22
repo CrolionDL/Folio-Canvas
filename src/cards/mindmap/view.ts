@@ -1,9 +1,10 @@
 import { t } from "../../i18n/index.ts";
-import type { CanvasNode, MindmapData, MindmapTopic, Point } from "../../types/canvas.ts";
-import { joinPath } from "../../layout/branch.ts";
+import type { CanvasNode, MindmapData, MindmapTopic, Point, Rect } from "../../types/canvas.ts";
+import { clearJoin } from "../../layout/branch.ts";
 import { button, element } from "../../ui/buttons.ts";
 import { GRAPHITE } from "../../ui/color-controls.ts";
 import { FONTS, safeColor, svg } from "../appearance.ts";
+import type { TopicJoin } from "./joins.ts";
 import {
   MAP_THEME_ACCENTS, type TopicBox, type TopicLine, type TopicRects, bracePath, layoutMindmap, mapAnchor, mapFill,
   mapLook, mapTheme, plainObject, rootSide, setTopicMeasure, summaryTree, topicEdge, type TopicMeasure,
@@ -21,10 +22,12 @@ type MapBindings = {
   editBoundary: (id: string, label: HTMLElement) => void;
 };
 
-function branchPath(box: TopicBox, direction: string, anchor: Point, mode?: string) {
+/** `others` are boxes the branch goes around: those of a topic that stands apart from its siblings. */
+function branchPath(box: TopicBox, direction: string, anchor: Point, mode?: string, others: Rect[] = []) {
   const from = (box.parent as TopicBox);
   if (direction === 'timeline' && box.depth === 1) {
     const sx = from.x + from.width + anchor.x;
+    if (box.tip) return `M ${sx} ${anchor.y} H ${box.x + anchor.x}`;
     const tx = box.x + box.width / 2 + anchor.x;
     const ty = box.y + (box.y < 0 ? box.height : 0) + anchor.y;
     return `M ${sx} ${anchor.y} H ${tx} V ${ty}`;
@@ -50,7 +53,13 @@ function branchPath(box: TopicBox, direction: string, anchor: Point, mode?: stri
   tx += anchor.x;
   ty += anchor.y;
   if (direction === 'list' && mode !== 'straight') return `M ${sx} ${sy} V ${ty} H ${tx}`;
-  return joinPath({ x: sx, y: sy }, { x: tx, y: ty }, vertical, mode).d;
+  return clearJoin({ x: sx, y: sy }, { x: tx, y: ty }, vertical, mode, others).d;
+}
+
+/** The boxes the branch to a topic has to go around, where it is not drawn beside its siblings. */
+function besideBranch(box: TopicBox, geometry: ReturnType<typeof layoutMindmap>, anchor: Point): Rect[] {
+  return geometry.joined.has(box.topic.id) ? geometry.rects.filter((other) => other !== box && other !== box.parent)
+    .map(({ x, y, width, height }) => ({ x: x + anchor.x, y: y + anchor.y, width, height })) : [];
 }
 
 function branchAppearance(box: TopicBox, mm: MindmapData) {
@@ -190,24 +199,27 @@ function openTopicProbe() {
 }
 setTopicMeasure(openTopicProbe);
 
-function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindings: MapBindings) {
+function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindings: MapBindings, joins: TopicJoin[] = []) {
   body.classList.add('folio-mindmap');
   if (pageDocument !== body.ownerDocument) {
     pageDocument = body.ownerDocument;
     // A web font that arrives late changes every width.
     pageDocument.fonts?.addEventListener?.('loadingdone', () => measured.clear());
   }
-  const geometry = layoutMindmap(mm, node.folio?.fontFamily);
+  const geometry = layoutMindmap(mm, node.folio?.fontFamily, joins);
   const anchor = mapAnchor(node, geometry);
   const sheet = svg(body, 'svg', { class: 'folio-mindmap-branches', 'aria-hidden': 'true' });
   const topicRects: TopicRects = new Map();
   const widths = mapTheme(mm).widths;
   const { direction: grows } = geometry;
   const lineLook = (box: TopicBox): TopicLine => {
-    const vertical = ['down', 'up', 'timeline'].includes(grows);
-    const back = grows === 'left' || grows === 'up' || (grows === 'both' && box.x + box.width / 2 < 0) || (grows === 'timeline' && box.y + box.height / 2 < 0);
+    const vertical = box.via ? box.via === 'down' : !box.tip && ['down', 'up', 'timeline'].includes(grows);
+    // How far its own branch reaches past the topic: a line around it leaves beside that.
+    const reach = (item: TopicBox): number => Math.max(item.x + item.width, ...item.children.filter((child) => !geometry.joined.has(child.topic.id)).map(reach));
+    const past = box.children.length ? reach(box) - box.x - box.width : null;
+    const back = grows === 'left' || grows === 'up' || (grows === 'both' && box.x + box.width / 2 < 0) || (grows === 'timeline' && vertical && box.y + box.height / 2 < 0);
     const mode = box.lineStyle || mm.line || mapTheme(mm).line;
-    return { color: box.branchColor || GRAPHITE, width: widths[1], vertical, outward: back ? -1 : 1, underline: Boolean(box.underline),
+    return { color: box.branchColor || GRAPHITE, width: widths[1], vertical, outward: back ? -1 : 1, underline: Boolean(box.underline), tip: box.tip, past,
       mode: grows === 'list' && mode !== 'straight' ? 'elbow' : mode };
   };
   const place = (box: TopicBox) => {
@@ -274,6 +286,7 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
       const { direction } = geometry;
       const parent = box.parent;
       toggle.dataset.side = summary ? box.side
+        : box.tip ? 'right'
         : box.via && parent ? (box.via === 'down' ? (box.y < parent.y ? 'up' : 'down') : (box.x < parent.x ? 'left' : 'right'))
         : direction === 'down' || direction === 'list' ? 'down'
         : direction === 'up' || direction === 'left' ? direction
@@ -292,7 +305,7 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
     let path: SVGElement | undefined;
     if (box.parent) {
       path = svg(sheet, 'path', {
-        d: branchPath(box, box.via || geometry.direction, anchor, line), fill: 'none', stroke: color,
+        d: branchPath(box, box.via || geometry.direction, anchor, line, besideBranch(box, geometry, anchor)), fill: 'none', stroke: color,
         'stroke-width': box.depth === 1 ? widths[0] : widths[1], 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke',
       });
     }
@@ -344,8 +357,8 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
 }
 
 /** The drawn map takes the places and sizes of `mm` without being rebuilt: a topic's text is being typed. */
-function reflowMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, topicRects: TopicRects) {
-  const geometry = layoutMindmap(mm, node.folio?.fontFamily);
+function reflowMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, topicRects: TopicRects, joins: TopicJoin[] = []) {
+  const geometry = layoutMindmap(mm, node.folio?.fontFamily, joins);
   const anchor = mapAnchor(node, geometry);
   for (const box of [...geometry.rects, ...geometry.extras.summaries.map((item) => item.box)]) {
     const drawn = topicRects.get(box.topic.id);
@@ -353,7 +366,7 @@ function reflowMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, top
     Object.assign(drawn.el.style, { left: `${box.x + anchor.x}px`, top: `${box.y + anchor.y}px`, width: `${box.width}px`, height: `${box.height}px` });
     if (box.summary) continue;
     const { line } = branchAppearance(box, mm);
-    if (box.parent) drawn.path?.setAttribute('d', branchPath(box, box.via || geometry.direction, anchor, line));
+    if (box.parent) drawn.path?.setAttribute('d', branchPath(box, box.via || geometry.direction, anchor, line, besideBranch(box, geometry, anchor)));
   }
   const part = (selector: string) => body.querySelector<HTMLElement>(selector);
   for (const { entry, x, y, width, height, tab } of geometry.extras.boundaries) {

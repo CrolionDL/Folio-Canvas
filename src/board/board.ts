@@ -4,6 +4,7 @@ import { isBlankText } from "../cards/appearance.ts";
 import { renderCard } from "../cards/render.ts";
 import { renderTable } from "../cards/table/editor.ts";
 import { columnContents, columnHeader, layoutColumns } from "../layout/columns.ts";
+import { topicJoins } from "../cards/mindmap/joins.ts";
 import { fitGroups, groupMembers, titleRoom } from "../layout/groups.ts";
 import { type ShapeGeometry as Route, routeEdges } from "../layout/routing.ts";
 import { isVaultFile, fitSize, measureMedia, mediaKind } from "../media/attachments.ts";
@@ -758,7 +759,8 @@ class Board {
     };
   }
   commit(fn: (data:CanvasData)=>void|boolean, options: {history?:boolean,base?:string} = {}, keep?: string) {
-    const changed = this.session.doc.edit(fn, options);
+    const before = this.data;
+    const changed = this.session.doc.edit(draft => fn(draft) === false ? false : sizing.settleJoinedMaps(before, draft), options);
     if (changed) {
       this.refresh(keep);
       this.view.scheduleSave();
@@ -964,6 +966,7 @@ class Board {
           renderTable,
           boardOwnsPointer: () => this.space || this.connecting || this.penMode,
           trackTopic: (...args) => this.track(...args),
+          topicJoins: () => topicJoins(this.data, n.id),
           convergeTopics: (from, to) => edgesModule.convergeTopics(this, n.id, from, to),
           dropTopic: (...args) => this.dropTopic(...args),
           icon: toolIcon,

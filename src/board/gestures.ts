@@ -1,4 +1,5 @@
 import { isBlankText } from "../cards/appearance.ts";
+import { topicJoins } from "../cards/mindmap/joins.ts";
 import { mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
 import { columnContents, columnDropTarget, columnHeader, layoutColumns } from "../layout/columns.ts";
 import { fitGroups } from "../layout/groups.ts";
@@ -307,7 +308,7 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
   const maps: Map<string, ReturnType<typeof mindmapPatch>> = new Map();
   for (const n of resized) {
     const mm = n.folio?.kind === "mindmap" ? readMindmap(n.folio) : null;
-    if (mm) maps.set(n.id, mindmapPatch(n, mm, mm));
+    if (mm) maps.set(n.id, mindmapPatch(n, mm, mm, topicJoins(board.data, n.id)));
   }
   const contents = resized.some(n => n.type === "group" && n.folio?.kind === "column") ? columnContents(board.nodes) : null;
   const minFor = (n: CanvasNode) => {
