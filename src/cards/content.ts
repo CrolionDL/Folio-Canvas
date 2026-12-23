@@ -170,7 +170,8 @@ function renderMediaLink(body: HTMLElement, node: CanvasNode, ctx: CardContext) 
   bar.href = url.href;
   bar.target = '_blank';
   bar.rel = 'noopener noreferrer';
-  bar.title = url.href;
+  bar.dataset.fcTip = url.href;
+  bar.dataset.fcTipClipped = '';
   bar.draggable = false;
   ctx.icon?.(bar, 'globe');
   const label = `${url.host}${url.pathname === '/' ? '' : url.pathname}${url.search}`.replace(/^www\./, '');

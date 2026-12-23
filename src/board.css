@@ -1258,14 +1258,49 @@
 .view-action.fc-split-action svg.fc-icon { width: 19px; height: 19px; stroke-width: 1.4; }
 .view-action.fc-split-action { padding: 3px; }
 
-/* The board's buttons show one tooltip, ours (Obsidian's own is turned off on them). */
-.fc-tool-button, [data-fc-tip] { --no-tooltip: true; }
-.tooltip.fc-tooltip { position: fixed; display: flex; align-items: center; gap: 7px; margin: 0; transform: none; translate: none; pointer-events: none; animation: none; }
-.tooltip.fc-tooltip .fc-tooltip-key {
-  padding: 0 5px; border-radius: 4px; font-size: 11px; line-height: 16px; font-family: var(--font-interface);
-  background: rgb(255 255 255 / 16%); color: inherit; opacity: .85;
+/* One hover tip for the canvas and the settings (src/ui/tooltip.ts), in the colours of the menus and
+   of the canvas theme. Obsidian's own is off here; its labels stay for screen readers. */
+.fc-view, .fc-settings, .fc-cellbar, .fc-table-menu { --no-tooltip: true; }
+.fc-tooltip {
+  position: fixed;
+  inset: auto;
+  z-index: var(--layer-tooltip, 1000);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 280px;
+  margin: 0;
+  padding: 4px 8px;
+  overflow: visible;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 7px;
+  background: var(--background-primary);
+  box-shadow: 0 4px 14px rgb(15 23 42 / 14%), 0 1px 2px rgb(15 23 42 / 8%);
+  color: var(--text-normal);
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-smaller, 12px);
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: start;
+  pointer-events: none;
+  user-select: none;
 }
-.tooltip.fc-tooltip::before { display: none; }
+[data-folio-mode="dark"] .fc-tooltip, .theme-dark .fc-settings .fc-tooltip {
+  border-color: color-mix(in srgb, var(--fc-ui-accent) 24%, var(--background-modifier-border));
+  box-shadow: 0 6px 18px rgb(0 0 0 / 48%), 0 1px 3px rgb(0 0 0 / 28%);
+}
+.fc-tooltip-text { min-width: 0; overflow-wrap: anywhere; }
+.fc-tooltip-key {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--fc-ui-active);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
 
 /* Apply in the size form: a quiet accent button rather than the host's grey slab. */
 .fc-tool-popover :is(input[type="number"], input[type="text"], input[type="date"], textarea) {
@@ -1314,16 +1349,6 @@
 
 /* A view larger than the content: its frame is clipped to the map and drawn dashed. */
 .fc-minimap-viewport.is-clipped { stroke-dasharray: 4 3; }
-
-/* Menus and toolbars carry an aria-label for screen readers; the host would show it as a tooltip
-   wherever the pointer rests on their background. Their own labelled controls keep theirs. */
-.fc-tool-popover, .fc-context-tools, .fc-tools, .fc-view-tools, .fc-minimap { --no-tooltip: true; }
-:is(.fc-tool-popover, .fc-context-tools, .fc-view-tools) [aria-label]:not(.fc-tool-button):not([data-fc-tip]) { --no-tooltip: false; }
-.folio-card-popover, .folio-card-palette, .folio-author-tools { --no-tooltip: true; }
-/* On the canvas itself (cards, their controls, handles, lines) labels are for screen readers only:
-   no host hover tip anywhere in the world layer. A card's editor outside it (a settings preview) too. */
-.fc-world, .folio-live-editor, .folio-card-editor { --no-tooltip: true; }
-:is(.folio-card-popover:not([data-tool^='calendar-'], [data-tool^='task-date-']), .folio-card-palette) [aria-label]:not(.fc-tool-button):not([data-fc-tip]):not(.folio-card-palette) { --no-tooltip: false; }
 
 /* Where a double click adds text in a container: a dashed line broken by a small label. It is
    drawn in canvas units, so it keeps its proportion to the container at every zoom, and it fits

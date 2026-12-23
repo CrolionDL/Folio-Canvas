@@ -13,7 +13,7 @@ function control<T extends HTMLElement>(el: T) {
 function button(parent: HTMLElement, label: string, action: (event: MouseEvent) => void, className?: string | null, title?: string) {
   const el = control(element(parent, 'button', className, label));
   el.type = 'button';
-  if (title) el.setAttribute('aria-label', title); // Obsidian shows it as the tooltip; a title would add a second
+  if (title) el.setAttribute('aria-label', title); // Also its hover tip (see tooltip.ts); never a native title.
   el.addEventListener('click', (event) => {
     event.stopPropagation();
     action(event);

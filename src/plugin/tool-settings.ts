@@ -29,7 +29,7 @@ export function renderTools(root: HTMLElement, plugin: FolioCanvas) {
       : side === "left" ? t("settings.left") : t("settings.right");
     preview.dataset.size = prefs.toolbarSize;
     preview.createSpan({ text: t("settings.preview") + " · " + label + (side === "left" || side === "right" ? " ↓" : " →") });
-    for (const id of lists[0]) toolIcon(preview.createSpan({ attr: { "aria-label": names.get(id) ?? id } }), icons.get(id));
+    for (const id of lists[0]) toolIcon(preview.createSpan({ attr: { "aria-label": names.get(id) ?? id, "data-fc-tip": "" } }), icons.get(id));
     preview.createSpan({ cls: "fc-preview-divider" });
     for (const icon of ["fc-pen","fc-group","fc-connect"]) toolIcon(preview, icon);
     if (lists[1].length) {
@@ -84,7 +84,7 @@ export function renderTools(root: HTMLElement, plugin: FolioCanvas) {
           button.onclick = () => move(a,i,a,i+d);
         }
         const text = a ? t("card.show") : t("settings.collapse");
-        const toggle = entry.createEl("button", { cls: "fc-settings-tool", text, attr: { "data-kind": id, "aria-label": text + " " + label } });
+        const toggle = entry.createEl("button", { cls: "fc-settings-tool", text, attr: { "data-kind": id, "aria-label": text + " " + label, "data-fc-tip": "off" } });
         toggle.onclick = () => move(a,i,other,lists[other].length);
         entry.onkeydown = e => {
           if (!e.altKey || !e.key.startsWith("Arrow")) return;

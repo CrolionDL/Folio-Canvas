@@ -1,4 +1,4 @@
-import { watchSettingNames } from "./settings-labels.ts";
+import { mountTooltips } from "../ui/tooltip.ts";
 import { cardEditor, typeNames } from "./card-settings.ts";
 import { renderTools } from "./tool-settings.ts";
 import { apiVersion, getLanguage, Platform, PluginSettingTab, type Setting } from "obsidian";
@@ -20,13 +20,13 @@ type LeadRow = {
 
 class FolioSettingTab extends PluginSettingTab {
   private page = "general";
-  private nameObserver?: MutationObserver;
+  private tips?: AbortController;
   private searchObserver?: MutationObserver;
   private disposeCard?: () => void;
   hide() {
     this.disposeCard?.();
     this.searchObserver?.disconnect();
-    this.nameObserver?.disconnect();
+    this.tips?.abort();
     super.hide();
   }
   declare plugin: FolioCanvas;
@@ -102,8 +102,9 @@ class FolioSettingTab extends PluginSettingTab {
             }
           });
           this.searchObserver.observe(this.containerEl, { subtree: true, attributes: true, attributeFilter: ["class"] });
-          this.nameObserver?.disconnect();
-          this.nameObserver = watchSettingNames(this.containerEl, setting.settingEl);
+          this.tips?.abort();
+          this.tips = new AbortController();
+          mountTooltips(this.containerEl, { signal: this.tips.signal });
           const nav = setting.settingEl.createDiv({ cls: "fc-tabs" });
           for (const [id, label] of Object.entries(tabs)) {
             const button = nav.createEl("button", { text: label, attr: { "data-tab": id, "aria-pressed": String(this.page === id) } });
@@ -430,6 +431,7 @@ class FolioSettingTab extends PluginSettingTab {
           key.toggleClass("is-recording", recording);
           key.toggleClass("is-empty", !combo && !recording);
           key.setText(recording ? t("settings.pressAHotkey") : combo ? formatCombo(combo) : t("settings.notSet"));
+          key.dataset.fcTip = "off";
           key.setAttribute("aria-label", command.label + t("settings.separator") + (combo ? formatCombo(combo) : t("settings.notSet")));
           reset.hidden = combo === command.key;
         };

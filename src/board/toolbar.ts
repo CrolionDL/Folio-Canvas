@@ -5,64 +5,9 @@ import type { PointerLike, ToolCommand } from "../types/card.ts";
 import { positionPopup } from "../ui/popup.ts";
 import type { Board } from "./board.ts";
 import {
-  type BuildMenu, type Origin, TIPPED, arrangeCommands, clamp, creationTools, extent, placementType,
+  type BuildMenu, type Origin, arrangeCommands, clamp, creationTools, extent, placementType,
   toolIcon, uid,
 } from "./common.ts";
-
-/**
- * One tooltip for the board's own buttons: Obsidian's (from aria-label) is turned off on them
- * with --no-tooltip, so a button never shows two, and this one can carry the tool's key.
- * It uses Obsidian's tooltip look and sits on the side away from the toolbar's edge.
- */
-export function mountTooltip(board: Board) {
-  let timer: number|null = null, shown: HTMLElement | null = null;
-  const hide = () => {
-    if (timer !== null) window.clearTimeout(timer);
-    timer = null;
-    shown = null;
-    board.tooltipEl?.remove();
-    board.tooltipEl = null;
-  };
-  const show = (button: HTMLElement) => {
-    hide();
-    const label = button.getAttribute("aria-label");
-    if (!label || !button.isConnected) return;
-    shown = button;
-    const tip = board.dom.body.createDiv({ cls: "tooltip fc-tooltip" });
-    tip.createSpan({ text: label });
-    if (button.dataset.key) tip.createSpan({ cls: "fc-tooltip-key", text: button.dataset.key });
-    const r = button.getBoundingClientRect(), t = tip.getBoundingClientRect();
-    const win = board.dom.defaultView;
-    const rail = (button.closest(".fc-tools") as HTMLElement);
-    const side = rail ? { right: "left", left: "right", top: "bottom", bottom: "top" }[(rail.dataset.side || "right")] : "top";
-    let x, y;
-    // Beside the rail's own edge, not the button's, so every tip sits the same small gap away.
-    const edge = rail?.getBoundingClientRect() || r;
-    if (side === "left") { x = edge.left - t.width - 6; y = r.top + r.height / 2 - t.height / 2; }
-    else if (side === "right") { x = edge.right + 6; y = r.top + r.height / 2 - t.height / 2; }
-    else if (side === "bottom") { x = r.left + r.width / 2 - t.width / 2; y = edge.bottom + 6; }
-    else { x = r.left + r.width / 2 - t.width / 2; y = (rail ? edge.top : r.top) - t.height - 6; }
-    tip.style.left = Math.max(4, Math.min(win.innerWidth - t.width - 4, x)) + "px";
-    tip.style.top = Math.max(4, Math.min(win.innerHeight - t.height - 4, y)) + "px";
-    tip.dataset.side = side;
-    board.tooltipEl = tip;
-  };
-  board.bind(board.host, "pointerover", (e) => {
-    const button = (e.target as Element | null)?.closest?.(TIPPED);
-    if (!(button instanceof board.dom.defaultView.HTMLElement) || button === shown || !board.host.contains(button)) return;
-    // A menu of named choices is open: its words say enough.
-    if (e.pointerType === "touch" || button.getAttribute("aria-expanded") === "true" || board.popover) return;
-    hide();
-    timer = window.setTimeout(() => show(button), 450);
-  });
-  board.bind(board.host, "pointerout", (e) => {
-    const button = (e.target as Element | null)?.closest?.(TIPPED);
-    if (button && !button.contains((e.relatedTarget as Node | null))) hide();
-  });
-  board.bind(board.host, "pointerdown", hide, { capture: true });
-  board.bind(board.host, "wheel", hide, { capture: true, passive: true });
-  board.hideTooltip = hide;
-}
 
 export function mountToolbar(board: Board) {
   const create = board.toolbar.createDiv({ cls: "fc-tool-section fc-tools-create" });
@@ -113,6 +58,9 @@ export function mountToolbar(board: Board) {
   const mapPanel = corner.createDiv({ cls: "fc-map-panel" });
   mapPanel.id = "fc-map-" + uid();
   mapPanel.hidden = true;
+  const mapName = mapPanel.createSpan({ text: t("board.canvasMinimap") });
+  mapName.id = mapPanel.id + "-name";
+  mapName.hidden = true;
   const viewTools = corner.createDiv({ cls: "fc-view-tools" });
   viewTools.setAttribute("role", "toolbar");
   viewTools.setAttribute("aria-label", t("board.viewControls"));

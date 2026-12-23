@@ -44,7 +44,6 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
     const more = ui.el(head, "button", "folio-kb-more");
     more.type = "button";
     more.setAttribute("aria-label", t("widget.columnActions"));
-    more.title = t("widget.columnActions");
     ui.icon(more, "more-horizontal");
     ui.armOnPress(more, () => columnMenu(more, ci, column, columns.length));
 
@@ -76,7 +75,6 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
       const remove = ui.el(entry, "button", "folio-kb-remove");
       remove.type = "button";
       remove.setAttribute("aria-label", t("widget.deleteCard"));
-      remove.title = t("widget.deleteCard");
       ui.icon(remove, "x");
       ui.armOnPress(remove, () => save(removeItem(text, ci, ii)));
       entry.addEventListener("dblclick", (event) => {

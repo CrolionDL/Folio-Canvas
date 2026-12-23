@@ -194,8 +194,6 @@ const arrangeCommands = () => [
   ["push-left", t("board.pushLeft")], ["push-right", t("board.pushRight")], ["push-up", t("board.pushUp")], ["push-down", t("board.pushDown")],
 ];
 /** Card kinds a double-click or pasted text may create. */
-// Buttons that show the board's own tooltip (name and key) instead of the host's.
-const TIPPED = ".fc-tool-button, [data-fc-tip]";
 // Screen-sized labels that follow every zoom step, even while the rest of the board waits.
 const LIVE_ZOOM = ".folio-group-title, .folio-media-zoom, .folio-gif-bar, .fc-column-plus";
 const TEXT_CREATE_KINDS = ["note", "text", "sticky", "callout", "checklist"];
@@ -376,7 +374,7 @@ export {
   canScrollWithin, scrollsAlong, clamp, classic, clipboardType, creationTools, DEFAULT_PREFERENCES, endNode, extent,
   hasNodeList, inks, isEdgeRoute, isInput, isTextKind, JOIN_DISTANCE, LIVE_ZOOM, matchesSearch,
   mergeNoteText, MORE_TOOLS, noteAt, placementType, routingKey, svg, TEXT_CREATE_KINDS, TEXT_FIT_KINDS,
-  TIPPED, toolIcon, toolLabels, uid, type BuildMenu, type CanvasWithNodes, type CardConnection,
+  toolIcon, toolLabels, uid, type BuildMenu, type CanvasWithNodes, type CardConnection,
   type CardFields, type CardSeed, type Connection, type DragApp, type EditableEdge,
   type ElectronWindow, type ExplorerApp, type FragmentParser, type MenuItem, type Origin,
   type PinnedConnection, type Popover, type TrackPointer, type Viewport,

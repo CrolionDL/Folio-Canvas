@@ -111,7 +111,6 @@ class GifPlayer {
     const make = (label: string, icon: string, run: () => unknown): HTMLButtonElement => {
       const button = bar.createEl("button", { type: "button", cls: "folio-gif-button" });
       button.setAttribute("aria-label", label);
-      button.title = label;
       if (icon) this.ui.icon?.(button, icon);
       button.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -136,7 +135,6 @@ class GifPlayer {
     if (!this.bar || !this.playButton || !this.counter || !this.rateButton) return;
     const label = this.playing ? t("widget.pause") : t("widget.play");
     this.playButton.setAttribute("aria-label", label);
-    this.playButton.title = label;
     this.playButton.replaceChildren();
     this.ui.icon?.(this.playButton, this.playing ? "pause" : "play");
     this.playButton.setAttribute("aria-pressed", String(!this.playing));

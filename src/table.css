@@ -297,6 +297,3 @@
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
-
-/* The table's own name is for screen readers: no host tooltip over the whole table. Its buttons keep theirs. */
-.fc-table-card { --no-tooltip: true; }

@@ -31,6 +31,7 @@ import * as gestures from "./gestures.ts";
 import * as menus from "./menus.ts";
 import { mountMinimap } from "./minimap.ts";
 import { applyCanvasTheme, clearCanvasTheme } from "./theme-scope.ts";
+import { mountTooltips } from "../ui/tooltip.ts";
 import * as selection from "./selection.ts";
 import { formatCombo, resolveShortcuts } from "./shortcuts.ts";
 import * as sizing from "./sizing.ts";
@@ -118,7 +119,6 @@ class Board {
   declare resizeObs: ResizeObserver;
   /** Follows Obsidian switching between light and dark. */
   declare themeObs: MutationObserver;
-  declare tooltipEl?: HTMLDivElement | null;
   declare hideTooltip?: (() => void);
   declare resolvedFor?: Record<string, string>;
   declare resolvedShortcuts?: Map<string, string>;
@@ -244,7 +244,11 @@ class Board {
     this.searchInput = tools.searchInput;
     this.searchCounter = tools.searchCounter;
     this.searchResults = [];
-    this.mountTooltip();
+    this.hideTooltip = mountTooltips(host, {
+      signal: this.life.signal,
+      menu: () => this.popover?.el,
+      busy: () => this.penMode || this.connecting || !!this.placement,
+    });
     this.applyPreferences();
     for (const toolbar of [this.toolbar, this.viewTools, this.contextToolbar]) {
       this.bind(toolbar, "keydown", (e) => this.toolbarKeys(toolbar, e));
@@ -461,9 +465,6 @@ class Board {
   bind<K extends keyof HTMLElementEventMap>(el: EventTarget, type: K, fn: (event:HTMLElementEventMap[K])=>void, opts: AddEventListenerOptions = {}) {
     el.addEventListener(type, (fn as EventListener), { ...opts, signal: this.life.signal });
   }
-  mountTooltip() {
-    return toolbarModule.mountTooltip(this);
-  }
   mountToolbar() {
     return toolbarModule.mountToolbar(this);
   }
@@ -479,7 +480,7 @@ class Board {
     const entry = this.toolKeyButtons?.get(tool);
     if (!entry) return;
     const combo = this.shortcuts.get("tool-" + tool);
-    // The key shows in the button's tooltip (see mountTooltip).
+    // The key shows in the button's tooltip (see ui/tooltip.ts).
     if (combo) {
       entry.button.dataset.key = formatCombo(combo);
       entry.button.setAttribute("aria-keyshortcuts", combo.replace("Mod", "Meta"));

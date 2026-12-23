@@ -239,9 +239,6 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
     topic.setAttribute('role', 'group');
     topic.setAttribute('aria-label', (summary ? t("widget.summaryPrefix") : '') + (box.topic.text || t("widget.emptyTopic")));
     topic.setAttribute('aria-keyshortcuts', 'Tab Enter Delete Backspace F2 F10 ArrowLeft ArrowRight ArrowUp ArrowDown Escape');
-    topic.title = summary ? t("widget.summaryKeys")
-      : box.parent ? t("widget.topicKeys")
-      : t("widget.rootKeys");
     topicAppearance(topic, box, mm);
     const contents = element(topic, 'div', 'folio-map-topic-text', box.topic.text);
     let press: [number,number,boolean,boolean,boolean] | null;
@@ -335,7 +332,6 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
       label.style.top = `${frame.y + anchor.y}px`;
       label.style.height = `${frame.tab}px`;
       label.style.setProperty('--folio-boundary-color', color);
-      label.title = t("widget.doubleClickToEditBoundaryTitle");
       label.addEventListener('click', () => bindings.select(frame.first.topic.id, true));
       label.addEventListener('dblclick', (event) => {
         event.stopPropagation();

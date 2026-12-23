@@ -656,25 +656,27 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     element(drawer, 'p', 'folio-topic-selection', label);
     if (summaryOfTopic(mm, topic.id)) {
       const actions = element(drawer, 'div', 'folio-topic-commands');
-      button(actions, t("card.editSummary"), () => editTopic(topic.id));
+      button(actions, t("card.editSummary"), () => editTopic(topic.id)).dataset.key = 'F2';
       extraControls(drawer, mm, topic);
       return;
     }
     const actions = element(drawer, 'div', 'folio-topic-commands');
-    button(actions, t("card.editTopic"), () => editTopic(topic.id));
+    // The keys show in the buttons' hover tips; a topic itself has none.
+    button(actions, t("card.editTopic"), () => editTopic(topic.id)).dataset.key = 'F2';
     if (ctx.convergeTopics) button(actions, t("card.convergeInto"), startConverge, null, t("card.convergeHelp"));
-    button(actions, t("card.addChildTopic"), () => changeTopic(topic.id, 'add', t("card.newTopic"), { editNew: true }));
+    button(actions, t("card.addChildTopic"), () => changeTopic(topic.id, 'add', t("card.newTopic"), { editNew: true })).dataset.key = 'Tab';
     const match = findTopic(mm.root, topic.id);
     if (!match?.parent) {
       extraControls(drawer, mm, topic);
       return;
     }
-    button(actions, t("card.addSiblingTopic"), () => changeTopic(topic.id, 'sibling', t("card.newTopic"), { editNew: true }));
+    button(actions, t("card.addSiblingTopic"), () => changeTopic(topic.id, 'sibling', t("card.newTopic"), { editNew: true })).dataset.key = 'Enter';
     const remove = button(actions, t("card.deleteBranch"), () => {
       closeTools();
       changeTopic(topic.id, 'delete', undefined, { focus: true });
     }, null, t("card.deleteTopicAndItsBranches"));
     remove.dataset.danger = 'true';
+    remove.dataset.key = 'Delete';
     const candidates = [...topicRects.values()].filter((item) => item.topic.id !== match.parent?.id
       && !findTopic(match.topic, item.topic.id));
     const options = candidates.map((item) =>
@@ -1034,7 +1036,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     code.dataset.label = t("card.copied");
     code.type = 'button';
     code.setAttribute('aria-label', t("card.copyCode") + (color || ''));
-    code.title = t("card.copyColorCode");
+    code.dataset.fcTip = t("card.copyColorCode");
     armOnPress(code, () => copySwatch(code));
     const input = element(area, 'input', 'folio-swatch-input');
     input.type = 'color';
@@ -1055,7 +1057,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     ], () => pickSwatch());
     const bar = element(body, 'div', 'folio-swatch-bar');
     const label = element(bar, 'div', 'folio-swatch-name', shown);
-    label.title = shown;
+    label.dataset.fcTip = shown;
+    label.dataset.fcTipClipped = '';
     swatchButton(bar, 'folio-swatch-shuffle', t("card.randomColor"), [
       'M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22', 'm18 2 4 4-4 4',
       'M2 6h1.9c1.5 0 2.9.9 3.6 2.2', 'M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8', 'm18 14 4 4-4 4',
@@ -1106,7 +1109,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       const chip = control(element(grid, 'button', 'folio-swatch-chip'));
       chip.type = 'button';
       chip.style.backgroundColor = pick.hex;
-      chip.title = pick.name + ' ' + pick.hex;
+      chip.dataset.fcTip = pick.name + ' ' + pick.hex;
       chip.setAttribute('aria-label', pick.name);
       chip.setAttribute('aria-pressed', String(swatchColor(current.color) === pick.hex));
       chip.addEventListener('click', () => {
@@ -1422,7 +1425,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     grip.type = 'button';
     grip.hidden = true;
     grip.setAttribute('aria-label', t("card.dragParagraph"));
-    grip.title = t("card.dragHint");
+    grip.dataset.fcTip = t("card.dragHint");
     ctx.icon?.(grip, 'grip-vertical');
     let current = -1;
     let dragging = false;
@@ -2031,8 +2034,6 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         ctx.icon?.(command, icon);
         if (!command.querySelector('svg')) command.textContent = fallback;
         command.addEventListener('pointerdown', (event) => event.preventDefault());
-        // The board's tooltip shows the name and key (one tooltip, not the host's plus a title).
-        command.dataset.fcTip = '';
         command.dataset.key = `⌘ ${key}`;
         command.setAttribute('aria-keyshortcuts', `Control+${key} Meta+${key}`);
       }

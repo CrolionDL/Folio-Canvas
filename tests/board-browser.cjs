@@ -71,6 +71,14 @@ async function exerciseBoard() {
     return { id, x, y, width, height, type: "group", label };
   }
 
+  // Pictures and GIF frames are coded on other threads in real time, while the page's timers run on
+  // virtual time and pass at once: each step of a poll for them also does a little real work.
+  let spun = 0;
+  function codecStep() {
+    for (let i = 0; i < 3e6; i++) spun = (spun + Math.sqrt(i)) % 1e6;
+    return new Promise((resolve) => setTimeout(resolve, 10));
+  }
+
   function mount(data, options = {}) {
     const source = typeof data === "string" ? data : JSON.stringify(data, null, 2) + "\n";
     const host = document.getElementById("fixture");
@@ -1456,7 +1464,7 @@ async function exerciseBoard() {
       board.pickFile = async (accept) => { equal(accept, "image/*", "the dialog was not limited to pictures"); return new File([blob], "tall.png", { type: "image/png" }); };
       board.select(["p"]);
       hostBar("single").querySelector(`[aria-label="${ui("更改文件", "Change file")}"]`).click();
-      for (let i = 0; i < 100 && findNode("p").file === "Attachments/photo.png"; i++) await wait(10);
+      for (let i = 0; i < 100 && findNode("p").file === "Attachments/photo.png"; i++) await codecStep();
       const n = findNode("p");
       equal([n.file, n.width, n.height, n.folio.crop, n.folio.caption], ["Attachments/tall.png", 200, 430, undefined, "黄昏的剪影"], "the picture was not replaced in place");
       board.history(false);
@@ -1574,17 +1582,17 @@ async function exerciseBoard() {
       // GIF: a bar to pause, step and change speed; nothing is saved.
       const before = active.getDisk();
       let bar;
-      for (let i = 0; i < 150 && !(bar = frame("g").querySelector(".folio-gif-bar")); i++) await wait(10);
+      for (let i = 0; i < 150 && !(bar = frame("g").querySelector(".folio-gif-bar")); i++) await codecStep();
       check(bar, "the GIF got no player bar");
       board.select(["g"]);
       check(bar.offsetWidth > 0, "the bar does not show on a selected GIF");
       check(bar.querySelector(".folio-gif-count").textContent === ui("2 帧", "2 frames"), "frame count: " + bar.textContent);
       bar.querySelector(`[aria-label="${ui("暂停", "Pause")}"]`).click();
-      for (let i = 0; i < 100 && !/\d \/ 2/.test(bar.textContent); i++) await wait(10);
+      for (let i = 0; i < 100 && !/\d \/ 2/.test(bar.textContent); i++) await codecStep();
       equal(bar.dataset.state, "paused", "pause did not stop the GIF");
       const at = Number(bar.querySelector(".folio-gif-count").textContent.split(" / ")[0]);
       bar.querySelector(`[aria-label="${ui("下一帧", "Next frame")}"]`).click();
-      for (let i = 0; i < 100 && bar.querySelector(".folio-gif-count").textContent === `${at} / 2`; i++) await wait(10);
+      for (let i = 0; i < 100 && bar.querySelector(".folio-gif-count").textContent === `${at} / 2`; i++) await codecStep();
       equal(bar.querySelector(".folio-gif-count").textContent, `${at % 2 + 1} / 2`, "stepping did not move one frame");
       check(!frame("g").querySelector("canvas.folio-file-preview").hidden && frame("g").querySelector("img.folio-file-preview").hidden, "the frame is not drawn in the picture's place");
       bar.querySelector(".folio-gif-rate").click();
@@ -1601,27 +1609,42 @@ async function exerciseBoard() {
     }
   });
 
-  await scenario("settings keep accessible names without host hover labels across redraws", async () => {
+  await scenario("the settings use the canvas's hover tip: names for drawn choices, none for written ones or the preview", async () => {
     const pane = document.body.createDiv({cls:"fc-settings"});
-    const nav = pane.createDiv();
+    pane.style.cssText = "position:fixed;inset:0 auto auto 0;width:700px;height:640px;overflow:auto;background:white;z-index:200";
     const root = pane.createDiv();
-    const external = document.body.createEl("button",{attr:{"aria-label":"Canvas tool"}});
+    const life = new AbortController();
     const editor = window.folioModules.cardSettings.cardEditor(root,{settings:{cardDefaults:{},fontSize:16,canvasTheme:"system"}},()=>{});
-    const observer = window.folioModules.settingNames.watchSettingNames(pane,nav);
-    const name = el => document.getElementById(el.getAttribute("aria-labelledby"))?.textContent;
+    window.folioModules.tooltip.mountTooltips(pane, { signal: life.signal });
+    const over = el => el.dispatchEvent(new PointerEvent("pointerover",{bubbles:true,pointerType:"mouse"}));
+    const tip = el => { over(el); return pane.querySelector(".fc-tooltip")?.textContent ?? null; };
     try {
-      check(!root.querySelector("[aria-label],[title]"),"initial settings tooltip");
-      check(name(root.querySelector(".folio-bookmark")),"color name lost");
-      root.querySelector('.fc-kind-row [data-value="table"]').click();
-      await Promise.resolve();
-      check(!root.querySelector("[aria-label],[title]"),"table redraw tooltip");
-      const cell = root.querySelector('.fc-matrix [data-row="4"][data-col="3"]');
-      equal(name(cell),"4 × 3","matrix name");
-      cell.setAttribute("aria-label","Changed");
-      await Promise.resolve();
-      equal(name(cell),"Changed","changed accessible name");
-      equal(external.getAttribute("aria-label"),"Canvas tool","canvas tool changed");
-    } finally { observer.disconnect(); editor.dispose(); pane.remove(); external.remove(); }
+      equal(getComputedStyle(root.querySelector(".folio-bookmark")).getPropertyValue("--no-tooltip").trim(), "true", "a colour keeps the host's tip");
+      const color = root.querySelector(".folio-bookmark");
+      color.click();
+      const recent = root.querySelector(".folio-ribbon-recent .folio-bookmark");
+      over(recent);
+      await new Promise(done => setTimeout(done,460));
+      equal(pane.querySelector(".fc-tooltip")?.textContent, recent.getAttribute("aria-label"), "a recent colour, drawn without its name, has no tip");
+      equal(tip(root.querySelector(".folio-ribbon-strip .folio-bookmark")), null, "a colour repeats the name written on it");
+      const kind = root.querySelector('.fc-kind-row [data-value="table"]');
+      equal(tip(kind), null, "a written choice repeats its words");
+      kind.click();
+      equal(tip(root.querySelector('.fc-matrix [data-row="4"][data-col="3"]')), "4 × 3", "a redrawn choice has no tip");
+      // Obsidian draws the settings, then moves them to a window of their own.
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      try {
+        // Obsidian gives every window its element helpers.
+        for (const name of ["createEl","createDiv","createSpan"]) frame.contentWindow.Node.prototype[name] = Node.prototype[name];
+        frame.contentDocument.body.append(pane);
+        const cell = root.querySelector('.fc-matrix [data-row="5"][data-col="2"]');
+        over(cell);
+        await new Promise(done => setTimeout(done,460));
+        equal(pane.querySelector(".fc-tooltip")?.textContent, "5 × 2", "the settings lost their tips in another window");
+        document.body.append(pane);
+      } finally { frame.remove(); }
+      check(!root.querySelector("[title]") && getComputedStyle(root).getPropertyValue("--no-tooltip").trim() === "true", "a native or host tip is left in the settings");
+    } finally { life.abort(); editor.dispose(); pane.remove(); }
   });
 
   await scenario("settings rows wrap tiles and keep the background picker inside a narrow panel", () => {
@@ -2712,7 +2735,129 @@ async function exerciseBoard() {
     check(findNode("part") && findNode("map").folio.mm.root.children[0].children.length === 0, "undo did not take the map back out");
   });
 
-  await scenario("nothing on the canvas shows the host's black hover tip: cards, their controls, handles and lines", () => {
+  await scenario("one hover tip, in the canvas colours, names icon buttons and stays quiet where the words are written", async () => {
+    const { board, host } = mount({ nodes: [
+      note("n", 0, 0, "Plain"),
+      { id: "k", type: "text", x: 320, y: 0, width: 560, height: 260, text: "## A\n- [ ] x\n\n## B\n- [x] y", folio: { kind: "kanban" } },
+      { id: "c", type: "text", x: 0, y: 320, width: 640, height: 500, text: "", folio: { kind: "calendar", title: "Cal", anchor: "2026-12-01",
+        notes: [{ id: "s", date: "2026-12-08", text: "Hi" }, { id: "l", date: "2026-12-09", text: "A very long entry that cannot fit in one day cell" }] } },
+      { id: "t", type: "text", x: 700, y: 320, width: 300, height: 120, text: "| a | b |\n| --- | --- |\n| 1 | 2 |", folio: { kind: "table" } },
+      { id: "map", type: "text", x: 700, y: 500, width: 470, height: 220, text: "Root",
+        folio: { kind: "mindmap", ox: 70, oy: 105, mm: { layout: "right", root: { id: "root", text: "Root", children: [{ id: "a", text: "Alpha", children: [] }] } } } },
+    ], edges: [] });
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    const tips = () => [...document.querySelectorAll(".fc-tooltip, .tooltip")];
+    let last = null;
+    const over = (el, init = {}) => {
+      last?.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerType: "mouse", relatedTarget: el }));
+      last = el;
+      el.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse", ...init }));
+    };
+    const press = (el) => el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    // The suite shares one budget of virtual time: wait once, then the next tips follow at once.
+    const warm = async () => { over(document.body); over(text); await wait(460); };
+    // Moves on to a control while tips are warm; returns the words of its tip, or null.
+    const rest = (el) => {
+      over(text);
+      over(el);
+      check(tips().length <= 1, "more than one tip shows");
+      return tips()[0] ? [...tips()[0].children].map((part) => part.textContent) : null;
+    };
+    const tool = (zh, en, scope = host) => scope.querySelector('[aria-label="' + ui(zh, en) + '"]');
+
+    const text = tool("文本", "Note", host.querySelector(".fc-tools"));
+    const waiting = warm();
+    check(!tips().length, "the tip did not wait");
+    await waiting;
+    equal([...tips()[0].children].map((part) => part.textContent), [ui("文本", "Note"), "T"], "a tool's tip lacks its name or key");
+    const tip = tips()[0];
+    check(tip.matches(":popover-open") && host.contains(tip), "the tip is not in the top layer of its canvas");
+    const box = tip.getBoundingClientRect(), rail = host.querySelector(".fc-tools").getBoundingClientRect();
+    check(box.right <= rail.left && rail.left - box.right < 8, "the tip is not beside the toolbar");
+    const look = getComputedStyle(tip);
+    equal([look.backgroundColor, look.color], ["rgb(255, 255, 255)", "rgb(32, 32, 32)"], "the tip is not in the canvas colours");
+    // Moving on shows the next at once; a press puts it away until the pointer leaves.
+    const next = [...host.querySelectorAll(".fc-tools-create button")].find((el) => el !== text && el.offsetWidth);
+    over(next);
+    equal(tips().length, 1, "the next tip did not follow at once");
+    check(tips()[0].textContent.includes(next.getAttribute("aria-label")), "the tip kept the old name");
+    press(next);
+    over(next.firstElementChild);
+    await wait(460);
+    check(!tips().length, "a tip came back over a pressed button");
+    board.stopPlacement();
+    over(document.body);
+    over(text, { pointerType: "touch" });
+    await wait(460);
+    check(!tips().length, "a touch showed a tip");
+    await warm();
+
+    // Menus: drawn choices have names, written ones do not, and tools behind an open menu are quiet.
+    tool("背景", "Background", host.querySelector(".fc-view-tools")).click();
+    const panel = host.querySelector(".fc-tool-popover");
+    const options = [...panel.querySelectorAll(".fc-option")];
+    const written = options.find((el) => el.innerText.trim() === el.getAttribute("aria-label"));
+    check(written, "no written choice to check");
+    equal(rest(written), null, "a written choice repeats its words");
+    over(document.body);
+    over(text);
+    check(!tips().length, "a tool behind an open menu shows a tip");
+    key("Escape");
+    await warm();
+
+    // Cards follow the same rule: buttons without words, and text that is cut off.
+    board.select(["k"]);
+    equal(rest(frame("k").querySelector(".folio-kb-more")), [ui("列操作", "Column actions")], "a column's button has no tip");
+    board.select(["map"]);
+    equal(rest(frame("map").querySelector('[data-topic-id="a"]')), null, "a topic shows a tip");
+    equal(rest(frame("map").querySelector('[data-topic-id="a"] .folio-map-topic-text')), null, "a topic's text shows a tip");
+    const fold = frame("map").querySelector(".folio-map-toggle");
+    equal(rest(fold), null, "a hidden button shows a tip");
+    fold.style.display = "grid"; // As while its topic is hovered.
+    equal(rest(fold), [ui("折叠分支", "Collapse branch")], "a fold button has no tip");
+    equal(rest(host.querySelector(".fc-resize")), null, "a resize handle shows a tip");
+    board.setConnectionMode(true);
+    equal(rest(fold), null, "a card shows tips while connecting");
+    board.setConnectionMode(false);
+    const chips = [...frame("c").querySelectorAll(".folio-cal-chip")];
+    equal(rest(chips.find((el) => el.textContent === "Hi")), null, "an entry shown whole has a tip");
+    equal(rest(chips.find((el) => el.textContent.startsWith("A very"))), ["A very long entry that cannot fit in one day cell"], "a cut-off entry does not show its text");
+
+    const adder = frame("t").querySelector(".fc-table-add-row");
+    adder.hidden = false;
+    adder.style.display = "grid"; // As while the table's edge is hovered.
+    equal(rest(adder), [ui("在底部添加行", "Add row below")], "the table's add button has no tip");
+
+    // The cell bar is mounted on the body; its tips belong to the canvas all the same.
+    board.select(["t"]);
+    const cell = frame("t").querySelector("td");
+    const at = point(cell);
+    for (const type of ["pointerdown", "pointerup"]) cell.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, clientX: at.x, clientY: at.y }));
+    const bar = document.querySelector(".fc-cellbar");
+    check(bar, "the cell bar did not open");
+    await warm();
+    equal(rest(tool("粗体", "Bold", bar)), [ui("粗体", "Bold")], "a cell bar button has no tip");
+
+    // A dark canvas on a light Obsidian has a dark tip.
+    board.select([]);
+    host.dataset.folioMode = "dark";
+    host.style.setProperty("--background-primary", "#1e1e1e");
+    try {
+      rest(next);
+      equal(getComputedStyle(tips()[0]).backgroundColor, "rgb(30, 30, 30)", "the tip did not take the canvas theme");
+    } finally {
+      host.style.removeProperty("--background-primary");
+      host.dataset.folioMode = "light";
+    }
+    check(!host.querySelector("[title], svg title"), "a native tip is left on the canvas");
+    const native = [...document.querySelectorAll(".fc-view [aria-label], .fc-cellbar [aria-label]")]
+      .filter((el) => getComputedStyle(el).getPropertyValue("--no-tooltip").trim() !== "true");
+    check(!native.length, "Obsidian's own tip is still on: " + native[0]?.getAttribute("aria-label"));
+    board.destroy();
+    check(!tips().length, "closing the canvas left its tip");
+  });
+
+  await scenario("Obsidian's black hover tip is off all over the canvas: cards, their controls, handles and lines", () => {
     const { board, host } = mount({ nodes: [
       { ...group("col", 0, 0, 260, 200, "Container"), folio: { kind: "column" } },
       { id: "in", type: "text", text: "Inside", x: 12, y: 56, width: 236, height: 34, folio: { kind: "text" } },
@@ -2726,9 +2871,8 @@ async function exerciseBoard() {
       note("n", 700, 600, "- [ ] todo 📅 2026-12-22", { folio: { kind: "checklist" } }),
     ], edges: [{ id: "e", fromNode: "n", toNode: "c", fromSide: "left", toSide: "right", label: "line" }] });
     const world = host.querySelector(".fc-world");
-    const tipped = (el) => el.matches(".fc-tool-button, [data-fc-tip]");
     const shown = () => [...world.querySelectorAll("[aria-label]")]
-      .filter((el) => !tipped(el) && getComputedStyle(el).getPropertyValue("--no-tooltip").trim() !== "true")
+      .filter((el) => getComputedStyle(el).getPropertyValue("--no-tooltip").trim() !== "true")
       .map((el) => el.className + "=" + el.getAttribute("aria-label"));
     for (const ids of [[], ["map"], ["t"], ["k"], ["c"], ["col"], ["n"]]) {
       board.select(ids);
@@ -4566,6 +4710,9 @@ async function exerciseBoard() {
     const colors = [...pop().querySelectorAll(".folio-cal-color")];
     check(colors.length === 7 && colors.every(dot => dot.getAttribute("aria-label") && !dot.hasAttribute("title")
       && getComputedStyle(dot).getPropertyValue("--no-tooltip").trim() === "true"), "calendar swatches still trigger a native or host tooltip");
+    colors[1].dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+    await new Promise((done) => setTimeout(done, 460));
+    equal(host.querySelector(".fc-tooltip")?.textContent, colors[1].getAttribute("aria-label"), "a calendar colour has no tip");
     pop().querySelector('.folio-cal-color[data-value="3"]').click();
     pop().querySelector('button[data-value="high"]').click();
     pop().querySelector(".mod-cta").click();
@@ -5110,7 +5257,7 @@ async function exerciseBoard() {
   result.textContent = JSON.stringify({ passed, errors });
 }
 
-const modules = bundleSources({ settings: "./plugin/settings.ts", settingNames: "./plugin/settings-labels.ts", cardSettings: "./plugin/card-settings.ts", toolSettings: "./plugin/tool-settings.ts", i18n: "./i18n/index.ts", board: "./board/board.ts", view: "./plugin/canvas-view.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
+const modules = bundleSources({ settings: "./plugin/settings.ts", tooltip: "./ui/tooltip.ts", cardSettings: "./plugin/card-settings.ts", toolSettings: "./plugin/tool-settings.ts", i18n: "./i18n/index.ts", board: "./board/board.ts", view: "./plugin/canvas-view.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
 const css = ["board", "cards", "table"].map(name => fs.readFileSync(path.join(root, "src", name + ".css"), "utf8")).join("\n");
 const html = '<!doctype html><meta charset="utf-8"><style>' + css + `
 :root { --background-primary: #fff; --background-secondary: #f4f4f4; --background-modifier-border: #bec1cb;

@@ -37,7 +37,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   });
   const period = ui.el(head, "button", "folio-cal-period", mode === "month" ? monthLabel(anchor) : weekLabel(anchor));
   period.type = "button";
-  period.title = locked ? t("widget.navigationLocked") : t("widget.jumpToAMonth");
+  if (!locked) period.dataset.fcTip = t("widget.jumpToAMonth");
   period.disabled = locked;
   ui.armOnPress(period, () => jumpMonth(period));
   ui.el(head, "div", "folio-cal-spacer");
@@ -46,7 +46,6 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     const button = ui.el(nav, "button", "folio-cal-btn");
     button.type = "button";
     button.setAttribute("aria-label", label);
-    button.title = label;
     if (icon) ui.icon(button, icon);
     if (text) ui.el(button, "span", null, text);
     button.disabled = disabled;
@@ -110,7 +109,6 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
       const add = ui.el(top, "button", "folio-cal-add");
       add.type = "button";
       add.setAttribute("aria-label", t("widget.addEntry"));
-      add.title = t("widget.addEntry");
       ui.icon(add, "plus");
       ui.armOnPress(add, () => noteEditor(cell, { id: noteId(), date, text: "" }, true));
       cell.addEventListener("contextmenu", (event) => {
@@ -187,7 +185,8 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     }
     ui.el(el, "span", "folio-cal-chip-label", item.label);
     const rangeSuffix = item.endDate && item.endDate > item.date ? ` (${item.date} ~ ${item.endDate})` : "";
-    el.title = (item.task ? t("widget.task", { label: item.label }) : item.label) + rangeSuffix;
+    el.dataset.fcTipClipped = "";
+    el.dataset.fcTip = (item.task ? t("widget.task", { label: item.label }) : item.label) + rangeSuffix;
     el.addEventListener("dblclick", (event) => {
       if (!ui.selected()) return;
       event.stopPropagation();

@@ -75,6 +75,10 @@ Create an `工程/` folder in the test vault for desktop automation. Put read-on
 
 Each script creates its own temporary canvases and removes them afterwards. Scripts that send keyboard or pointer input need the test vault's window in front, so run them one at a time. `tools/verify-renames.cjs` renames files across a whole vault: run it only in an empty vault made for it. `tools/perf-renames-obsidian.cjs` times reference maintenance in the same kind of vault: it writes thousands of synthetic notes and canvases into one temporary folder, swaps the builds given with `--builds`, keeps the window in front and removes the folder afterwards. `tools/palette-board.cjs "/path/to/TestVault/Colors.canvas"` writes a canvas that shows every slot of the official colour scheme, each with a code to refer to it by; it leaves an existing canvas alone unless given `--force`.
 
+## Hover tips
+
+`src/ui/tooltip.ts` draws the only hover tip on the canvas and in the settings, in the menus' colours. Do not set a native `title`, and leave Obsidian's own tips off (`--no-tooltip`). Give an icon button an `aria-label`: it becomes the tip unless the same words are written on the button. This rule is the same in bars, menus, cards and settings. Put its key in `data-key`. Topics, lines, handles and other things that are not buttons have no tip. Use `data-fc-tip` for other words, or set it to `off` when the label only repeats what is written beside the button. Add `data-fc-tip-clipped` to show text only while it is cut off. Call `adoptTips` for a panel mounted outside the board.
+
 ## File format
 
 Canvas files follow [JSON Canvas](https://jsoncanvas.org). Folio Canvas keeps its own data in `folio` objects on nodes, edges and the file root, so Obsidian's built-in Canvas can still open the files. Fields from other plugins are kept as they are and not interpreted.

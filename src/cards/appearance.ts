@@ -308,6 +308,7 @@ function colorRibbon(parent: HTMLElement, role: string, { background, current, l
     chip.style.setProperty('--bookmark-edge', role === 'border' ? value : role === 'color' ? sample.accent : 'var(--background-modifier-border)');
     if (!compact) {
       element(chip, 'span', '', tone.label);
+      chip.dataset.fcTip = 'off'; // Its name is on it, its family on the tab above.
       chip.setAttribute('aria-pressed', String(selected === tone));
     }
     const enter = () => {

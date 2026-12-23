@@ -2,6 +2,7 @@ import { t } from "../../i18n/index.ts";
 import type { ViewWindow } from "../../types/host.ts";
 import { surfaceColors } from "../../ui/color-controls.ts";
 import { positionPopup, type PopupAnchor as MenuAnchor } from "../../ui/popup.ts";
+import { adoptTips } from "../../ui/tooltip.ts";
 import {
   cellHasMark, deleteColumns, deleteRows, gridFromClipboard, gridToHtml, gridToMarkdown, gridToTsv,
   pasteGrid, readTable, toggleCellMark, type FixedColumns,
@@ -25,7 +26,6 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
   const win = (doc.defaultView as ViewWindow);
   const { make, shell, viewport, table, initialFontSize, drawRows, measure, fit: fitSize } = tableSurface(host, node);
   const handle = make("div", "fc-table-drag");
-  handle.title = t("widget.dragTableCard");
   const addRow = makeAdder("row", t("widget.addRowBelow"), () => mutate(() => insertRow(model.grid.length)));
   const addColumn = makeAdder("column", t("widget.addColumnOnTheRight"), () => mutate(() => insertColumn(model.align.length)));
   shell.append(handle, addRow, addColumn);
@@ -190,6 +190,7 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       cellBar.setAttribute("aria-label", t("widget.cellFormatting"));
       cellBar.addEventListener("pointerdown", event => event.stopPropagation());
       doc.body.append(cellBar);
+      adoptTips(cellBar, host);
     }
     const range = getRange();
     cellBar.replaceChildren();
@@ -227,7 +228,7 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     cellBarButton(size, t("widget.decreaseFontSize"), "minus", () => step(-1), "−");
     const value = make("span", "fc-cellbar-value");
     value.textContent = String(fontSize);
-    value.title = t("widget.tableFontSize");
+    value.dataset.fcTip = t("widget.tableFontSize");
     size.append(value);
     cellBarButton(size, t("widget.increaseFontSize"), "plus", () => step(1), "+");
     const more = group();
@@ -683,6 +684,7 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     }
 
     doc.body.append(panel);
+    adoptTips(panel, host);
     doc.addEventListener("pointerdown", onOutsidePress, true);
     positionPopup(panel, anchor, { within: host.closest(".fc-view"), gap: anchor.getBoundingClientRect ? 6 : 0 });
     updateCellBar();

@@ -60,7 +60,7 @@ function optionStrip<Value extends string | number | boolean = string>(parent: E
     const button = el(strip, "button", "fc-option");
     button.type = "button";
     button.dataset.value = String(option.value ?? "");
-    button.setAttribute("aria-label", option.label); // Obsidian's tooltip; no title, or two show
+    button.setAttribute("aria-label", option.label); // Also its hover tip when no text is drawn (see tooltip.ts).
     if (option.art) option.art(button);
     if (option.text !== undefined) el(button, "span", "fc-option-text", option.text);
     if (option.style) Object.assign(button.style, option.style);
