@@ -2735,6 +2735,59 @@ async function exerciseBoard() {
     check(findNode("part") && findNode("map").folio.mm.root.children[0].children.length === 0, "undo did not take the map back out");
   });
 
+  await scenario("a container's body keeps its recorded height while hidden, shown again or restyled; only a resize refits it", async () => {
+    const body = "A body long enough to wrap onto a second line when its container is made narrow";
+    const Observer = window.ResizeObserver;
+    const reports = new Set();
+    window.ResizeObserver = class {
+      constructor(report) { this.report = report; this.seen = new Map(); reports.add(this); }
+      observe(el) { this.seen.set(el, null); }
+      unobserve(el) { this.seen.delete(el); }
+      disconnect() { reports.delete(this); }
+      deliver() { // As the browser does: on the first look, then only when the size has changed.
+        const news = [...this.seen].filter(([el, size]) => size !== el.offsetWidth + "x" + el.offsetHeight);
+        for (const [el] of news) this.seen.set(el, el.offsetWidth + "x" + el.offsetHeight);
+        if (news.length) this.report(news.map(([target]) => ({ target })), this);
+      }
+    };
+    try {
+    const { board, host, session } = mount({ nodes: [
+      { ...group("col", 0, 0, 420, 226, "Container"), folio: { kind: "column", description: body, descriptionHeight: 52 } },
+      { ...note("in", 12, 104, "Member"), width: 396, height: 60, folio: { kind: "text" } },
+    ], edges: [] });
+    const source = session.doc.source;
+// Headless virtual time draws no frames by itself, so size reports are delivered by hand.
+    const frames = async () => { await new Promise((done) => setTimeout(done, 20)); for (const observer of [...reports]) observer.deliver(); };
+    const text = () => frame("col").querySelector(".folio-column-text");
+    const kept = (when) => equal([findNode("col").folio.descriptionHeight, findNode("in").y, session.doc.source === source], [52, 104, true], when + " rewrote the container");
+    await frames();
+    check(text().offsetHeight > 0, "the body was not drawn");
+    kept("opening");
+    host.style.display = "none"; // Another tab is in front.
+    await frames();
+    kept("hiding the canvas");
+    host.style.removeProperty("display");
+    await frames();
+    kept("showing the canvas again");
+    const late = document.head.appendChild(document.createElement("style")); // The plugin's styles come and go in a reload.
+    late.textContent = ".folio-column-text { margin-inline: 40px; }";
+    await frames();
+    late.remove();
+    await frames();
+    kept("a change of styles");
+    // A drag paints the new width first; the container takes it when the pointer is let go.
+    frame("col").style.width = "180px";
+    await frames();
+    kept("a drag under way");
+    board.patch("col", { width: 180 });
+    await frames();
+    const { descriptionHeight } = findNode("col").folio;
+    const style = getComputedStyle(text().parentElement);
+    equal(descriptionHeight, Math.ceil(text().offsetHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)), "a narrower container did not refit its body");
+    check(descriptionHeight !== 52, "the resize changed nothing to check");
+    } finally { window.ResizeObserver = Observer; document.getElementById("fixture").style.removeProperty("display"); }
+  });
+
   await scenario("one hover tip, in the canvas colours, names icon buttons and stays quiet where the words are written", async () => {
     const { board, host } = mount({ nodes: [
       note("n", 0, 0, "Plain"),

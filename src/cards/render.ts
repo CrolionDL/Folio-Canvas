@@ -63,6 +63,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   let editTarget: HTMLElement | null = null;
   let columnBody: HTMLElement | null = null;
   let bodyWatch: ResizeObserver | null = null; // follows the container body's rendered height (see watchColumnBody)
+  let bodyWidth = initialNode.width; // the container's width its body band was last fitted at
   let bodyRefit = false; // the body was just saved: fit the band to its rendered text once
   let disposed = false;
   let interactions: AbortController | undefined;
@@ -2233,23 +2234,22 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     patchFolio({ descriptionHeight: height }, { history: false, layout: true });
   }
   /**
-   * The rendered body re-wraps when the container's width changes: fit the band then, and once
-   * after the body was saved. Opening a canvas writes nothing (the first report only notes the width).
+   * The rendered body re-wraps when the container's width changes: fit the band then, and once after
+   * the body's font was set. The container's own width decides, not the text's: that also changes when
+   * the tab is hidden or the styles arrive late, and opening or showing a canvas writes nothing.
    */
   function watchColumnBody() {
     if (!columnBody) return;
     const win = (columnBody.ownerDocument.defaultView as ViewWindow);
     const text = (columnBody.querySelector('.folio-column-text') as HTMLElement);
     if (!win?.ResizeObserver || !text) return;
-    let width: number;
     bodyWatch = new win.ResizeObserver(() => {
       if (editor || disposed || !text.isConnected) return;
-      const next = Math.round(text.offsetWidth);
-      const widened = width !== undefined && next !== width;
-      width = next;
-      if (!widened && !bodyRefit) return;
-      // The rendered markdown can arrive after the first report: wait until the text has height.
-      if (text.offsetHeight > 0) bodyRefit = false;
+      if (node.width === bodyWidth && !bodyRefit) return;
+      // Hidden, or its Markdown has not arrived: another report follows when it has a size.
+      if (!text.offsetWidth || !text.offsetHeight) return;
+      bodyWidth = node.width;
+      bodyRefit = false;
       fitColumnBody(measureColumnBody());
     });
     bodyWatch.observe(text);
@@ -2460,6 +2460,12 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       else if (cardKind(node) === 'calendar' && datedTaskSignature() !== taskSignature) redraw();
       else if (cardKind(node) === 'mindmap' && JSON.stringify(joins()) !== drawnJoins) redraw();
       else if (selectionChanged) paintSelection();
+      // A drag narrows the body on screen before the container takes the width: ask for a report again.
+      const text = node.width !== bodyWidth && columnBody?.querySelector('.folio-column-text');
+      if (text && bodyWatch) {
+        bodyWatch.unobserve(text);
+        bodyWatch.observe(text);
+      }
     },
     topicRect(id: string) {
       const rect = shownTopic(id);
