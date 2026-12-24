@@ -1,13 +1,14 @@
 import { t } from "../i18n/index.ts";
 import { locale } from "../i18n/index.ts";
 import { comparators, packToAspect, pushTogether, shuffle, stack } from "../layout/arrange.ts";
-import { columnContents } from "../layout/columns.ts";
+import { columnContents, layoutColumns } from "../layout/columns.ts";
 import { fitGroups, groupExclusions, groupMembers, withGroupExclusions } from "../layout/groups.ts";
-import type { CanvasNode, Point } from "../types/canvas.ts";
+import type { CanvasNode, Point, Rect } from "../types/canvas.ts";
 import { art } from "../ui/art.ts";
 import { optionStrip } from "../ui/controls.ts";
 import type { Board } from "./board.ts";
 import { extent } from "./common.ts";
+import { snapSize } from "./grid.ts";
 
 export function arrange(board: Board, distribute: boolean, axis: "x" | "y", fraction: number) {
   const size = axis === "x" ? "width" : "height";
@@ -88,20 +89,25 @@ export function arrangeBy(board: Board, command: string) {
   });
 }
 
+/** How a card gets to the grid: how far its corner moves, and the size it takes from there. */
+type GridFit = Point & Pick<Rect, "width" | "height">;
+
 /**
- * The cards whose corner lies off the grid, and how far each is from it. A group moves with what it holds and
+ * The cards with an edge off the grid, and how each gets to it. A group moves with what it holds and
  * a container with its cards; drawings stay on what they were drawn over. The grid is the one that is set,
  * whatever the zoom shows of it.
  */
-export function offGrid(board: Board): Map<string, Point> {
+export function offGrid(board: Board): Map<string, GridFit> {
   const inside = new Set([...columnContents(board.nodes).values()].flat().map(n => n.id));
   for (const n of board.nodes) if (n.type === "group") for (const id of groupMembers(board.nodes, n.id)) inside.add(id);
   const near = (value: number) => Math.round(value / board.gridSize) * board.gridSize - value;
-  const found = new Map<string, Point>();
+  const found = new Map<string, GridFit>();
   for (const n of board.nodes) {
     if (inside.has(n.id) || n.folio?.kind === "drawing") continue;
-    const by = { x: near(n.x), y: near(n.y) };
-    if (by.x || by.y) found.set(n.id, by);
+    const by = { x: near(n.x), y: near(n.y), ...snapSize(board, n, n) };
+    // A card as tall as its text stays so.
+    if (by.height !== n.height && board.textFits(n.id)) by.height = n.height;
+    if (by.x || by.y || by.width !== n.width || by.height !== n.height) found.set(n.id, by);
   }
   return found;
 }
@@ -109,7 +115,8 @@ export function offGrid(board: Board): Map<string, Point> {
 /** Every card of the board to its nearest grid point, as one undo step. */
 export function alignToGrid(board: Board) {
   const deltas: Map<string, Point> = new Map();
-  for (const [id, by] of offGrid(board)) for (const member of board.expanded([id])) if (!deltas.has(member)) deltas.set(member, by);
+  const fits = offGrid(board);
+  for (const [id, by] of fits) for (const member of board.expanded([id])) if (!deltas.has(member)) deltas.set(member, by);
   if (!deltas.size) return;
   const groups = board.nodes.filter(n => n.type === "group" && n.folio?.kind !== "column");
   const before = new Map(groups.map(n => [n.id, new Set(groupMembers(board.nodes, n.id))]));
@@ -117,7 +124,12 @@ export function alignToGrid(board: Board) {
     for (const n of draft.nodes) {
       const by = deltas.get(n.id);
       if (by) Object.assign(n, { x: n.x + by.x, y: n.y + by.y });
+      const fit = fits.get(n.id);
+      if (fit) Object.assign(n, { width: fit.width, height: fit.height });
     }
+    // A container brings its cards to its new width.
+    const widened = board.nodes.filter(n => n.type === "group" && fits.has(n.id) && fits.get(n.id)?.width !== n.width).map(n => n.id);
+    if (widened.length) layoutColumns(board.nodes, draft.nodes, new Set(widened), { resizeColumns: true });
     // A neighbour that comes to lie in a group by this does not join it.
     for (const [id, members] of before) {
       const joined = groupMembers(draft.nodes, id).filter(member => !members.has(member));

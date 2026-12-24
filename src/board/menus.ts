@@ -17,6 +17,7 @@ import {
   type EditableEdge, type MenuItem, type Origin, TEXT_CREATE_KINDS, allEdges, classic, creationTools,
   inks, isEdgeRoute, toolIcon, uid,
 } from "./common.ts";
+import { snapSize } from "./grid.ts";
 import { formatCombo } from "./shortcuts.ts";
 import { minCardSize, ownWidth } from "./sizing.ts";
 
@@ -41,9 +42,9 @@ export function batchColors(board: Board, el: HTMLElement) {
  * Right-click menus hold what the toolbars do not: view, clipboard, layers, links between cards,
  * conversions. Grouped, each item with its shortcut; an item with › opens its panel in place.
  */
-export function rightMenu(board: Board, origin: MouseEvent, { blank = false }: {blank?:boolean}) {
+export function rightMenu(board: Board, origin: PointerLike, { blank = false }: {blank?:boolean}) {
   const at = board.point(origin);
-  const edge = !blank && board.activeEdge && allEdges(board.data).find((item) => item.id === board.activeEdge);
+  const edge = !blank && board.edgesPicked()[0];
   const ids = blank ? [] : [...board.selected].filter((id) => board.items.has(id));
   const label = edge ? t("board.connectionMenu") : ids.length > 1 ? t("board.selectionMenu") : ids.length ? t("board.cardMenu") : t("board.canvasMenu");
   const spot = { clientX: origin.clientX, clientY: origin.clientY };
@@ -114,6 +115,7 @@ export function cardMenu(board: Board, id: string, at: Point) {
   const groupUnderCard = card && board.nodes
     .filter(n => n.type === "group" && n.folio?.kind !== "column" && contains(n, at.x, at.y))
     .sort((a, b) => a.width * a.height - b.width * b.height)[0];
+  const stroke = board.items.get(id)?.ctrl?.pickedStroke?.() ?? null;
   const enclosingGroup = board.groupChain(id).at(-1) ?? (groupUnderCard ? groupUnderCard.id : undefined);
   return [
     [
@@ -148,6 +150,9 @@ export function cardMenu(board: Board, id: string, at: Point) {
         { label: t("board.convertToTable"), icon: "fc-table", run: () => board.convertCard(id, "table") },
         { label: t("board.convertToMindMap"), icon: "fc-mindmap", run: () => board.convertCard(id, "mindmap") },
       ] : []),
+      ...(board.canSplitDrawing(id) ? [{
+        label: stroke === null ? t("board.splitDrawing") : t("board.splitStroke"), icon: "fc-split-strokes", run: () => board.splitDrawing(id, stroke),
+      }] : []),
       ...(kind === "table" ? [{ label: t("board.convertToNote"), icon: "fc-note", run: () => board.convertCard(id, "note") }] : []),
     ],
     [{ label: node.type === "group" ? t("board.deleteGroup") : t("board.deleteCard"), icon: "trash-2", key: "Delete", danger: true, run: () => board.remove() }],
@@ -163,6 +168,7 @@ export function selectionMenu(board: Board, ids: string[], spot: PointerLike) {
       { label: t("board.fitToContent"), icon: "fc-fit-content", key: board.menuKey("fit-content"), run: () => board.fitSelectedToContent() },
     ],
     [
+      ...(board.mergeableDrawings().length ? [{ label: t("board.mergeDrawings"), icon: "fc-merge-strokes", run: () => board.mergeDrawings() }] : []),
       { label: t("board.groupSelection"), icon: "fc-group", key: board.menuKey("group"), run: () => board.group() },
       { label: t("board.alignAndArrange"), icon: "layout-grid", more: true, disabled: count < 2, run: board.menuPanel(spot, t("board.arrange"), (el) => board.arrangePanel(el)) },
       { label: t("board.matchDimensions"), icon: "scaling", more: true, run: board.menuPanel(spot, t("board.matchDimensions"), (el) => board.geometryMenu(el, ids)) },
@@ -182,6 +188,7 @@ export function selectionMenu(board: Board, ids: string[], spot: PointerLike) {
 }
 
 export function edgeMenu(board: Board, edge: CanvasEdge, spot: PointerLike) {
+  const several = board.edgesPicked().length > 1;
   const route = edge.folio?.route || "curve";
   const routes: [EdgeRoute, string, string][] = [["straight", t("board.straightLine"), "fc-route-straight"], ["curve", t("board.curve"), "fc-route-curve"], ["elbow", t("board.elbow"), "fc-route-elbow"]];
   return [
@@ -194,8 +201,8 @@ export function edgeMenu(board: Board, edge: CanvasEdge, spot: PointerLike) {
         delete item.folio.bend;
       }),
     })),
-    [{ label: edge.label ? t("board.editLabel") : t("board.addLabel"), icon: "pencil", more: true, run: board.menuPanel(spot, t("board.editLabel"), (el) => board.edgeLabelMenu(el, edge)) }],
-    [{ label: t("board.deleteConnection"), icon: "trash-2", key: "Delete", danger: true, run: () => board.remove() }],
+    several ? [] : [{ label: edge.label ? t("board.editLabel") : t("board.addLabel"), icon: "pencil", more: true, run: board.menuPanel(spot, t("board.editLabel"), (el) => board.edgeLabelMenu(el, edge)) }],
+    [{ label: several ? t("board.deleteConnections") : t("board.deleteConnection"), icon: "trash-2", key: "Delete", danger: true, run: () => board.remove() }],
   ];
 }
 
@@ -224,6 +231,7 @@ export function addConnected(board: Board, id: string) {
   if (!node) return;
   const kind = TEXT_CREATE_KINDS.includes(board.prefs.doubleClick) ? board.prefs.doubleClick : "note";
   const fields = board.cardFields(kind);
+  Object.assign(fields, snapSize(board, fields, fields));
   const card = {
     id: uid(), ...fields,
     x: board.snap(Math.round(node.x + node.width + 80)),
@@ -388,22 +396,24 @@ export function contextCommands(board: Board): { mode: string, sections: (ToolCo
     label, icon: "trash-2", run: () => board.remove(), compact: true, danger: true,
   });
   const connect = { label: t("board.connection"), icon: "fc-connect", run: () => board.connectSelection() };
-  const edge = board.activeEdge && allEdges(board.data).find((item) => item.id === board.activeEdge);
+  const [edge, ...more] = board.edgesPicked();
   if (edge) {
     return {
       mode: "edge",
       sections: [[
         board.popupTool(t("board.connectionPath"), "spline", (el) => board.routeMenu(el)),
         board.popupTool(t("board.lineStyle"), "sliders-horizontal", (el) => board.styleMenu(el, edge)),
-        board.popupTool(t("board.editLabel"), "pencil", (el) => board.edgeLabelMenu(el, edge)),
-      ], [erase(t("board.deleteConnection"))]],
+        ...(more.length ? [] : [board.popupTool(t("board.editLabel"), "pencil", (el) => board.edgeLabelMenu(el, edge))]),
+      ], [erase(more.length ? t("board.deleteConnections") : t("board.deleteConnection"))]],
     };
   }
   if (board.selected.size > 1) {
     const count = board.selectionRoots().length;
+    const merge = board.mergeableDrawings().length ? [{ label: t("board.mergeDrawings"), icon: "fc-merge-strokes", run: () => board.mergeDrawings() }] : [];
     return {
       mode: "multiple",
       sections: [[
+        ...merge,
         board.popupTool(t("board.align"), "align-horizontal-justify-start", (el) => board.arrangeMenu(el, false), count < 2),
         board.popupTool(t("board.distribute"), "align-horizontal-distribute-center", (el) => board.arrangeMenu(el, true), count < 3),
         board.popupTool(t("board.arrange"), "layout-grid", el => board.arrangePanel(el), count < 2),
@@ -470,7 +480,7 @@ export function routeMenu(board: Board, el: HTMLElement) {
     delete edge.folio.manualBend;
     delete edge.folio.bend;
   };
-  const edge = allEdges(board.data).find((item) => item.id === board.activeEdge);
+  const [edge] = board.edgesPicked();
   optionStrip(el, {
     title: t("board.path"), field: "route", value: edge?.folio?.route || "", tiles: true,
     options: [["straight", t("board.straightLine")], ["curve", t("board.curve")], ["elbow", t("board.elbow")]]

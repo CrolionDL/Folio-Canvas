@@ -186,7 +186,9 @@ async function exercise(expectedPath, fixtures, requested) {
     function menu(action) {
       // The table's options open from its context menu, or Shift+F10 on the table.
       query(".fc-table-card").dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "F10", shiftKey: true }));
-      if (action) button(action, ".fc-table-menu button", document);
+      const insert = { "插入行": "rows", "插入列": "columns" }[action];
+      if (insert) query('.fc-table-menu [data-insert="' + insert + '"] .fc-table-menu-insert-run', document).click();
+      else if (action) button(action, ".fc-table-menu button", document);
     }
     function checkFit(context) {
       equal(node(id).height, Math.max(48, table().offsetHeight + 18), context + " 退出后高度未紧贴内容");
@@ -195,7 +197,7 @@ async function exercise(expectedPath, fixtures, requested) {
     function setFont(size) {
       const priorWidth = node(id).width;
       menu();
-      const field = query('.fc-table-menu input[type="number"]', document);
+      const field = query('.fc-table-menu [data-field="fontSize"]', document);
       value(field, size, "change");
       key("Escape", field, {}, false);
       check(!document.querySelector(".fc-table-menu"), "Esc 未关闭表格设置");

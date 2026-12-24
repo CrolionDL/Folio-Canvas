@@ -9,6 +9,7 @@ import { fitGroups, groupFrame } from "../layout/groups.ts";
 import type { CanvasNode, CardData, Point } from "../types/canvas.ts";
 import { cardIcons } from "../ui/icons.ts";
 import type { Board } from "./board.ts";
+import { snapSize, tableHeight } from "./grid.ts";
 import { type CardFields, type CardSeed, isTextKind, svg, toolIcon, uid } from "./common.ts";
 
 export function cardFields(board: Board, kind: string | CardSeed): CardFields {
@@ -185,7 +186,7 @@ function settleNewTable(board: Board, id: string) {
     // A sliver of overflow (a fraction of a pixel) widens the card by what it lacks.
     const overflow = viewport.scrollWidth - viewport.clientWidth;
     const fields: Partial<CanvasNode> = {};
-    if (height && height > item.node.height) fields.height = height;
+    if (height && height > item.node.height) fields.height = tableHeight(board, item.node, height);
     if (overflow > 0 && overflow <= 2 && !table.classList.contains("is-wrapped")) fields.width = item.node.width + overflow;
     if (Object.keys(fields).length) board.patch(id, fields, { history: false });
   };
@@ -207,6 +208,7 @@ export function insertCard(board: Board, n: CanvasNode, select: boolean, center?
   const isTable = n.folio?.kind === "table";
   // Wider than its cells' unwrapped width it never is; past the limit its cells wrap.
   if (isTable) Object.assign(n, measureTable(board.world, n, options.maxWidth ?? Math.max(n.width, MAX_FIT_WIDTH)));
+  Object.assign(n, snapSize(board, n, n));
   if (center) Object.assign(n, placementCorner(board, center, n));
   board.commit((d) => {
     (d.nodes ??= []).push(n);

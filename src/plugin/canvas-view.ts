@@ -165,7 +165,7 @@ class CanvasView extends FileView {
         this.languageTimer = window.setTimeout(redraw, 150);
         return;
       }
-      const { selected, activeEdge, camera, pendingViewport, searchInput, searchPanel } = board;
+      const { selected, activeEdge, pickedEdges, camera, pendingViewport, searchInput, searchPanel } = board;
       const selections = [...selected].map(id => [id, board.items.get(id)?.ctrl?.selectionState()] as const);
       const searchRange = [searchInput.selectionStart, searchInput.selectionEnd] as const;
       this.show();
@@ -174,7 +174,7 @@ class CanvasView extends FileView {
       next.pendingViewport = pendingViewport;
       next.camera = { ...camera };
       next.transform();
-      next.select(selected, activeEdge);
+      next.select(selected, activeEdge, pickedEdges);
       for (const [id, state] of selections) if (state) next.items.get(id)?.ctrl?.restoreSelection(state);
       if (!searchPanel.hidden) {
         next.searchPanel.hidden = false;

@@ -532,7 +532,9 @@ async function exercise(expectedPath, canonicalMixed, only) {
     function menu(label) {
       // The table's options open from its context menu, or Shift+F10 on the table.
       query(".fc-table-card").dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "F10", shiftKey: true }));
-      if (label) button(label, ".fc-table-menu button", document);
+      const insert = { "插入行": "rows", "插入列": "columns" }[label];
+      if (insert) query('.fc-table-menu [data-insert="' + insert + '"] .fc-table-menu-insert-run', document).click();
+      else if (label) button(label, ".fc-table-menu button", document);
     }
     function choose(row, col, mods) { return clickAt(point(cell(row, col)), mods); }
     function paste(value, target = document.activeElement) { return clipboard("paste", value, target).handled; }
@@ -589,7 +591,7 @@ async function exercise(expectedPath, canonicalMixed, only) {
       expect((nodes()[0].folio.fontSize ?? 13) === 13, "卡片变宽时字号改变");
       for (const fontSize of [24, 10, 64]) {
         menu();
-        const field = query('.fc-table-menu input[type="number"]', document);
+        const field = query('.fc-table-menu [data-field="fontSize"]', document);
         field.value = String(fontSize);
         field.dispatchEvent(new Event("change", { bubbles: true }));
         equal(nodes()[0].folio.fontSize, fontSize, "菜单字号未生效");
@@ -613,10 +615,12 @@ async function exercise(expectedPath, canonicalMixed, only) {
       const pickedBefore = frame(nodes()[0].id).classList.contains("is-picked");
       const hit = choose(0, 1, { metaKey: true });
       const pickedAfter = frame(nodes()[0].id).classList.contains("is-picked");
-      equal(range(), ["0,1", "1,1", "2,1"], "⌘单击没有选整列（选中 " + pickedBefore + "→" + pickedAfter + "，命中 " +
+      equal(range(), ["0,0", "1,0", "1,1"], "⌘单击没有把单元格移出选区（选中 " + pickedBefore + "→" + pickedAfter + "，命中 " +
         (hit?.className || hit?.tagName) + "）");
       drag(point(cell(1, 1)), point(cell(2, 0)), { shiftKey: true });
-      equal(range(), ["0,0", "0,1", "1,0", "1,1", "2,0", "2,1"], "Shift 拖动没有扩展选区");
+      equal(range(), ["0,0", "1,0", "1,1", "2,0", "2,1"], "Shift 拖动没有扩展选区");
+      choose(0, 1, { metaKey: true });
+      equal(range(), ["0,0", "0,1", "1,0", "1,1", "2,0", "2,1"], "⌘单击没有加选单元格");
       clickAt(blankPoint());
       equal(range(), [], "取消选中卡片未清空格子选区");
       await saved(file);
@@ -635,8 +639,8 @@ async function exercise(expectedPath, canonicalMixed, only) {
       expect(!context.defaultPrevented && !document.querySelector(".fc-table-menu"), "输入框右键被表格劫持");
       key("Escape");
       table().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }));
-      expect(document.querySelector(".fc-table-menu"), "表格空白处右键无菜单");
-      key("Escape", {}, query(".fc-table-menu button", document));
+      expect(document.querySelector(".fc-context-menu"), "表格空白处右键没有卡片菜单");
+      view.board.closeToolMenus();
       choose(1, 1);
       choose(2, 1, { shiftKey: true });
       menu();
@@ -647,6 +651,8 @@ async function exercise(expectedPath, canonicalMixed, only) {
       menu("居右");
       choose(0, 0);
       menu("插入列");
+      // The new column is picked now: the row goes in under the first one again.
+      choose(0, 0);
       menu("插入行");
       choose(1, 1);
       menu("删除选中行");

@@ -34,7 +34,7 @@ import {
 import { addDays, calendarPatch, calendarTasks, isISO, setTaskDate, taskDatePattern, taskLines, tasksOf, todayISO, toggleTaskLine } from "./calendar/model.ts";
 import { renderCalendar } from "./calendar/view.ts";
 import { markdown, navigateFile, renderFile, renderGroup, renderLink, renderText } from "./content.ts";
-import { renderDrawing } from "./drawing.ts";
+import { renderDrawing, restyleStrokes, strokeLook, strokesAt } from "./drawing.ts";
 import { renderKanban } from "./kanban/view.ts";
 import { createLiveEditor, hasMarkdownSyntax } from "./live-editor.ts";
 import {
@@ -73,6 +73,10 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   }
   let tools: {type:string, panel:HTMLElement, anchor:HTMLElement, life:AbortController, resize:ResizeObserver, reposition:(fresh?:boolean)=>void} | null = null;
   let table: ReturnType<CardContext["renderTable"]> | null = null;
+  /** The picked stroke of a drawing, by its place among the strokes. */
+  let pickedStroke: number | null = null;
+  let strokeCount = Array.isArray(node.folio?.strokes) ? node.folio.strokes.length : 0;
+  let strokePress: Point | null = null;
   let applying = false;
   let media: CardMedia = {};
   let gif: GifPlayer | null = null;
@@ -127,12 +131,13 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     else focusBoard();
   }
 
-  function editTopic(id: string, selectAll = false) {
+  /** `fresh`: the topic was just added, so Escape on a blank one brings its placeholder back. */
+  function editTopic(id: string, selectAll = false, fresh = false) {
     const current = topicRects.get(id);
     if (!current) return false;
     selectTopic(id);
     return startEditor(current.contents, current.topic.text, t("card.editMindMapTopic"),
-      (text) => changeTopic(id, 'text', text), { topicId: id, selectAll, onInput: () => {
+      (text) => changeTopic(id, 'text', text), { topicId: id, selectAll, fresh, onInput: () => {
         // The topic is as large as what is typed so far; a line just begun counts too.
         const mm = readMindmap(node.folio);
         const body = current.el.parentElement;
@@ -157,7 +162,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       selectedTopic = id;
     }
     patch(mindmapPatch(node, mm, next, joins()));
-    if (editNew) editTopic(selectedTopic, true);
+    if (editNew) editTopic(selectedTopic, true, true);
     else if (focus) focusTopic(selectedTopic);
   }
 
@@ -470,7 +475,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (!added) return;
     closeTools();
     patch(mindmapPatch(node, mm, added.mm, joins()));
-    if (kind === 'summary') editTopic(added.id, true);
+    if (kind === 'summary') editTopic(added.id, true, true);
     else focusTopic(id);
   }
 
@@ -1141,10 +1146,16 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     return name;
   }
 
-  function changeLook(look: import("../types/canvas.ts").CardKind) {
-    if (look === cardKind(node)) return;
+  function changeLook(look: "note" | "text") {
+    const from = cardKind(node);
+    if (look === from) return;
     const folio = { ...node.folio, kind: look };
-    delete folio.border;
+    // The text stays where it is: the card keeps the space around its text it had in the first look.
+    const inset = folio.inset ?? (from === 'text' ? 'text' : 'note');
+    if (inset === look) delete folio.inset;
+    else folio.inset = inset;
+    // A border chosen by hand stays, except on a card made frameless; a card is not left without one.
+    if ((look === 'text' && inset !== 'text') || folio.border === 'none') delete folio.border;
     if (look === 'text') folio.markdown = true;
     return patch({ folio });
   }
@@ -1334,7 +1345,13 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     } else if (kind === 'table') {
       toolsForCard.push(...(table?.getTools() || []));
     } else if (kind === 'drawing') {
-      toolsForCard.push({ label: t("card.continueDrawing"), icon: 'pen-line', run: () => ctx.keepDrawing?.() });
+      toolsForCard.push(
+        { label: t("card.continueDrawing"), icon: 'pen-line', run: () => ctx.keepDrawing?.() },
+        { label: t("card.strokeStyle"), icon: 'pen', popup: true, run: (anchor) => showTools('stroke', t("card.strokeStyle"), anchor, strokeSettings) },
+      );
+      if (ctx.canSplitDrawing?.()) toolsForCard.push({
+        label: pickedStroke === null ? t("board.splitDrawing") : t("board.splitStroke"), icon: 'fc-split-strokes', run: () => ctx.splitDrawing?.(pickedStroke),
+      });
     } else if (kind === 'kanban') {
       toolsForCard.push({ label: t("card.addColumn"), icon: 'columns-3', run: () => (card?.querySelector('.folio-kb-addcol') as HTMLButtonElement)?.click() });
     } else if (kind === 'calendar') {
@@ -1406,6 +1423,47 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     return toolsForCard;
   }
 
+  /** Pen, width and colour of the picked stroke, or of the whole drawing. */
+  function strokeSettings(drawer: HTMLElement) {
+    element(drawer, 'p', 'folio-topic-selection', pickedStroke === null ? t("card.allStrokes") : t("card.pickedStroke"));
+    const look = strokeLook(node, pickedStroke === null ? null : new Set([pickedStroke]));
+    const apply = (change: Parameters<typeof restyleStrokes>[2]) => {
+      const fields = restyleStrokes(node, pickedStroke === null ? null : new Set([pickedStroke]), change);
+      return !fields || patch(fields);
+    };
+    optionStrip(drawer, {
+      title: t("card.pen"), field: 'strokePen', value: look?.highlight ?? undefined, tiles: true,
+      options: [[false, t("board.fountainPen"), 'pen'] as const, [true, t("board.highlighter"), 'highlighter'] as const]
+        .map(([value, label, icon]) => ({ value, label, text: label, art: (el: HTMLElement) => ctx.icon?.(el, icon) })),
+      onChange: (highlight) => apply({ highlight: Boolean(highlight) }),
+    });
+    optionStrip(drawer, {
+      title: t("board.penWidth"), field: 'strokeWidth', value: look?.width ?? undefined,
+      options: [2, 4, 8, 16].map((size) => ({ value: size, label: t("board.penSize", { size }), art: art.dot(size) })),
+      onChange: (width) => apply({ width: Number(width) }),
+    });
+    surfaceColors(drawer, t("board.inkColor"), look ? look.color ?? 'mixed' : '', (color) => apply({ color: color || '' }), { empty: t("board.themeInk") });
+  }
+
+  function paintStrokes() {
+    for (const path of card?.querySelectorAll<SVGElement>('.folio-card-body > svg > [data-stroke]') ?? [])
+      path.classList.toggle('is-picked', pickedStroke !== null && path.dataset.stroke === String(pickedStroke));
+  }
+
+  /** Picks the stroke under the pointer for the stroke panel, or none. */
+  function pickStroke(event: MouseEvent) {
+    const rect = card.querySelector('.folio-card-body > svg')?.getBoundingClientRect();
+    if (!rect?.width || !rect.height) return;
+    const zoom = ctx.zoom?.() || 1;
+    const at = { x: node.x + (event.clientX - rect.left) / rect.width * node.width, y: node.y + (event.clientY - rect.top) / rect.height * node.height };
+    const next = strokesAt(node, at, 6 / zoom).at(-1) ?? null;
+    if (next === pickedStroke) return;
+    pickedStroke = next;
+    closeTools();
+    paintStrokes();
+    ctx.onToolsChange?.();
+  }
+
   function paintSelection() {
     if (!card) return;
     card.dataset.selected = String(Boolean(ctx.selected));
@@ -1414,6 +1472,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       editTarget.firstChild.textContent = ctx.selected ? LABELS()[kind] : '';
     }
     if (kind === 'mindmap') paintTopics();
+    if (kind === 'drawing') paintStrokes();
   }
 
   /**
@@ -1729,6 +1788,10 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     card = element(host, 'div', `folio-card folio-card-${safeKind}`);
     mountScrollThumb(card);
     card.dataset.kind = safeKind;
+    if (kind === 'text' || kind === 'note') {
+      const { inset } = node.folio ?? {};
+      if (inset === 'text' || inset === 'note') card.dataset.inset = inset;
+    }
     // A card inside a container answers its first press through the container, whatever it holds
     // (a table's cells, a map's topics, a link): the press picks and drags the container.
     inertUntilSelected(card, () => Boolean(ctx.pressGoesOuter?.()));
@@ -1773,6 +1836,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       table = ctx.renderTable(body, node, ctx);
     } else if (kind === 'drawing') {
       renderDrawing(body, node);
+      if (pickedStroke !== null && !body.querySelector(`[data-stroke="${pickedStroke}"]`)) pickedStroke = null;
+      paintStrokes();
     } else if (kind === 'group' || kind === 'column') {
       editTarget = renderGroup(card, body, node, ctx, kind);
       if (kind === 'column') {
@@ -1873,6 +1938,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         const extra = Math.ceil(body.scrollHeight - body.clientHeight);
         if (extra > 1) {
           active.grew = true;
+          active.mark ??= ctx.historyMark?.();
           ctx.grow?.(node.height + extra);
         }
       };
@@ -2118,7 +2184,9 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       if (event.key === 'Escape' || confirm) {
         event.preventDefault();
         event.stopPropagation();
-        finishFromInput(event.key !== 'Escape');
+        // Escape ends the edit and keeps the text, as a press outside does (undo takes it back). A path or an
+        // address half typed is dropped, and a new topic left blank keeps its placeholder.
+        finishFromInput(confirm || !(options.reference || (options.fresh && isBlankText(input.value))));
         return;
       }
       // The live editor's keydown listener runs before its keymap, so typing passes on to it here
@@ -2280,10 +2348,10 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (!EDITABLE.has(kind) || !editTarget) return false;
     const field = kind === 'group' || kind === 'column' ? 'label' : 'text';
     return startEditor(editTarget, string(node[field]), t("card.edit", { kind: LABELS()[kind] }),
-      (text, formatted) => patch({
+      (text, formatted, base) => patch({
         [field]: text,
         ...(kind === 'text' && formatted && !node.folio?.markdown ? { folio: { ...node.folio, markdown: true } } : {}),
-      }), { singleLine: field === 'label', toolbar: CONVERTIBLE_TEXT.has(kind) });
+      }, base === undefined ? undefined : { base }), { singleLine: field === 'label', toolbar: CONVERTIBLE_TEXT.has(kind) });
   }
 
   function finish(save = true) {
@@ -2303,7 +2371,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     // Text typed into live preview was seen rendered; keep rendering it after editing.
     const formatted = active.formatted || Boolean(active.live && hasMarkdownSyntax(value));
     const changed = save && active.source !== value;
-    if (changed) active.save(value, formatted);
+    const { mark } = active;
+    if (changed) active.save(value, formatted, mark && ctx.historyMark?.().depth === mark.depth ? mark.source : undefined);
     active.options.onFinish?.();
     if (connected) redraw();
     ctx.onToolsChange?.();
@@ -2313,11 +2382,14 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       window.setTimeout(() => { if (!disposed) ctx.removeIfBlank?.(); }, 0);
     // Otherwise its height settles on the rendered text: a card that was as tall as its text (or
     // grew with it) follows it both ways, one with blank kept under its text only grows.
-    else if (text && (changed || active.grew)) ctx.settleText?.(Boolean(active.fitted || active.grew));
+    else if (text && (changed || active.grew)) ctx.settleText?.(Boolean(active.fitted || active.grew), Boolean(active.grew));
     return true;
   }
 
   function onClick(event: MouseEvent) {
+    // On a drawing already picked, a click picks one of its strokes.
+    if (strokePress && ctx.selected && Math.hypot(event.clientX - strokePress.x, event.clientY - strokePress.y) < 4) pickStroke(event);
+    strokePress = null;
     // A click on a picked map's open space leaves its topics: the card itself is picked again.
     if (cardKind(node) === 'mindmap' && ctx.selected && selectedTopic && !editor &&
         !(event.target as Element).closest?.('[data-topic-id], button, textarea, input, [contenteditable="true"]')) {
@@ -2350,6 +2422,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   }
 
   function onPointerDown(event: PointerEvent) {
+    strokePress = cardKind(node) === 'drawing' && ctx.selected && (ctx.selectionSize?.() ?? 1) === 1 && event.button === 0
+      && !event.shiftKey && !event.metaKey && !event.ctrlKey ? { x: event.clientX, y: event.clientY } : null;
     if ((event.target as HTMLElement).closest('.folio-card-rendered a, .folio-card-rendered button, .folio-card-rendered input')) {
       event.stopPropagation();
     }
@@ -2421,7 +2495,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     },
     finish: () => table ? table.finish() : finish(),
     syncSelection: () => table?.syncSelection(),
-    handleCopy: (e: ClipboardEvent, cut: boolean) => copyTopics(e, cut) || (!cut && Boolean(table?.handleCopy(e))),
+    handleCopy: (e: ClipboardEvent, cut: boolean) => copyTopics(e, cut) || Boolean(table?.handleCopy(e, cut)),
     handlePaste: (e: ClipboardEvent, bundle: boolean) => pasteTopics(e, bundle) || (!bundle && Boolean(table?.handlePaste(e))),
     getTools,
     previewInk(color: string|null) {
@@ -2434,9 +2508,10 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     },
     closeTools,
     isEditing: () => Boolean(editor || widgetState.editing || table?.isEditing()),
+    pickedStroke: () => pickedStroke,
     selectionState: () => ({ topics: topicSelection(), cells: table?.getSelection() }),
     restoreSelection(state: { topics: string[], cells?: ReturnType<NonNullable<typeof table>["getSelection"]> }) {
-      if (state.cells) table?.setSelection(state.cells.anchor, state.cells.focus);
+      if (state.cells) table?.setSelection(state.cells.anchor, state.cells.focus, state.cells.others);
       if (state.topics.length) {
         selectedTopic = state.topics[0];
         pickedTopics = new Set(state.topics.slice(1));
@@ -2454,7 +2529,11 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       if (!selected && selectionChanged) {
         selectedTopic = null;
         pickedTopics = new Set();
+        pickedStroke = null;
       }
+      // Undo or an eraser can change which strokes there are: the index would name another one.
+      if (Array.isArray(node.folio?.strokes) && node.folio.strokes.length !== strokeCount) pickedStroke = null;
+      strokeCount = Array.isArray(node.folio?.strokes) ? node.folio.strokes.length : 0;
       if (selectionChanged || (changed && !applying)) closeTools();
       if (changed) redraw();
       else if (cardKind(node) === 'calendar' && datedTaskSignature() !== taskSignature) redraw();

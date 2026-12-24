@@ -1,12 +1,14 @@
+import { Notice } from "obsidian";
 import { styleNewCard } from "../cards/defaults.ts";
 import { t } from "../i18n/index.ts";
-import { appendStroke, drawingText, nearDrawing, newDrawing, setStroke, strokesAt } from "../cards/drawing.ts";
-import { fitGroups } from "../layout/groups.ts";
-import type { CanvasNode } from "../types/canvas.ts";
+import { appendStroke, drawingText, HIGHLIGHT_WIDTH, mergeStrokes, nearDrawing, newDrawing, plainInk, setStroke, splitStrokes, strokeCount, strokesAt } from "../cards/drawing.ts";
+import { fitGroups, groupExclusions, withGroupExclusions } from "../layout/groups.ts";
+import type { CanvasEdge, CanvasNode } from "../types/canvas.ts";
 import { art } from "../ui/art.ts";
 import { classicColor, surfaceColors } from "../ui/color-controls.ts";
 import { optionStrip } from "../ui/controls.ts";
 import type { Board } from "./board.ts";
+import { inColumn } from "./grid.ts";
 import { type TrackPointer, JOIN_DISTANCE, clamp, svg, uid } from "./common.ts";
 
 export function mountPenDock(board: Board) {
@@ -117,8 +119,8 @@ export function drawPointerDown(board: Board, e: PointerEvent) {
   }
   const highlight = board.pen.mode === "highlight";
   const stroke: import("../types/canvas.ts").PenStroke = {
-    points: [], width: board.pen.width * (highlight ? 3 : 1),
-    color: board.pen.color || (highlight ? "#e6aa25" : "currentColor"), highlight,
+    points: [], width: board.pen.width * (highlight ? HIGHLIGHT_WIDTH : 1),
+    color: board.pen.color || plainInk(highlight), highlight,
   };
   const path = svg(board.dom, "path", { class: "fc-pen-live" });
   const sample: TrackPointer = event => {
@@ -157,6 +159,75 @@ export function drawPointerDown(board: Board, e: PointerEvent) {
   board.connectionLayer.append(path);
   const cancel = board.endGesture;
   board.endGesture = () => { path.remove(); cancel?.(); };
+}
+
+/** Whether a drawing can come apart: it has several strokes, and no container that would stretch each to its width. */
+export function canSplitDrawing(board: Board, id: string) {
+  const node = board.nodes.find((n) => n.id === id);
+  return node?.folio?.kind === "drawing" && strokeCount(node) > 1 && !inColumn(board, id);
+}
+
+/**
+ * Each stroke of a drawing as a card of its own, or only the one at `picked` taken out of it. Nothing moves; the
+ * first part keeps the card, with its lines. One undo step.
+ */
+export function splitDrawing(board: Board, id: string, picked: number | null) {
+  const source = board.nodes.find((n) => n.id === id);
+  const parts = source && canSplitDrawing(board, id) ? splitStrokes(source, picked) : null;
+  if (!source || !parts) return false;
+  const ids = parts.map((_, index) => index ? uid() : id);
+  const done = board.commitNodes((d) => {
+    const at = d.nodes.findIndex((n) => n.id === id);
+    if (at < 0) return false;
+    const node = d.nodes[at];
+    d.nodes.splice(at, 1, ...parts.map((part, index) => index ? { ...structuredClone(node), ...part, id: ids[index] } : Object.assign(node, part)));
+    // A group the drawing was kept out of does not take its parts in.
+    d.nodes.forEach((group, index) => {
+      const out = groupExclusions(group);
+      if (group.type === "group" && out.includes(id)) d.nodes[index] = withGroupExclusions(group, [...out, ...ids.slice(1)]);
+    });
+    fitGroups(board.nodes, d.nodes, new Set(ids));
+  });
+  if (!done) return false;
+  // With all of them picked, dragging one would still move the rest.
+  board.select(picked === null ? [] : [ids[1]]);
+  if (picked === null) new Notice(t("board.drawingSplit", { count: ids.length }));
+  return true;
+}
+
+/** The picked cards when they can become one drawing: two or more, all drawings, none in a container. */
+export function mergeableDrawings(board: Board) {
+  const nodes = board.nodes.filter((n) => board.selected.has(n.id));
+  return nodes.length > 1 && nodes.every((n) => n.folio?.kind === "drawing" && Array.isArray(n.folio.strokes) && !inColumn(board, n.id)) ? nodes : [];
+}
+
+/**
+ * The picked drawings as one card, nothing moved: the lowest card stays, now as high as the topmost was. Lines to
+ * the others go to it; lines between them go. One undo step.
+ */
+export function mergeDrawings(board: Board) {
+  const nodes = mergeableDrawings(board);
+  if (!nodes.length) return false;
+  const [{ id }] = nodes;
+  const ids = new Set(nodes.map((n) => n.id));
+  const fields = mergeStrokes(nodes);
+  const done = board.commitNodes((d) => {
+    const node = d.nodes.find((n) => n.id === id);
+    if (!node) return false;
+    const top = d.nodes.findLastIndex((n) => ids.has(n.id));
+    d.nodes[top] = Object.assign(node, fields);
+    d.nodes = d.nodes.filter((n, index) => index === top || !ids.has(n.id));
+    const outside = (edge: CanvasEdge) => !(ids.has(edge.fromNode) && ids.has(edge.toNode));
+    if (d.edges) d.edges = d.edges.filter(outside);
+    if (d.folio?.lines) d.folio.lines = d.folio.lines.filter(outside);
+    for (const edge of [...(d.edges || []), ...(d.folio?.lines || [])]) {
+      if (ids.has(edge.fromNode)) edge.fromNode = id;
+      if (ids.has(edge.toNode)) edge.toNode = id;
+    }
+    fitGroups(board.nodes, d.nodes, new Set([id]));
+  });
+  if (done) board.select([id]);
+  return done;
 }
 
 export function eraseDrawings(board: Board, e: PointerEvent) {

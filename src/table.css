@@ -216,6 +216,35 @@
 
 .fc-table-menu input[type="number"] { width: 68px; }
 
+/* 插入 [1] 行: looks and answers like the other items, with a number set into it. */
+.fc-table-menu-insert { position: relative; display: flex; align-items: center; gap: 6px; height: 29px; padding: 0 8px; border-radius: 5px; }
+.fc-table-menu-insert > span { position: relative; display: inline-flex; align-items: center; gap: 8px; }
+.fc-table-menu-insert > span:not(.fc-table-menu-count) { pointer-events: none; }
+.fc-table-menu button.fc-table-menu-insert-run {
+  position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit;
+  background: transparent; box-shadow: none; cursor: pointer;
+}
+.fc-table-menu button.fc-table-menu-insert-run:is(:hover, :focus-visible) { background: var(--fc-ui-hover); }
+.fc-table-menu-insert-run:is(:hover, :focus-visible) ~ span:not(.fc-table-menu-count) { color: var(--fc-ui-accent); }
+.fc-table-menu-insert > .fc-table-menu-count {
+  gap: 0; height: 21px; overflow: hidden; border-radius: 5px; background: var(--background-primary, #fff);
+  box-shadow: inset 0 0 0 1px var(--background-modifier-border, #d9dbe1);
+}
+.fc-table-menu-count:focus-within { box-shadow: inset 0 0 0 1px var(--interactive-accent, #6454a6); }
+.fc-table-menu .fc-table-menu-count input[type="number"] {
+  appearance: textfield; width: 26px; height: 100%; min-height: 0; padding: 0 0 0 4px; border: 0; background: transparent; box-shadow: none;
+  color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: center;
+}
+.fc-table-menu-count input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.fc-table-menu-steps { display: flex; flex-direction: column; width: 15px; height: 100%; }
+.fc-table-menu .fc-table-menu-steps button {
+  display: grid; place-items: center; flex: 1; width: 100%; height: auto; min-height: 0; padding: 0; border: 0; border-radius: 0;
+  background: transparent; box-shadow: none; color: var(--text-muted, #6b6d76); cursor: pointer;
+}
+.fc-table-menu .fc-table-menu-steps button:hover:not(:disabled) { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.fc-table-menu .fc-table-menu-steps button:disabled { opacity: .35; cursor: default; }
+.fc-table-menu-steps button :is(svg, .svg-icon) { width: 10px; height: 10px; }
+
 .fc-table-menu input[type="color"] {
   cursor: pointer;
   height: 24px;

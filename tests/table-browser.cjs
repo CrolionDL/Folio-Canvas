@@ -118,6 +118,19 @@ function exerciseTable() {
     button.click();
   }
 
+  /** 插入 [1] 行 or 列, with another number typed into it if given. */
+  function insert(what, count) {
+    key(host.querySelector(".fc-table-card"), "F10", { shiftKey: true });
+    const item = document.querySelector('.fc-table-menu [data-insert="' + what + '"]');
+    const field = item.querySelector("input");
+    equal(field.value, "1", "the number does not start at one");
+    if (count !== undefined) {
+      field.value = String(count);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    item.querySelector(".fc-table-menu-insert-run").click();
+  }
+
   function grid() {
     return parseMarkdownTable(node.text).grid;
   }
@@ -224,9 +237,39 @@ function exerciseTable() {
     pointer(cell(1, 1), "pointerup");
     equal(moves, firstMoves + 2, "dragging inside selection moved the card");
     equal(range(), ["0,0", "0,1", "1,0", "1,1"], "dragging inside selection did not extend the range");
-    choose(0, 1, { metaKey: true });
-    equal(range(), ["0,1", "1,1"], "Command click did not select a whole column");
-    equal(moves, firstMoves + 2, "Command click handed the press to the board, which unpicks the card");
+    // ⌘/Ctrl adds single cells and takes them out again (F-61).
+    choose(0, 0);
+    const beforeAdding = moves;
+    choose(1, 1, { metaKey: true });
+    equal(range(), ["0,0", "1,1"], "Command click did not add a cell");
+    equal(moves, beforeAdding, "Command click handed the press to the board, which unpicks the card");
+    const apart = clipboard(shell(), "copy");
+    equal(apart.data.getData("text/plain"), "New\t\r\n\t5", "cells picked apart were not copied in their places");
+    choose(0, 0, { ctrlKey: true });
+    equal(range(), ["1,1"], "Ctrl click did not take a picked cell out");
+    choose(0, 0, { ctrlKey: true });
+    // Cutting picked cells empties them, in one step, and leaves the card (F-62).
+    const uncut = grid(), cutUndo = canvas.undoStack.length;
+    const cut = clipboard(shell(), "cut");
+    check(cut.handled, "a cut of cells was left to the board");
+    equal(cut.data.getData("text/plain"), "New\t\r\n\t5", "the cut did not reach the clipboard");
+    equal(grid(), [["", "Value"], ["Item", ""]], "the cut did not empty just the picked cells");
+    equal(canvas.undoStack.length, cutUndo + 1, "the cut is not one undo step");
+    canvas.history();
+    control.dispose();
+    node = { ...canvas.data.nodes[0] };
+    mount();
+    equal(grid(), uncut, "undo did not bring the cut cells back");
+    check(!clipboard(shell(), "cut").handled, "a cut with no cell picked was not left to the board");
+    choose(0, 1);
+    choose(1, 0, { metaKey: true });
+    key(shell(), "Delete");
+    equal(grid(), [["New", ""], ["", "5"]], "Delete did not empty the cells picked apart");
+    canvas.history();
+    control.dispose();
+    node = { ...canvas.data.nodes[0] };
+    mount();
+    choose(0, 1);
     choose(1, 0, { shiftKey: true });
     equal(range(), ["0,0", "0,1", "1,0", "1,1"], "Shift click did not extend from the anchor");
     key(shell(), "Escape");
@@ -235,8 +278,8 @@ function exerciseTable() {
     pointer(cell(1, 0), "pointerup", { shiftKey: true });
     check(range().length > 0, "Shift drag did not select a cell range");
     choose(1, 1);
-    menu(ui("插入行", "Insert row"));
-    menu(ui("插入列", "Insert column"));
+    insert("rows");
+    insert("columns");
     equal(grid(), [["New", "Value", ""], ["Item", "5", ""], ["", "", ""]], "insert row or column action failed");
     choose(1, 1);
     choose(2, 2, { shiftKey: true });
@@ -247,6 +290,46 @@ function exerciseTable() {
     menu(ui("删除选中列", "Delete selected columns"));
     equal(grid(), [["New"], [""]], "batch column removal did not use the selected extent");
     passed.push("selection teardown, pointer selection versus card drag, and menu insert/delete");
+
+    // 插入 N 行 (D-08): several rows under the picked cells, one undo step, the first new cell active.
+    choose(0, 0);
+    const several = (count) => { choose(0, 0); insert("rows", count); };
+    const rowsUndo = canvas.undoStack.length, rowsBefore = grid();
+    several(4);
+    equal(grid(), [["New"], [""], [""], [""], [""], [""]], "the rows were not added under the picked cell");
+    equal(canvas.undoStack.length, rowsUndo + 1, "adding rows is not one undo step");
+    equal(range(), ["1,0", "2,0", "3,0", "4,0"], "the new rows are not picked");
+    check(cell(1, 0).classList.contains("is-active"), "the first new cell is not the active one");
+    several(500);
+    equal(grid().length, 56, "the number of rows is not limited to 50");
+    canvas.history();
+    canvas.history();
+    control.dispose();
+    node = { ...canvas.data.nodes[0] };
+    mount();
+    equal(grid(), rowsBefore, "undo did not take the added rows out");
+    // Columns go the same way, and the small buttons step the number between its limits.
+    choose(0, 0);
+    key(shell(), "F10", { shiftKey: true });
+    const item = document.querySelector('.fc-table-menu [data-insert="columns"]');
+    const [more, fewer] = item.querySelectorAll(".fc-table-menu-steps button");
+    check(fewer.disabled && !more.disabled, "the number can go below one");
+    const unit = item.lastElementChild;
+    equal(unit.textContent, ui("列", "column"), "one column is not named as one");
+    more.click();
+    more.click();
+    fewer.click();
+    equal([item.querySelector("input").value, unit.textContent], ["2", ui("列", "columns")], "the small buttons did not step the number");
+    check(document.querySelector(".fc-table-menu"), "stepping the number closed the menu");
+    key(item.querySelector("input"), "Enter");
+    equal(grid(), [["New", "", ""], ["", "", ""]], "Enter in the number did not add the columns");
+    equal(range(), ["0,1", "0,2", "1,1", "1,2"], "the new columns are not picked");
+    canvas.history();
+    control.dispose();
+    node = { ...canvas.data.nodes[0] };
+    mount();
+    equal(grid(), rowsBefore, "undo did not take the added columns out");
+    passed.push("several rows at once");
 
     control.dispose();
     equal(host.childElementCount, 0, "controller did not dispose its DOM");

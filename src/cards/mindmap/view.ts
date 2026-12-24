@@ -250,8 +250,10 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
     topic.addEventListener('mousedown', (event) => {
       if (event.target === topic && editing()) event.preventDefault();
     });
-    contents.addEventListener('pointerdown', (event) => {
-      if (editing()) return;
+    // The whole topic answers, so one without text can be picked and edited too; its button is its own.
+    const onButton = (event: Event) => Boolean((event.target as Element).closest('button'));
+    topic.addEventListener('pointerdown', (event) => {
+      if (editing() || onButton(event)) return;
       // Shift or ⌘ on a topic of the map being worked in picks more topics (not more cards).
       const wasSelected = bindings.selected ? bindings.selected() : true;
       const adding = (event.shiftKey || event.metaKey || event.ctrlKey) && event.button === 0 && Boolean(bindings.canPick?.());
@@ -262,15 +264,16 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
         bindings.drag(box.topic.id, event);
       }
     });
-    contents.addEventListener('click', (event) => {
-      if (editing()) return;
+    topic.addEventListener('click', (event) => {
+      if (editing() || onButton(event)) return;
       if (press?.[3]) bindings.pick?.(box.topic.id);
       else if ((!press || press[4]) && !press?.[2] && (!press || Math.hypot(event.clientX - press[0], event.clientY - press[1]) < 4)) {
         bindings.select(box.topic.id, true);
       }
       press = null;
     });
-    contents.addEventListener('dblclick', (event) => {
+    topic.addEventListener('dblclick', (event) => {
+      if (onButton(event)) return;
       event.stopPropagation();
       if (!editing()) bindings.edit(box.topic, contents);
     });

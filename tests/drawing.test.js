@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { appendStroke, drawingStrokes, nearDrawing, newDrawing, penOutline, strokesAt } = require("../src/cards/drawing.ts");
+const { appendStroke, drawingStrokes, nearDrawing, mergeStrokes, newDrawing, penOutline, restyleStrokes, splitStrokes, strokeLook, strokesAt } = require("../src/cards/drawing.ts");
 
 const stroke = (points, extra = {}) => ({ points: points.map(([x, y]) => ({ x, y, pressure: 0 })), width: 4, color: "currentColor", ...extra });
 
@@ -81,4 +81,75 @@ test("missing or invalid stroke colours fall back at render time without changin
   const rendered = drawingStrokes({ folio: { strokes } });
   assert.deepEqual(rendered.map(item => item.color), ["currentColor", "currentColor", "#123456"]);
   assert.deepEqual(strokes, before);
+});
+
+test("a drawing comes apart into its strokes, each in its place", () => {
+  const one = newDrawing({ points: [{ x: 100, y: 100, pressure: 0 }, { x: 180, y: 110, pressure: 0 }], width: 4, color: "currentColor" });
+  const two = { ...one, ...appendStroke(one, { points: [{ x: 100, y: 150, pressure: 0 }, { x: 160, y: 190, pressure: 0 }], width: 8, color: "#c00000" }) };
+  assert.equal(splitStrokes(one, null), null);
+  assert.equal(splitStrokes(two, 7), null);
+  two.folio.strokes[1].future = 1;
+  two.folio.strokes.push({ kind: "unknown" });
+  for (const node of [two, { ...two, width: two.width * 2, height: two.height * 3 }]) {
+    const before = structuredClone(node);
+    const parts = splitStrokes(node, null);
+    assert.deepEqual(node, before);
+    assert.deepEqual(parts.map((part) => part.folio.strokes.length), [2, 1]);
+    assert.deepEqual(parts[0].folio.strokes[1], { kind: "unknown" });
+    assert.equal(parts[1].folio.strokes[0].future, 1);
+    const place = (n, index) => { const p = n.folio.strokes[index].p; return [n.x + p[0] * n.width / n.folio.vw, n.y + p[1] * n.height / n.folio.vh].map(Math.round); };
+    assert.deepEqual(place(parts[0], 0), place(node, 0));
+    assert.deepEqual(place(parts[1], 0), place(node, 1));
+    const [rest, taken] = splitStrokes(node, 0);
+    assert.deepEqual([rest.folio.strokes.length, taken.folio.strokes.length], [2, 1]);
+    assert.deepEqual(place(taken, 0), place(node, 0));
+  }
+});
+
+test("drawings merge into one, each stroke in its place and size", () => {
+  const draw = (x, y, width) => newDrawing({ points: [{ x, y, pressure: 0 }, { x: x + 80, y: y + 10, pressure: 0.5 }], width, color: "currentColor" });
+  const seen = (n) => n.folio.strokes.filter((s) => s.p).map(({ s, p }) => {
+    const sx = n.width / n.folio.vw, sy = n.height / n.folio.vh;
+    return [n.x + p[0] * sx, n.y + p[1] * sy, n.x + p[3] * sx, n.y + p[4] * sy, s * (sx + sy) / 2].map(Math.round);
+  });
+  const a = draw(100, 100, 4), b = draw(300, 200, 8);
+  a.folio.strokes.push({ kind: "unknown" });
+  b.folio.strokes[0].future = 1;
+  const twice = (n) => ({ ...n, width: n.width * 2, height: n.height * 2 });
+  for (const [one, two, units] of [[a, b, 1], [twice(a), twice(b), 2], [a, twice(b), 1]]) {
+    const before = structuredClone([one, two]);
+    const merged = mergeStrokes([one, two]);
+    assert.deepEqual([one, two], before);
+    assert.deepEqual(seen(merged), [...seen(one), ...seen(two)]);
+    assert.equal(Math.round(merged.width / merged.folio.vw * 100) / 100, units);
+    assert.equal(merged.folio.strokes[2].future, 1);
+    assert.equal(merged.folio.strokes[2].p[5], 0.5);
+    assert.deepEqual(merged.folio.strokes[1], { kind: "unknown" });
+  }
+});
+
+test("strokes take another pen, width or colour and keep their place on the board", () => {
+  const card = { id: "d", ...newDrawing(stroke([[100, 100], [140, 120]])) };
+  const two = { ...card, ...appendStroke(card, stroke([[80, 150], [120, 170]], { color: "#c00000" })) };
+  two.folio.strokes[1].future = 1;
+  assert.deepEqual(strokeLook(two, null), { highlight: false, width: 4, color: null });
+  assert.deepEqual(strokeLook(two, new Set([1])), { highlight: false, width: 4, color: "#c00000" });
+  // Only the picked stroke changes; the plain ink follows the pen, a chosen colour stays.
+  const lit = restyleStrokes(two, new Set([0]), { highlight: true });
+  assert.deepEqual(lit.folio.strokes.map((s) => [s.s, Boolean(s.h), s.c]), [[12, true, "#e6aa25"], [4, false, "#c00000"]]);
+  assert.equal(lit.folio.strokes[1].future, 1);
+  assert.match(lit.text, /stroke-width="12"/);
+  const after = { ...two, ...lit };
+  assert.deepEqual(strokesAt(after, { x: 100, y: 100 }, 1), [0]);
+  assert.deepEqual(strokesAt(after, { x: 120, y: 170 }, 1), [1]);
+  const back = restyleStrokes(after, null, { highlight: false });
+  assert.deepEqual(back.folio.strokes.map((s) => [s.s, "h" in s, s.c]), [[4, false, "currentColor"], [4, false, "#c00000"]]);
+  assert.equal(restyleStrokes(two, null, { width: 4 }), null);
+  // Wider strokes make the card larger, on a resized card at its scale.
+  const big = { ...two, width: two.width * 2, height: two.height * 2 };
+  const wide = restyleStrokes(big, null, { width: 16 });
+  assert.deepEqual(wide.folio.strokes.map((s) => s.s), [8, 8]);
+  assert.ok(wide.x < big.x && wide.width > big.width);
+  assert.ok(Math.abs(wide.width / wide.folio.vw - 2) < 0.01 && Math.abs(wide.height / wide.folio.vh - 2) < 0.01);
+  assert.deepEqual(strokesAt({ ...big, ...wide }, { x: big.x + 48, y: big.y + 8 }, 1), [0]);
 });

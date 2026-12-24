@@ -224,6 +224,8 @@ type TextData = {
   markdown?: boolean;
   /** The width came from pasted text, not from the user: fitting may change it. A width set by hand drops it. */
   autoWidth?: boolean;
+  /** The look (card or frameless text) whose space around the text the card keeps, when it has changed its look. */
+  inset?: "note" | "text";
 };
 
 // Storage accepts additional fields. Only use validated fields when creating a new card.

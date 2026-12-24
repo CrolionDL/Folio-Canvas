@@ -43,6 +43,10 @@ export function lines(board: Board, nodes: CanvasNode[], moved: Set<string>|null
   }
   board.paintEdges(edges);
   board.handles.replaceChildren();
+  // Handles shape one line. Several picked lines are marked instead.
+  const several = board.pickedEdges.size > 1;
+  for (const [id, { g }] of board.edgeDom ?? []) g.classList.toggle("is-picked", several && board.pickedEdges.has(id));
+  if (several) return;
   const e = board.activeEdge && edges.find((edge) => edge.id === board.activeEdge);
   const r = e && board.routes.get(e.id);
   if (r) board.drawEdgeHandles(e, r);
@@ -260,7 +264,7 @@ export function bindEdgeEvents(board: Board) {
     const e = edgeOf(ev);
     if (!e) return;
     ev.preventDefault();
-    board.select([], e.id);
+    if (!board.pickedEdges.has(e.id)) board.select([], e.id);
     board.rightMenu(ev);
   });
   board.edgeLayer.addEventListener("dblclick", (ev) => {
@@ -275,7 +279,12 @@ export function bindEdgeEvents(board: Board) {
     const e = edgeOf(ev);
     if (!e || ev.button !== 0 || board.space) return;
     ev.stopPropagation();
-    board.select([], e.id);
+    // As with cards, a modifier key adds a line to the picked ones or takes it out.
+    if (ev.shiftKey || ev.metaKey || ev.ctrlKey) {
+      const picked = new Set(board.pickedEdges);
+      if (!picked.delete(e.id)) picked.add(e.id);
+      board.selectEdges(picked);
+    } else board.select([], e.id);
     board.stage.focus();
   });
 }
@@ -355,8 +364,13 @@ export function hoverPortAt(board: Board, e: PointerEvent, pressing: boolean): P
   return { id: n.id, side: pin.side, t, anchor };
 }
 
+/**
+ * Two cards may have any number of lines between them: they run side by side. Only a line that would lie
+ * on another is turned down: both ends set to the same points, or the same two topics of a map.
+ */
 export function makeEdge(board: Board, from: Connection, to: Connection) {
-  const duplicate = board.duplicateEdge(from, to);
+  const set = !from.free && !to.free && (from.side && to.side || from.topic && to.topic && from.id === to.id);
+  const duplicate = set ? board.duplicateEdge(from, to) : null;
   if (duplicate) {
     new Notice(t("board.connectionExists"));
     return board.select([], duplicate.id);
@@ -414,7 +428,7 @@ function isFolded(board: Board, edge: CanvasEdge) {
   return Boolean(a && b && a.x === b.x && a.y === b.y);
 }
 
-/** An existing edge joining the same two ends (same cards, topics and sides), either way round. */
+/** An existing edge joining the same two ends (same cards, topics and points on their sides), either way round. */
 export function duplicateEdge(board: Board, from: Connection, to: Connection) {
   if (from.free || to.free) return null;
   const end = (edge: CanvasEdge, name: "from" | "to") => {
@@ -422,10 +436,11 @@ export function duplicateEdge(board: Board, from: Connection, to: Connection) {
       id: edge[(name + "Node" as "fromNode" | "toNode")],
       topic: edge.folio?.[(name + "Topic" as "fromTopic" | "toTopic")] ?? undefined,
       side: edge[(name + "Side" as "fromSide" | "toSide")] ?? undefined,
+      t: edge.folio?.[(name + "T" as "fromT" | "toT")],
     };
   };
   const same = (a: Partial<CardConnection>, b: Partial<CardConnection>) => a.id === b.id && (a.topic || undefined) === (b.topic || undefined) &&
-    (a.side || undefined) === (b.side || undefined);
+    (a.side || undefined) === (b.side || undefined) && (!a.side || Math.abs((a.t ?? 0.5) - (b.t ?? 0.5)) < 0.02);
   return allEdges(board.data).find((edge) => {
     const a = end(edge, "from"), b = end(edge, "to");
     return (same(a, from) && same(b, to)) || (same(a, to) && same(b, from));

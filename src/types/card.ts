@@ -80,6 +80,11 @@ export interface CardContext {
   /** The part of the canvas in view and not under the tool rail, in canvas units. */
   viewport?: () => { x: number, y: number, width: number, height: number };
   fitToContent?: () => void;
+  /** Presses the button of the card's toolbar with this name. */
+  openTool?: (label: string) => void;
+  /** Opens the card's right-click menu there. */
+  cardMenu?: (at: PointerLike) => void;
+  removeCard?: () => void;
   icon?: (element: Element, name: string) => void;
   markdown?: (text: string, element: HTMLElement, path?: string, options?: { inline?: boolean }) => Promise<void>;
   renderTable: (host: HTMLElement, node: CanvasNode, context: CardContext) => ReturnType<typeof import("../cards/table/editor.ts").renderTable>;
@@ -91,7 +96,7 @@ export interface CardContext {
   /** Whether a text card is as tall as its rendered text (no blank kept under it). */
   textFits?: () => boolean;
   /** After an edit: fit a text card's height to its rendered text; `shrink` false only lets it grow. */
-  settleText?: (shrink: boolean) => void;
+  settleText?: (shrink: boolean, grew?: boolean) => void;
   reveal?: (id: string) => void;
   onEdit?: (editing?: boolean) => void;
   onToolsChange?: () => void;
@@ -117,6 +122,9 @@ export interface CardContext {
   dropParagraph?: (event: PointerEvent, block: string, rest: string) => void;
   startCrop?: () => void;
   keepDrawing?: () => void;
+  canSplitDrawing?: () => boolean;
+  /** Takes the stroke at `picked` out of the drawing, or every stroke apart. */
+  splitDrawing?: (picked: number | null) => void;
   replaceFile?: () => Promise<void>;
   viewImage?: (image: { src: string; alt: string }) => void;
   toolAnchor?: (action: string) => HTMLButtonElement | null;

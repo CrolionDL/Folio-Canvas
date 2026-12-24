@@ -155,12 +155,10 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
     input.addEventListener("keydown", (event) => {
       event.stopPropagation();
       if (event.isComposing) return;
-      if (event.key === "Enter" && !event.shiftKey) {
+      // Escape keeps what was typed, as leaving the field does.
+      if ((event.key === "Enter" && !event.shiftKey) || event.key === "Escape") {
         event.preventDefault();
         finish(true);
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        finish(false);
       }
     });
     input.addEventListener("blur", () => finish(true));
@@ -188,8 +186,7 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
     input.addEventListener("keydown", (event) => {
       event.stopPropagation();
       if (event.isComposing) return;
-      if (event.key === "Enter") finish(true);
-      else if (event.key === "Escape") finish(false);
+      if (event.key === "Enter" || event.key === "Escape") finish(true);
     });
     input.addEventListener("blur", () => finish(true));
     input.focus({ preventScroll: true });

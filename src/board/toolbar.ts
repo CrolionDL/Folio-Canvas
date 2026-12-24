@@ -219,6 +219,7 @@ export function positionContext(board: Board) {
   const r = board.activeEdge && board.routes.get(board.activeEdge);
   const selected = board.selected.size && extent(board.nodes.filter((n) => board.selected.has(n.id)));
   const visible = (p: Point) => p.x * z + x >= 0 && p.x * z + x <= w && p.y * z + y >= 0 && p.y * z + y <= h;
+  // With several lines picked, the toolbar stands by the middle of the one picked last.
   const label = r && { x: r.labelX, y: r.labelY };
   const visibleEdge = label && !visible(label) ? r.samples?.filter(visible) : null;
   const mark = visibleEdge?.[Math.floor(visibleEdge.length / 2)] || label;

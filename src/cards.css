@@ -143,6 +143,14 @@ body.theme-dark,
 .folio-card[data-border='none'] > .folio-card-frame { opacity: 0; }
 .folio-card[data-border='none']:hover > .folio-card-frame { opacity: 1; }
 .folio-card-text .folio-card-body { padding: 5px 7px; }
+/* A card that changed its look keeps the space around its text, so the text stays where it was. */
+.folio-card[data-inset='text'] .folio-card-body { padding: 5px 7px; }
+.folio-card[data-inset='note'] .folio-card-body { padding: 11px 13px; }
+/* Frameless text stands midway up its box, also while it is written; text too tall for it starts at the top. */
+.folio-card-text:not([data-inset='note']) .folio-card-body,
+.folio-card[data-inset='text'] .folio-card-body { align-content: safe center; }
+.folio-card-text:not([data-inset='note']) .folio-card-body > .folio-live-editor,
+.folio-card[data-inset='text'] .folio-card-body > .folio-live-editor { height: auto; }
 /* Keep the paper color and the card edge legible over either canvas theme. */
 .folio-card.folio-card-sticky {
   background: var(--folio-card-fill, var(--folio-sticky-fill));
@@ -229,6 +237,10 @@ body.theme-dark,
 .folio-card-table > .folio-card-frame { z-index: 1; }
 .folio-card-drawing > .folio-card-body { padding: 0; overflow: visible; }
 .folio-card-drawing > .folio-card-body > svg { display: block; height: 100%; width: 100%; overflow: visible; }
+/* The picked stroke, which the stroke panel changes. */
+.folio-card-drawing [data-stroke].is-picked {
+  filter: drop-shadow(0 0 1.5px var(--interactive-accent)) drop-shadow(0 0 1.5px var(--interactive-accent));
+}
 .folio-card-group .folio-card-body,
 .folio-card-column .folio-card-body { overflow: visible; padding: 0; }
 .folio-group-title {

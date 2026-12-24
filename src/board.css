@@ -347,6 +347,22 @@
     linear-gradient(to right, var(--fc-grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--fc-grid-line) 1px, transparent 1px);
 }
+/* Zoomed out, the points between those drawn in full stay as faint ones, so cards on the grid still sit on it. */
+.fc-stage[data-grid-fine='1'] { --fc-grid-dot-fine: color-mix(in srgb, var(--text-normal) 6%, transparent); --fc-grid-line-fine: color-mix(in srgb, var(--text-normal) 2%, transparent); }
+.fc-stage[data-grid-fine='2'] { --fc-grid-dot-fine: color-mix(in srgb, var(--text-normal) 9%, transparent); --fc-grid-line-fine: color-mix(in srgb, var(--text-normal) 3%, transparent); }
+.fc-stage[data-grid-fine='3'] { --fc-grid-dot-fine: color-mix(in srgb, var(--text-normal) 12%, transparent); --fc-grid-line-fine: color-mix(in srgb, var(--text-normal) 4%, transparent); }
+.fc-stage[data-grid='dots'][data-grid-fine] {
+  background-image:
+    radial-gradient(circle, var(--fc-grid-dot) 0.85px, transparent 1.25px),
+    radial-gradient(circle, var(--fc-grid-dot-fine) 0.85px, transparent 1.25px);
+}
+.fc-stage[data-grid='lines'][data-grid-fine] {
+  background-image:
+    linear-gradient(to right, var(--fc-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--fc-grid-line) 1px, transparent 1px),
+    linear-gradient(to right, var(--fc-grid-line-fine) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--fc-grid-line-fine) 1px, transparent 1px);
+}
 .fc-stage.is-copying, .fc-stage.is-copying .fc-frame { cursor: copy; }
 .fc-copy-ghost { opacity: 0.72; pointer-events: none; filter: drop-shadow(0 6px 14px rgb(15 23 42 / 16%)); }
 .fc-world {
@@ -494,6 +510,11 @@
 /* While an end, the bend or the label of the selected edge is dragged, the old line fades and
    the line it will become is drawn over it. */
 .fc-edges [data-edge-id].is-reshaping { opacity: .25; }
+/* Several picked lines have no handles: a band behind each marks it (as does a selection box over it). */
+.fc-edges [data-edge-id]:is(.is-picked, .fc-marquee-hit) > .fc-hit {
+  stroke: color-mix(in srgb, var(--interactive-accent) 28%, transparent);
+  stroke-width: 9px;
+}
 .fc-connection-preview.is-reshaping { stroke-dasharray: none; stroke-width: 2.5; stroke-linecap: round; }
 .fc-label-grab {
   fill: transparent;
@@ -1444,6 +1465,9 @@
 .fc-frame.fc-measure-flat { height: 1px; }
 .fc-frame.fc-measure-auto { height: auto; }
 .fc-frame.fc-measure-wide { width: max-content; }
+/* As narrow as its longest word: unlike anywhere, break-word does not count breaks inside words. */
+.fc-frame.fc-measure-word { width: min-content; }
+.fc-frame.fc-measure-word .folio-card-body, .fc-frame.fc-measure-word .folio-card-body * { overflow-wrap: break-word; }
 .fc-frame.fc-measure-hidden { visibility: hidden; }
 .fc-port.fc-pass-through { pointer-events: none; }
 

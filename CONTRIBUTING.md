@@ -85,6 +85,7 @@ Canvas files follow [JSON Canvas](https://jsoncanvas.org). Folio Canvas keeps it
 
 - `folio.schemaVersion` on the root is the format version (currently 1). Newer versions open read-only.
 - `folio.kind` on a node is the card type: `note`, `text`, `sticky`, `table`, `mindmap`, `kanban`, `calendar`, `swatch`, `drawing`, `column` (shown as a container), and so on.
+- `folio.inset` (`note` or `text`) on a text card is the look whose body padding it keeps, so that changing the look does not move its text.
 - Tables and Kanban boards keep Markdown in `text`. Mind maps live in `folio.mm`, calendars in `folio.notes` and `folio.days`, drawings in `folio.strokes`.
 - Edge endpoints use the standard `fromNode`/`toNode` and `fromSide`/`toSide`. `folio` adds positions along a side (`fromT`/`toT`), floating sides (`fromFloat`/`toFloat`), mind map topics (`fromTopic`/`toTopic`), free-end coordinates (`from`/`to`), `route` (`straight`, `curve` or `elbow`) and `bend`.
 - Connections with only one end on a card are stored in the root `folio.lines`, not in `edges`.

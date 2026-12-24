@@ -1,4 +1,5 @@
 import { t } from "../i18n/index.ts";
+import type { HistoryMark } from "../types/card.ts";
 import type { ViewWindow } from "../types/host.ts";
 import { element } from "../ui/buttons.ts";
 import { contentRange, emphasisAround } from "../ui/palette.ts";
@@ -18,10 +19,15 @@ export type EditOptions = {
   onInput?: () => void;
   topicId?: string;
   selectAll?: boolean;
+  /** What is being edited was just added: Escape with nothing typed leaves it as it was added. */
+  fresh?: boolean;
   onFinish?: () => void;
 };
-export type SaveEdit = (text: string, formatted: boolean) => void;
+/** `base`: what an undo of the edit returns to, when the card grew while it was typed in. */
+export type SaveEdit = (text: string, formatted: boolean, base?: string) => void;
 export type ActiveEditor = {
+  /** Where the canvas stood before the card first grew with what was typed. */
+  mark?: HistoryMark;
   input: EditorInput;
   source: string;
   save: SaveEdit;

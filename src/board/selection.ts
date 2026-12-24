@@ -2,14 +2,15 @@ import type { Board } from "./board.ts";
 import { arrows, isInput } from "./common.ts";
 import { comboOf, commandFor } from "./shortcuts.ts";
 
-export function select(board: Board, ids: Iterable<string>, edge: string|null) {
-  const next = new Set(ids);
+export function select(board: Board, ids: Iterable<string>, edge: string|null, edges: Iterable<string>) {
+  const next = new Set(ids), lines = new Set(edges);
   if (board.cropping && !(next.size === 1 && next.has(board.cropping.id))) board.finishCrop(true);
-  if (edge !== board.activeEdge || next.size !== board.selected.size ||
+  if (edge !== board.activeEdge || lines.size !== board.pickedEdges.size || next.size !== board.selected.size ||
     [...next].some((id) => !board.selected.has(id))) board.closeToolMenus();
   board.selected = next;
   board.stage.classList.toggle("has-multi-selection", next.size > 1);
   board.activeEdge = edge;
+  board.pickedEdges = lines;
   for (const [id, item] of board.items) {
     item.el.classList.toggle("is-picked", board.selected.has(id));
     item.ctrl?.syncSelection?.();

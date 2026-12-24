@@ -399,8 +399,8 @@ function appearanceSettings(drawer: HTMLElement, node: CanvasNode, kind: string,
   const neutrals = paletteOptions(NEUTRALS(), t("card.classic"));
   if (type === 'border') {
     if (changeLook && (kind === 'text' || kind === 'note')) {
-      // The look of a Note card: a card, or frameless text (always Markdown). Its own border
-      // choice goes with the look it was made for.
+      // The look of a Note card: a card, or frameless text (always Markdown). The text stays in its
+      // place, and a border chosen by hand stays on a card.
       optionStrip(drawer, {
         title: t("card.appearance"), field: 'textLook', value: kind, tiles: true,
         options: [['note', t("card.card")], ['text', t("card.text")]].map(([value, label]) => ({ value, label, text: label, art: art.card(value) })),
@@ -560,7 +560,9 @@ function textKindPatch(node: CanvasNode, kind: import("../types/canvas.ts").Card
   const current = cardKind(node);
   if (node.type !== 'text' || kind === current || !CONVERTIBLE_TEXT.has(kind) ||
     !CONVERTIBLE_TEXT.has(current)) return null;
-  return { folio: { ...node.folio, kind } };
+  const folio = { ...node.folio, kind };
+  delete folio.inset;
+  return { folio };
 }
 
 function safeUrl(value: string) {

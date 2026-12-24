@@ -1981,7 +1981,8 @@ async function exerciseBoard() {
     check(!stage.style.cssText.includes("--fc-grid"), "the grid set custom properties every card would inherit");
     board.camera = { x: 0, y: 0, z: 0.25 };
     board.transform();
-    equal(stage.style.backgroundSize.split(" ").map(parseFloat), [20, 20], "zoomed-out grid did not thin out");
+    equal(stage.style.backgroundSize.split(" ").map(parseFloat), [20, 20, 5, 5], "zoomed-out grid did not thin out, with the points between drawn faint");
+    check(stage.dataset.gridFine, "the points between those drawn in full are not marked faint");
     // Each pitch keeps its own look when zoomed out: 16 is not drawn as 32.
     const drawn = (size, z) => {
       board.setPreference("gridSize", size);
@@ -2072,13 +2073,23 @@ async function exerciseBoard() {
     equal(edges.length, 1, "dragging from the edge made no edge");
     equal([edges[0].fromNode, edges[0].fromSide, edges[0].toNode], ["a", "right", "b"], "the edge did not start from that side");
     equal(board.activeEdge, edges[0].id, "the new edge was not selected");
-    // The very same connection again is refused, and the existing one is selected.
+    // Another line between the two is made (F-55); one on the very same two points is refused, and the
+    // existing one is selected.
     board.select(["a"]);
     pointer("pointermove", edgeBand("a", "right"), { buttons: 0 });
     pointer("pointerdown", edgeBand("a", "right"));
     pointer("pointermove", point(frame("b")));
     pointer("pointerup", point(frame("b")));
-    equal(session.doc.data.edges.length, 1, "a duplicate connection was made");
+    equal(session.doc.data.edges.length, 2, "a second connection between two cards was refused");
+    board.history(false);
+    const fixed = [{ id: "a", side: "right", t: 0.5 }, { id: "b", side: "left", t: 0.5 }];
+    board.makeEdge(...fixed);
+    equal(session.doc.data.edges.length, 2, "a line between fixed points was refused");
+    const pinned = board.activeEdge;
+    board.makeEdge(...fixed);
+    equal([session.doc.data.edges.length, board.activeEdge], [2, pinned], "a line on top of another was made");
+    board.history(false);
+    board.select([], edges[0].id);
     equal(notices.splice(0), [ui("这两张卡片已经这样连接了", "These cards are already connected this way.")], "the refusal was not explained");
     equal(board.activeEdge, edges[0].id, "the existing connection was not selected");
     // Released on empty canvas, the line keeps a free end there.
@@ -2257,7 +2268,7 @@ async function exerciseBoard() {
     const rows = document.querySelector(`.fc-table-menu[aria-label="${ui("行列", "Rows and columns")}"]`);
     check(rows && !rows.querySelector('input[type="color"]'), "row tools opened an unrelated palette");
     const data = parseMarkdownTable(table.text).grid;
-    Array.from(rows.querySelectorAll("button")).find(el => el.textContent === ui("插入行", "Insert row")).click();
+    rows.querySelector('[data-insert="rows"] .fc-table-menu-insert-run').click();
     equal(parseMarkdownTable(findNode(table.id).text).grid.length, data.length + 1, "context row command did not add a row");
     check(!hostBar("single").querySelector(`[aria-label="${ui("格式", "Format")}"]`), "card toolbar still duplicates cell formatting");
     selectAt(blankStage());
@@ -2328,7 +2339,7 @@ async function exerciseBoard() {
     equal(findNode("t").folio.fontSize, 14, "font step did not apply");
     barButton(ui("单元格底色", "Cell background color")).click();
     const fill = document.querySelector(`.fc-table-menu[aria-label="${ui("单元格底色", "Cell background color")}"]`);
-    check(fill && !fill.querySelector(`[aria-label="${ui("插入行", "Insert row")}"]`), "fill menu did not open on its own");
+    check(fill && !fill.querySelector("[data-insert]"), "fill menu did not open on its own");
     fill.querySelector(`[aria-label="${ui("经典 绿", "Classic Green")}"]`).click();
     equal(findNode("t").folio.cellBg[1][0], "#45A66A", "fill did not reach the selected cell");
     check(document.querySelector(".fc-cellbar"), "cell bar did not return after choosing a fill");
@@ -2502,8 +2513,9 @@ async function exerciseBoard() {
     const manual = size();
     check(manual[0] > initial[0], "table did not widen");
     for (const font of [24, 10, 64, 10]) {
+      selectAt(point(frame(id).querySelector('[data-row="0"][data-col="0"]')));
       rightClick(frame(id).querySelector('[data-row="0"][data-col="0"]'));
-      const field = document.querySelector('.fc-table-menu input[type="number"]');
+      const field = document.querySelector('.fc-table-menu [data-field="fontSize"]');
       field.value = String(font);
       field.dispatchEvent(new Event("change", { bubbles: true }));
       key("Escape", {}, field);
@@ -2637,7 +2649,17 @@ async function exerciseBoard() {
     check(cardMenu() && !document.querySelector(".fc-table-menu"), "a table not yet picked opened its cells' menu");
     check([zoom, fit].every((label) => labels(cardMenu()).some((text) => text.startsWith(label))), "the table's card menu lacks zoom or fit");
     key("Escape");
-    // Picked: a cell opens the cells' menu, which ends with the card's view and size.
+    // Picked, with no cell picked in it: still the card's menu, also by Ctrl+click on a Mac.
+    rightClick(cell());
+    check(cardMenu() && !document.querySelector(".fc-table-menu"), "a picked table with no cell picked opened its cells' menu");
+    key("Escape");
+    pointer("pointerdown", point(cell()), { ctrlKey: true });
+    rightClick(cell());
+    pointer("pointerup", point(cell()), { ctrlKey: true });
+    check(cardMenu() && !board.items.get("t").ctrl.selectionState().cells, "Ctrl+click on the table picked a cell");
+    key("Escape");
+    // With a cell picked: the cells' menu, which ends with the card's view and size.
+    selectAt(point(cell()));
     rightClick(cell());
     const cells = document.querySelector(".fc-table-menu");
     check(cells, "a cell of the picked table did not open its menu");
@@ -3844,7 +3866,7 @@ async function exerciseBoard() {
     board.select(["n"]);
     pointer("pointermove", band, { buttons: 0 });
     check(!dots.hidden, "the picked card showed no point where its band lies over the group");
-    pointer("pointermove", { x: r.left - 200, y: r.top - 200 }, { buttons: 0 });
+    pointer("pointermove", { x: Math.max(4, r.left - 200), y: Math.max(4, r.top - 200) }, { buttons: 0 });
     board.prefs.connectHover = false;
     // A picked group answers a drag that starts on its card by moving whole, and stays picked.
     board.select(["outer"]);
@@ -3889,7 +3911,8 @@ async function exerciseBoard() {
     equal(findNode("c").height, 44 + 12 + findNode("t").height + 12, "fit did not close the container round its card");
     equal(session.doc.undoStack.length, depth + 1, "fitting the container took more than one step");
     board.select(["t"]);
-    rightClick(cell);
+    selectAt(point(frame("t").querySelector('[data-row="1"][data-col="1"]')));
+    rightClick(frame("t").querySelector('[data-row="1"][data-col="1"]'));
     check(document.querySelector(".fc-table-menu"), "a picked table did not open its own menu");
     key("Escape", {}, document.querySelector(".fc-table-menu button"));
   });
@@ -4485,7 +4508,7 @@ async function exerciseBoard() {
       equal([...view.board.selected], ["draft"], "lost selection");
       equal(view.board.camera, camera, "lost camera");
       equal(view.board.toolbar.getAttribute("aria-label"), ui("Canvas tools", "画布工具"), "stale toolbar");
-      equal(session.doc.source, source, "redraw changed the source");
+      equal(session.doc.source, source.replace("Original", "Pending draft"), "the redraw lost the draft or changed more than it");
     } finally {
       active.board = view.board;
       window.folioModules.i18n.setLanguage(language);
@@ -4818,7 +4841,8 @@ async function exerciseBoard() {
     const inserted = board.nodes.at(-1);
     const actual = frame(inserted.id).getBoundingClientRect();
     check(Math.abs(ghost.left - actual.left) < 0.05 && Math.abs(ghost.top - actual.top) < 0.05, "card jumped away from its preview");
-    equal([inserted.x % 40, inserted.y % 40], [0, 0], "card did not land on the grid drawn at low zoom");
+    equal([inserted.x % 20, inserted.y % 20, (inserted.x + inserted.width) % 20, (inserted.y + inserted.height) % 20], [0, 0, 0, 0],
+      "card did not land on the grid at low zoom with all its edges");
   });
 
   await scenario("covered group handles resize the group and selected-card popovers avoid it", () => {
@@ -5002,7 +5026,7 @@ async function exerciseBoard() {
       return selectedIds()[0];
     };
     const long = paste("很长的段落文字，".repeat(40)), short = paste("短句");
-    check(findNode(short).width < 200 && findNode(long).width === 640, "pasted cards kept the default width: " + findNode(short).width + ", " + findNode(long).width);
+    check(findNode(short).width < 200 && findNode(long).width > 300 && findNode(long).width < 480, "pasted cards kept the default width: " + findNode(short).width + ", " + findNode(long).width);
     equal(session.doc.undoStack.length, 2, "sizing a pasted card took an undo step of its own");
     board.patch(short, { text: "这是一行改长了很多但还不需要换行的文字" }, { redraw: true });
     board.fitSelectedToContent([short]);
@@ -5044,7 +5068,7 @@ async function exerciseBoard() {
       const panel = document.body.appendChild(document.createElement("div"));
       board.gridMenu(panel);
       const row = panel.querySelector(".fc-align-grid");
-      check(!row.hidden && row.textContent.includes("4"), "the panel does not tell how many cards are off the grid: " + row.textContent);
+      check(!row.hidden && row.textContent.includes("5"), "the panel does not tell how many cards are off the grid: " + row.textContent);
       const depth = session.doc.undoStack.length;
       row.querySelector("button").click();
       equal(["a", "b", "beside", "g", "in", "col", "held"].map(id => [findNode(id).x, findNode(id).y]),
@@ -5060,6 +5084,413 @@ async function exerciseBoard() {
     } finally {
       board.setPreference("snap", false);
     }
+  });
+
+  await scenario("text in a container moves the cards below it while it is typed (F-51)", async () => {
+    const { board, session } = mount({ nodes: [
+      { id: "outer", type: "group", x: -40, y: -60, width: 420, height: 420, label: "Outer" },
+      { id: "col", type: "group", x: 0, y: 0, width: 300, height: 240, label: "C", folio: { kind: "column" } },
+      note("top", 12, 56, "one", { width: 276, height: 46 }), note("low", 12, 114, "two", { width: 276, height: 46 }),
+    ], edges: [] });
+    await new Promise(done => setTimeout(done, 20));
+    const before = session.doc.undoStack.length;
+    board.select(["top"]);
+    board.items.get("top").ctrl.edit();
+    const input = frame("top").querySelector("textarea");
+    check(input, "the card did not open for typing");
+    const apart = () => findNode("low").y - findNode("top").y - findNode("top").height;
+    const gap = apart();
+    input.value = Array.from({ length: 14 }, (_, i) => "line " + i).join("\n");
+    // The live editor is as tall as its text; this plain field is told to be.
+    input.style.cssText = "height: 300px; flex: none";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise(done => setTimeout(done, 30));
+    check(findNode("top").height > 200, "the card did not grow with its text");
+    check(Math.abs(apart() - gap) < 1.01, "the card below was not moved while typing: " + apart() + ", was " + gap);
+    board.finishEditors();
+    await new Promise(done => setTimeout(done, 60));
+    check(apart() >= 8 && apart() <= 16, "the cards overlap after typing: " + apart());
+    const col = findNode("col"), outer = findNode("outer");
+    check(col.y + col.height >= findNode("low").y + findNode("low").height, "the container did not grow");
+    check(outer.y + outer.height >= col.y + col.height, "the group around the container did not follow");
+    equal(session.doc.undoStack.length, before + 1, "typing took more than one undo step");
+    board.history(false);
+    equal([findNode("top").height, findNode("low").y, findNode("top").text], [46, 114, "one"], "undo did not bring the layout back");
+  });
+
+  await scenario("snapping takes all four edges of a card to one grid at every zoom (F-52, F-63)", () => {
+    const { board } = mount({ nodes: [note("a", 0, 0, "a", { width: 173, height: 91 }), note("b", 400, 0, "b", { width: 133, height: 77 })], edges: [] });
+    board.setPreference("gridSize", 20);
+    board.setPreference("snap", true);
+    const edges = n => [n.x, n.y, n.x + n.width, n.y + n.height].map(v => Math.abs(v % 20));
+    try {
+      for (const z of [1, .4, .2]) {
+        board.camera = { x: 60, y: 60, z };
+        board.transform();
+        board.select(["a"]);
+        const from = point(frame("a")), to = { x: from.x + 47 * z + 4, y: from.y + 63 * z + 4 };
+        pointer("pointerdown", from);
+        pointer("pointermove", to);
+        const shown = frame("a").getBoundingClientRect();
+        pointer("pointerup", to);
+        const landed = frame("a").getBoundingClientRect();
+        check(Math.abs(shown.width - landed.width) < .1 && Math.abs(shown.left - landed.left) < .1, "the drag did not show the card as it lands");
+        equal(edges(findNode("a")), [0, 0, 0, 0], "a dragged card is off the grid at zoom " + z);
+      }
+      board.camera = { x: 60, y: 60, z: 1 };
+      board.transform();
+      board.patch("a", { x: 3, y: 5, width: 173, height: 91 });
+      board.select(["a"]);
+      const corner = point(frame("a").querySelector('.fc-resize[data-side="se"]'));
+      pointer("pointerdown", corner);
+      pointer("pointermove", { x: corner.x + 30, y: corner.y + 30 });
+      pointer("pointerup", { x: corner.x + 30, y: corner.y + 30 });
+      equal(edges(findNode("a")), [0, 0, 0, 0], "a resized card is off the grid");
+      // Several cards keep their sizes; snapping off leaves everything as it is.
+      board.select(["a", "b"]);
+      const start = point(frame("b"));
+      pointer("pointerdown", start);
+      pointer("pointermove", { x: start.x + 33, y: start.y });
+      pointer("pointerup", { x: start.x + 33, y: start.y });
+      equal([findNode("b").width, findNode("b").height], [133, 77], "moving several cards resized one");
+      board.alignToGrid();
+      equal(edges(findNode("b")), [0, 0, 0, 0], "aligning left an edge off the grid");
+      board.setPreference("snap", false);
+      board.patch("b", { width: 133, height: 77 });
+      board.select(["b"]);
+      const free = point(frame("b"));
+      pointer("pointerdown", free);
+      pointer("pointermove", { x: free.x + 33, y: free.y });
+      pointer("pointerup", { x: free.x + 33, y: free.y });
+      equal([findNode("b").width, findNode("b").height], [133, 77], "a card was resized with snapping off");
+    } finally {
+      board.setPreference("snap", false);
+    }
+  });
+
+  await scenario("fitting the view keeps clear of the tool rail on every side (F-53)", () => {
+    const { board, stage } = mount({ nodes: [note("a", 0, 0, "a"), note("b", 2400, 1500, "b")], edges: [] });
+    for (const side of ["right", "left", "top", "bottom"]) for (const size of ["compact", "normal", "large"]) {
+      board.setPreference("toolbarSide", side);
+      board.setPreference("toolbarSize", size);
+      board.toolbar.dataset.side = side;
+      board.applyPreferences();
+      for (const run of [() => board.fit(), () => { board.select(["a", "b"]); board.fitSelection(); board.select([]); }]) {
+        run();
+        const rail = board.toolbar.getBoundingClientRect(), edge = stage.getBoundingClientRect(), actual = board.toolbar.dataset.side;
+        const boxes = ["a", "b"].map(id => frame(id).getBoundingClientRect());
+        for (const box of boxes) {
+          check(actual !== "right" || box.right <= rail.left, side + " " + size + ": a card is under the rail");
+          check(actual !== "left" || box.left >= rail.right, side + " " + size + ": a card is under the rail");
+          check(actual !== "top" || box.top >= rail.bottom, side + " " + size + ": a card is under the rail");
+          check(actual !== "bottom" || box.bottom <= rail.top, side + " " + size + ": a card is under the rail");
+          check(box.bottom <= board.viewTools.getBoundingClientRect().top, side + " " + size + ": a card is under the view controls");
+          check(box.left >= edge.left && box.right <= edge.right && box.top >= edge.top && box.bottom <= edge.bottom, "a card is out of view");
+        }
+      }
+    }
+  });
+
+  await scenario("several lines join two cards side by side and are picked and removed together (F-55, F-56)", () => {
+    const { board, session, stage } = mount({ nodes: [note("a", 0, 0, "a"), note("b", 400, 200, "b"), note("c", 0, 400, "c")], edges: [] });
+    board.camera = { x: 100, y: 60, z: 1 };
+    board.transform();
+    for (let i = 0; i < 3; i++) board.makeEdge({ id: "a" }, { id: "b" });
+    board.makeEdge({ id: "a" }, { id: "c" });
+    equal(session.doc.data.edges.length, 4, "a further line between two cards was refused");
+    const ids = session.doc.data.edges.map(e => e.id);
+    const middles = ids.slice(0, 3).map(id => { const r = board.routes.get(id); return [r.labelX, r.labelY]; });
+    for (const [i, p] of middles.entries()) for (const q of middles.slice(i + 1))
+      check(Math.hypot(p[0] - q[0], p[1] - q[1]) >= 6, "two lines lie on one another: " + JSON.stringify(middles));
+    const hit = id => active.host.querySelector('[data-edge-id="' + id + '"] .fc-hit');
+    const press = (id, options = {}) => hit(id).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerId: 1, ...options }));
+    press(ids[0]);
+    equal([[...board.pickedEdges], active.host.querySelectorAll(".fc-handles .fc-port").length > 0], [[ids[0]], true], "a single line lost its handles");
+    press(ids[1], { shiftKey: true });
+    press(ids[3], { metaKey: true });
+    equal([...board.pickedEdges], [ids[0], ids[1], ids[3]], "a modifier did not add lines");
+    equal([active.host.querySelectorAll(".fc-handles .fc-port").length, active.host.querySelectorAll("[data-edge-id].is-picked").length], [0, 3], "several picked lines are not marked");
+    hostBar("edge");
+    press(ids[1], { shiftKey: true });
+    equal([...board.pickedEdges], [ids[0], ids[3]], "a modifier did not take a line out");
+    board.applyEdge(edge => { edge.folio.dash = true; });
+    equal(session.doc.data.edges.map(e => Boolean(e.folio?.dash)), [true, false, false, true], "the look did not reach the picked lines");
+    rightClick(hit(ids[3]));
+    equal(board.pickedEdges.size, 2, "a right click on a picked line dropped the others");
+    board.closeToolMenus();
+    stage.focus();
+    key("Delete", {}, stage);
+    equal(session.doc.data.edges.map(e => e.id), [ids[1], ids[2]], "Delete did not remove just the picked lines");
+    board.history(false);
+    equal(session.doc.data.edges.map(e => e.id), ids, "one undo did not bring the lines back");
+    // A selection box over lines alone picks them.
+    board.select([]);
+    const rect = stage.getBoundingClientRect(), at = (x, y) => ({ x: rect.left + 100 + x, y: rect.top + 60 + y });
+    pointer("pointerdown", at(150, 30));
+    pointer("pointermove", at(380, 330));
+    pointer("pointerup", at(380, 330));
+    equal([selectedIds(), ids.slice(0, 3).every(id => board.pickedEdges.has(id))], [[], true], "a box over lines did not pick them");
+  });
+
+  await scenario("a picked table's cell menu reaches the card, and Ctrl+X cuts cells (F-54, F-62)", () => {
+    const { board, session } = mount({ nodes: [], edges: [] });
+    toolbar(ui("表格", "Table"));
+    const [id] = selectedIds();
+    const cell = (row, col) => frame(id).querySelector('[data-row="' + row + '"][data-col="' + col + '"]');
+    const item = label => [...document.querySelectorAll(".fc-table-menu > button")].find(b => b.textContent === label);
+    selectAt(point(cell(0, 0)));
+    rightClick(cell(0, 0));
+    for (const label of [ui("缩放至此卡片", "Zoom to card"), ui("适应内容大小", "Fit to content"), ui("卡片颜色", "Card color"), ui("更多卡片操作", "More card actions"), ui("删除卡片", "Delete card")])
+      check(item(label), "the cell menu has no " + label + ": " + [...document.querySelectorAll(".fc-table-menu > button")].map(b => b.textContent).join());
+    item(ui("卡片颜色", "Card color")).click();
+    check(document.querySelector('.folio-card-popover[data-tool="color"]'), "the card's colour did not open");
+    board.items.get(id).ctrl.closeTools();
+    rightClick(cell(0, 0));
+    item(ui("更多卡片操作", "More card actions")).click();
+    check(document.querySelector(".fc-context-menu"), "the card's own menu did not open");
+    board.closeToolMenus();
+    const p = point(cell(0, 0));
+    selectAt(p);
+    selectAt(point(cell(1, 1)), { ctrlKey: true });
+    const text = findNode(id).text;
+    check(clipboard("cut", {}, frame(id).querySelector(".fc-table-card")).handled, "the cut was not taken");
+    check(findNode(id) && findNode(id).text !== text, "Ctrl+X on cells took the whole card, or nothing");
+    board.history(false);
+    equal(findNode(id).text, text, "undo did not bring the cells back");
+    selectAt(point(cell(0, 0)));
+    rightClick(cell(0, 0));
+    item(ui("删除卡片", "Delete card")).click();
+    equal(session.doc.data.nodes.length, 0, "the card was not deleted");
+  });
+
+  await scenario("an emptied topic can still be picked, and Escape keeps what was typed in a new one (F-58, F-59)", () => {
+    const map = sorterMap();
+    map.nodes[0].folio.mm.root.children[0].text = "";
+    const { board } = mount(map);
+    board.select(["map"]);
+    const root = () => findNode("map").folio.mm.root;
+    const box = mapTopic("a").getBoundingClientRect();
+    const press = { x: box.left + 3, y: box.top + 3 };
+    const target = document.elementFromPoint(press.x, press.y);
+    check(target === mapTopic("a"), "the press is not on the topic's own padding");
+    pointer("pointerdown", press);
+    pointer("pointerup", press);
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: press.x, clientY: press.y }));
+    equal(mapTopic("a").dataset.active, "true", "an empty topic cannot be picked");
+    mapTopic("a").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    const draft = () => active.host.querySelector(".folio-map-topic .folio-card-editor");
+    check(draft(), "an empty topic cannot be edited");
+    draft().value = "typed";
+    key("Escape", {}, draft());
+    equal(root().children[0].text, "typed", "Escape dropped what was typed in a topic");
+    const count = root().children.length;
+    mapTopic("a").focus();
+    key("Enter", {}, mapTopic("a"));
+    equal(root().children.length, count + 1, "no topic was added");
+    draft().value = "kept";
+    draft().dispatchEvent(new Event("input", { bubbles: true }));
+    key("Escape", {}, draft());
+    check(!draft() && root().children.some(child => child.text === "kept"), "Escape dropped what was typed in a new topic");
+    key("Enter", {}, mapTopic("a"));
+    draft().value = "";
+    key("Escape", {}, draft());
+    check(root().children.some(child => child.text === ui("新主题", "New topic")), "an unused new topic lost its placeholder");
+  });
+
+  await scenario("Escape keeps what was typed in a card, as one undo step, but not half a path", () => {
+    const { board, session } = mount({ nodes: [
+      note("n", 0, 0, "before"), note("t", 300, 0, "before", { folio: { kind: "text" } }), note("s", 600, 0, "before", { folio: { kind: "sticky" } }),
+      { id: "g", type: "group", x: 0, y: 300, width: 300, height: 200, label: "before" },
+      { id: "l", type: "link", x: 400, y: 300, width: 300, height: 120, url: "https://example.com/" },
+      note("k", 800, 300, "## before\n- [ ] item", { width: 420, height: 240, folio: { kind: "kanban" } }),
+    ], edges: [] });
+    const editor = (id) => frame(id).querySelector(".folio-card-editor");
+    for (const [id, field] of [["n", "text"], ["t", "text"], ["s", "text"], ["g", "label"]]) {
+      board.select([id]);
+      const source = session.doc.source;
+      board.items.get(id).ctrl.edit();
+      editor(id).value = "after";
+      key("Escape", {}, editor(id));
+      check(!editor(id), "Escape did not end the edit of " + id);
+      equal(findNode(id)[field], "after", "Escape dropped the text of " + id);
+      board.history(false);
+      equal(session.doc.source, source, "undo did not take back the edit of " + id);
+    }
+    board.select(["l"]);
+    board.items.get("l").ctrl.edit();
+    editor("l").value = "https://exam";
+    key("Escape", {}, editor("l"));
+    equal(findNode("l").url, "https://example.com/", "Escape saved half an address");
+    board.select(["k"]);
+    frame("k").querySelector(".folio-kb-title").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    const title = frame("k").querySelector(".folio-kb-title-input");
+    title.value = "after";
+    key("Escape", {}, title);
+    check(findNode("k").text.startsWith("## after"), "Escape dropped the title of a kanban column");
+  });
+
+  await scenario("a card fitted to its text keeps no blank under it with snapping on", async () => {
+    const long = "这是一整段没有换行的文字，用来检查适应内容大小之后的高度。".repeat(4);
+    const { board } = mount({ nodes: [note("n", 0, 10, long, { width: 580, height: 300 })], edges: [] });
+    board.prefs.snap = true;
+    const blank = () => {
+      const body = frame("n").querySelector(".folio-card-body"), range = document.createRange();
+      range.selectNodeContents(body);
+      return (frame("n").getBoundingClientRect().bottom - range.getBoundingClientRect().bottom) / board.camera.z;
+    };
+    for (const width of [580, 400, 300, 220]) {
+      board.patch("n", { width, height: 300 });
+      await new Promise(done => setTimeout(done, 20));
+      board.fitSelectedToContent(["n"]);
+      check(blank() >= 8 && blank() <= 18, "a blank of " + blank() + " under the text at " + width);
+    }
+    const { height } = findNode("n");
+    board.select(["n"]);
+    const from = point(frame("n")), to = { x: from.x + 65, y: from.y + 47 };
+    pointer("pointerdown", from);
+    pointer("pointermove", to);
+    pointer("pointerup", to);
+    equal([findNode("n").x % 20, findNode("n").y % 20, findNode("n").height], [0, 0, height], "dragging the card put a blank under its text");
+  });
+
+  await scenario("frameless text stands midway up its box, whatever look it is given", async () => {
+    const { board } = mount({ nodes: [note("t", 0, 0, "无框文字", { width: 296, height: 80, folio: { kind: "text", markdown: true, border: "dashed" } }),
+      note("n", 400, 0, "卡片", { width: 296, height: 80 })], edges: [] });
+    await new Promise(done => setTimeout(done, 20));
+    const off = (id) => {
+      const range = document.createRange();
+      range.selectNodeContents(frame(id).querySelector(".folio-card-body"));
+      const text = range.getBoundingClientRect(), box = frame(id).getBoundingClientRect();
+      return ((text.top - box.top) - (box.bottom - text.bottom)) / board.camera.z;
+    };
+    check(Math.abs(off("t")) <= 1, "the text is " + off("t") + " off the middle");
+    check(off("n") < -10, "a card's text no longer starts at the top");
+    board.patch("t", { folio: { ...findNode("t").folio, kind: "note", inset: "text" } }, { redraw: true });
+    await new Promise(done => setTimeout(done, 20));
+    check(Math.abs(off("t")) <= 1, "the text moved with its look: " + off("t"));
+  });
+
+  await scenario("changing a text's look moves neither its text nor its border (F-60)", () => {
+    const { board } = mount({ nodes: [
+      { id: "col", type: "group", x: 0, y: 0, width: 300, height: 240, label: "C", folio: { kind: "column" } },
+      note("in", 12, 56, "inside", { width: 276, height: 46, folio: { kind: "text", border: "solid" } }),
+      note("out", 400, 0, "outside"),
+    ], edges: [] });
+    for (const [id, names] of [["in", [ui("卡片", "Card"), ui("无框文字", "Text")]], ["out", [ui("无框文字", "Text"), ui("卡片", "Card")]]]) {
+      board.select([id]);
+      const place = () => {
+        const body = frame(id).querySelector(".folio-card-body"), css = getComputedStyle(body);
+        return [css.paddingLeft, css.paddingTop, findNode(id).y, findNode(id).height, findNode(id).folio.border ?? null];
+      };
+      const before = place();
+      for (const name of names) {
+        active.host.querySelector(`.fc-context-tools [aria-label="${ui("边框", "Border")}"]`).click();
+        const choice = [...document.querySelectorAll(".folio-card-popover button")].find(b => b.getAttribute("aria-label") === name || b.textContent.trim() === name);
+        check(choice, "no look called " + name + ": " + [...document.querySelectorAll(".folio-card-popover button")].map(b => b.getAttribute("aria-label") || b.textContent).join());
+        choice.click();
+        board.items.get(id).ctrl.closeTools();
+        if (name === names[0]) equal(place().slice(0, 4), before.slice(0, 4), "the text of " + id + " moved with its look");
+        if (id === "in" && name === names[0]) equal(findNode(id).folio.border, "solid", "the border set by hand was dropped");
+      }
+      equal(place(), before, "going back moved the text of " + id + " or changed its border");
+      check(!("inset" in findNode(id).folio), "a card back in its own look still keeps an inset");
+    }
+  });
+
+  await scenario("a drawing is split into cards for its strokes, or gives up the picked one", () => {
+    const stroke = (y) => ({ c: "currentColor", s: 4, p: [10, y, 0, 60, y, 0, 110, y, 0] });
+    const sketch = (id, x, strokes) => ({ id, type: "text", x, y: 0, width: 240, height: 200, text: "<svg/>", color: "3", folio: { kind: "drawing", vw: 120, vh: 100, strokes } });
+    const { board, session } = mount({ nodes: [sketch("d", 0, [stroke(20), stroke(50), stroke(80)]), note("n", 400, 0, "n"), { ...sketch("one", 0, [stroke(20)]), y: 400 }],
+      edges: [{ id: "e", fromNode: "d", toNode: "n" }] });
+    const tool = (name) => active.host.querySelector(`.fc-context-tools [aria-label="${name}"]`);
+    const all = ui("拆分为单独笔迹", "Split into separate strokes"), off = ui("拆出选中的笔迹", "Split off the picked stroke");
+    const source = session.doc.source;
+    const middle = (id) => { const r = frame(id).querySelector("svg path").getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
+    const drawings = () => session.doc.data.nodes.filter(n => n.folio.kind === "drawing" && n.id !== "one");
+    const rows = [...frame("d").querySelectorAll("svg path")].map(p => { const r = p.getBoundingClientRect(); return Math.round(r.top + r.height / 2); });
+    board.select(["one"]);
+    check(!tool(all), "a drawing of one stroke can be split");
+    board.select(["d"]);
+    tool(all).click();
+    equal(drawings().map(n => [n.folio.strokes.length, n.color]), [[1, "3"], [1, "3"], [1, "3"]], "the strokes are not cards of their own");
+    equal(drawings().map(n => middle(n.id)), rows, "a stroke moved");
+    equal(selectedIds(), [], "the parts are still picked together");
+    equal(notices.splice(0), [ui("已拆分为 3 张笔迹卡", "Split into 3 drawings")], "the split was not reported");
+    equal(session.doc.data.edges[0].fromNode, "d", "the line lost its drawing");
+    board.history(false);
+    equal(session.doc.source, source, "undo did not put the drawing together");
+    board.select(["d"]);
+    const at = svgPoint(frame("d").querySelector("svg"), 60, 50);
+    selectAt(at).dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: at.x, clientY: at.y }));
+    check(tool(off) && !tool(all), "the tool does not follow the picked stroke");
+    rightClick(frame("d"), at);
+    [...document.querySelectorAll(".fc-context-menu button")].find(b => b.textContent.includes(off)).click();
+    equal(drawings().map(n => n.folio.strokes.length), [2, 1], "the picked stroke did not come off");
+    const [, taken] = drawings();
+    equal([selectedIds(), middle(taken.id)], [[taken.id], rows[1]], "the stroke taken off is not picked, or moved");
+  });
+
+  await scenario("picked drawings merge into one card and come apart again", () => {
+    const sketch = (id, x, y) => ({ id, type: "text", x, y, width: 120, height: 40, text: "<svg/>", folio: { kind: "drawing", vw: 120, vh: 40, strokes: [{ c: "currentColor", s: 4, p: [10, 20, 0, 60, 20, 0, 110, 20, 0] }] } });
+    const { board, session } = mount({ nodes: [sketch("a", 0, 0), note("n", 400, 0, "n"), sketch("b", 30, 100), sketch("c", 0, 200),
+      { ...group("box", 400, 200, 260, 160, "Box"), folio: { kind: "column" } }, { ...sketch("in", 412, 256), width: 236 }],
+    edges: [{ id: "e", fromNode: "n", toNode: "b" }, { id: "between", fromNode: "a", toNode: "c" }] });
+    const label = ui("合并为一张笔迹卡", "Merge into one drawing");
+    const tool = () => active.host.querySelector(`.fc-context-tools [aria-label="${label}"]`);
+    const tops = () => [...active.host.querySelectorAll(".fc-frame svg path[data-stroke]")].map(p => Math.round(p.getBoundingClientRect().top)).sort((x, y) => x - y);
+    const source = session.doc.source, before = tops();
+    for (const ids of [["a"], ["a", "n"], ["a", "in"]]) {
+      board.select(ids);
+      check(!tool(), ids + " can be merged");
+    }
+    board.select(["a", "b", "c"]);
+    check(tool(), "drawings picked together cannot be merged");
+    rightClick(frame("a"));
+    [...document.querySelectorAll(".fc-context-menu button")].find(b => b.textContent.includes(label)).click();
+    equal(session.doc.data.nodes.map(n => n.id), ["n", "a", "box", "in"], "the drawings are not one card, as high as the topmost");
+    equal([findNode("a").folio.strokes.length, selectedIds(), tops()], [3, ["a"], before], "a stroke was lost or moved, or the card is not picked");
+    equal(session.doc.data.edges, [{ id: "e", fromNode: "n", toNode: "a" }], "the lines did not follow");
+    board.history(false);
+    equal(session.doc.source, source, "undo did not bring the drawings back");
+    board.select(["a", "b", "c"]);
+    tool().click();
+    active.host.querySelector(`.fc-context-tools [aria-label="${ui("拆分为单独笔迹", "Split into separate strokes")}"]`).click();
+    notices.splice(0);
+    equal([session.doc.data.nodes.filter(n => n.folio?.kind === "drawing").length, tops()], [4, before], "the merged card did not come apart");
+  });
+
+  await scenario("strokes already drawn take another pen, width and colour (F-57)", () => {
+    const stroke = (y, extra = {}) => ({ c: "currentColor", s: 4, p: [10, y, 0, 60, y, 0, 110, y, 0], ...extra });
+    const { board, session } = mount({ nodes: [{ id: "d", type: "text", x: 0, y: 0, width: 240, height: 160, text: "<svg/>",
+      folio: { kind: "drawing", vw: 120, vh: 80, strokes: [stroke(20), stroke(60, { future: 1 })] } }], edges: [] });
+    const strokes = () => findNode("d").folio.strokes;
+    board.select(["d"]);
+    const at = svgPoint(frame("d").querySelector("svg"), 60, 60);
+    const target = selectAt(at);
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: at.x, clientY: at.y }));
+    equal(frame("d").querySelectorAll(".is-picked[data-stroke]").length, 1, "a click did not pick the stroke");
+    const open = () => active.host.querySelector(`.fc-context-tools [aria-label="${ui("笔迹样式", "Stroke style")}"]`).click();
+    const choose = (field, value) => document.querySelector(`.folio-card-popover [data-appearance-field="${field}"] [data-value="${value}"]`).click();
+    open();
+    choose("strokePen", true);
+    equal(strokes().map(s => [s.s, Boolean(s.h), s.future ?? null]), [[4, false, null], [12, true, 1]], "the picked stroke did not become a highlighter's");
+    check(findNode("d").text.includes('stroke-opacity="0.42"'), "the stored picture was not redrawn");
+    choose("strokeWidth", 16);
+    equal(strokes()[1].s, 24, "the width did not follow the drawing's scale");
+    const shown = findNode("d");
+    check(Math.abs(shown.width / shown.folio.vw - 2) < .01 && Math.abs(shown.height / shown.folio.vh - 2) < .01, "the drawing's scale changed");
+    board.items.get("d").ctrl.closeTools();
+    // With no stroke picked the panel changes them all.
+    board.select([]);
+    board.select(["d"]);
+    open();
+    choose("strokePen", false);
+    choose("strokeWidth", 2);
+    equal(strokes().map(s => [s.s, Boolean(s.h)]), [[1, false], [1, false]], "the whole drawing did not change");
+    const steps = session.doc.undoStack.length;
+    equal(steps, 4, "each change is not one undo step");
+    for (let i = 0; i < steps; i++) board.history(false);
+    equal(strokes().map(s => s.s), [4, 4], "undo did not bring the strokes back");
   });
 
   await scenario("a topic is as wide as its text, up to a width where it wraps, also while typing", async () => {

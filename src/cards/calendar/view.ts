@@ -435,8 +435,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
     input.addEventListener("keydown", (event) => {
       event.stopPropagation();
       if (event.isComposing) return;
-      if (event.key === "Enter") finish(true);
-      else if (event.key === "Escape") finish(false);
+      if (event.key === "Enter" || event.key === "Escape") finish(true);
     });
     input.addEventListener("blur", () => finish(true));
     input.focus({ preventScroll: true });

@@ -458,6 +458,18 @@ icons["fc-background"] = (s) => {
   draw(s, "path", { d: "M3.5 12.5 C7 10.5 9.5 14.5 13 12.5 C15.8 10.9 18 11.4 20.5 12.5 V16.5 A3 3 0 0 1 17.5 19.5 H6.5 A3 3 0 0 1 3.5 16.5 Z", ...TINT });
   for (const x of [8, 12, 16]) draw(s, "circle", { cx: x, cy: 8.5, r: 1.1, fill: "currentColor", stroke: "none" });
 };
+/** Two strokes, set apart by a dashed line. */
+icons["fc-split-strokes"] = (s) => {
+  draw(s, "path", { d: "M4 7.5 C6.5 3 9.5 3 12 6.5 S17.5 10 20 5.5", "stroke-width": 1.7 });
+  draw(s, "path", { d: "M3.5 12.5 H20.5", "stroke-dasharray": "2 2.6", "stroke-width": 1.2, opacity: 0.6 });
+  draw(s, "path", { d: "M4 18.5 C6.5 14 9.5 14 12 17.5 S17.5 21 20 16.5", "stroke-width": 1.7 });
+};
+/** Two strokes in one card. */
+icons["fc-merge-strokes"] = (s) => {
+  draw(s, "rect", { x: 3.5, y: 3.5, width: 17, height: 17, rx: 3, "stroke-width": 1.2, opacity: 0.6 });
+  draw(s, "path", { d: "M7 10 C8.7 7.2 10.3 7.2 12 9 S15.3 10.8 17 8", "stroke-width": 1.7 });
+  draw(s, "path", { d: "M7 16 C8.7 13.2 10.3 13.2 12 15 S15.3 16.8 17 14", "stroke-width": 1.7 });
+};
 icons["fc-duplicate"] = (s) => {
   draw(s, "rect", { x: 3.5, y: 3.5, width: 11, height: 11, rx: 2, opacity: 0.55 });
   draw(s, "rect", { x: 9.5, y: 9.5, width: 11, height: 11, rx: 2, fill: "var(--background-primary)" });

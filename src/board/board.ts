@@ -34,6 +34,7 @@ import { applyCanvasTheme, clearCanvasTheme } from "./theme-scope.ts";
 import { mountTooltips } from "../ui/tooltip.ts";
 import * as selection from "./selection.ts";
 import { formatCombo, resolveShortcuts } from "./shortcuts.ts";
+import * as grid from "./grid.ts";
 import * as sizing from "./sizing.ts";
 import * as toolbarModule from "./toolbar.ts";
 
@@ -79,7 +80,10 @@ class Board {
   declare camera: { x: number; y: number; z: number; };
   declare routes: ReturnType<typeof routeEdges>;
   declare life: AbortController;
+  /** The connection picked last: with several picked, the one the toolbar goes by. */
   declare activeEdge: string | null;
+  /** Every picked connection. */
+  declare pickedEdges: Set<string>;
   declare penMode: boolean;
   declare connecting: boolean;
   declare pen: { mode: string; color: string; width: number; };
@@ -164,6 +168,7 @@ class Board {
     this.routes = new Map();
     this.life = new this.dom.defaultView.AbortController();
     this.activeEdge = null;
+    this.pickedEdges = new Set();
     this.penMode = false;
     this.connecting = false;
     this.pen = { mode: "pen", color: this.prefs.cardDefaults?.drawing?.ink ?? "", width: 4 };
@@ -619,25 +624,24 @@ class Board {
       height: this.stage.clientHeight / z,
     };
   }
-  /** The view less the strip the tool rail covers on its side: where content can be seen whole. */
-  openViewport() {
-    const view = this.viewport();
+  /** The strip of the stage the tool rail covers on its side, in screen pixels. */
+  railInsets() {
+    const insets = { left: 0, right: 0, top: 0, bottom: 0 };
     const bar = this.toolbar;
-    if (!bar || bar.hidden || !bar.offsetWidth || !bar.offsetHeight) return view;
-    const stage = this.stage.getBoundingClientRect(), rail = bar.getBoundingClientRect(), z = this.camera.z;
+    if (!bar || bar.hidden || !bar.offsetWidth || !bar.offsetHeight) return insets;
+    const stage = this.stage.getBoundingClientRect(), rail = bar.getBoundingClientRect();
     const side = bar.dataset.side || "right";
-    if (side === "right") view.width -= Math.max(0, stage.right - rail.left) / z;
-    else if (side === "bottom") view.height -= Math.max(0, stage.bottom - rail.top) / z;
-    else if (side === "left") {
-      const cut = Math.max(0, rail.right - stage.left) / z;
-      view.x += cut;
-      view.width -= cut;
-    } else if (side === "top") {
-      const cut = Math.max(0, rail.bottom - stage.top) / z;
-      view.y += cut;
-      view.height -= cut;
-    }
-    return view;
+    if (side === "right") insets.right = Math.max(0, stage.right - rail.left);
+    else if (side === "bottom") insets.bottom = Math.max(0, stage.bottom - rail.top);
+    else if (side === "left") insets.left = Math.max(0, rail.right - stage.left);
+    else if (side === "top") insets.top = Math.max(0, rail.bottom - stage.top);
+    return insets;
+  }
+  /** The view less the strip under the tool rail: where content can be seen whole. */
+  openViewport() {
+    const view = this.viewport(), z = this.camera.z;
+    const { left, right, top, bottom } = this.railInsets();
+    return { x: view.x + left / z, y: view.y + top / z, width: view.width - (left + right) / z, height: view.height - (top + bottom) / z };
   }
   /** The centre and zoom on screen, or last on screen while the tab is hidden. */
   viewState(): Viewport | null {
@@ -700,15 +704,17 @@ class Board {
     const size = Number(this.prefs.gridSize);
     return size >= 4 && size <= 200 ? size : DEFAULT_PREFERENCES.gridSize;
   }
-  /** A board coordinate on the grid when snapping is on. */
+  /** A board coordinate on the grid when snapping is on: the grid that is set, whatever the zoom shows of it. */
   snap(value: number) {
-    if (!this.prefs.snap) return value;
-    const pitch = this.prefs.grid === "none" ? this.gridSize : camera.visibleGridPitch(this);
-    return Math.round(value / pitch) * pitch;
+    return this.prefs.snap ? Math.round(value / this.gridSize) * this.gridSize : value;
+  }
+  /** With snapping on, a size from `at` that takes the far edge out to the grid. */
+  snapSpan(at: number, size: number) {
+    return this.prefs.snap ? Math.ceil((at + size) / this.gridSize - 1e-6) * this.gridSize - at : size;
   }
   /**
-   * How far something at `from` goes when it is moved by `by`: to the nearest dot. From a place off the
-   * grid the first step goes the way it is moved (`leading`), never back.
+   * How far something at `from` goes when it is moved by `by`: to the nearest grid point. From a place off
+   * the grid the first step goes the way it is moved (`leading`), never back.
    */
   snapMove(from: number, by: number, leading: boolean) {
     if (!this.prefs.snap) return by;
@@ -808,8 +814,18 @@ class Board {
     );
     if (applied && members?.size && field !== "fontColor") this.growColumnText(id, members);
   }
-  select(ids: Iterable<string>, edge: string|null = null) {
-    return selection.select(this, ids, edge);
+  select(ids: Iterable<string>, edge: string|null = null, edges: Iterable<string> = edge ? [edge] : []) {
+    return selection.select(this, ids, edge, edges);
+  }
+  /** Picks connections, and nothing else; the last one leads. */
+  selectEdges(edges: Iterable<string>) {
+    const picked = [...edges];
+    this.select([], picked.at(-1) ?? null, picked);
+  }
+  /** The picked connections the canvas has, the leading one first. */
+  edgesPicked() {
+    return allEdges(this.data).filter(edge => this.pickedEdges.has(edge.id))
+      .sort((a, b) => Number(b.id === this.activeEdge) - Number(a.id === this.activeEdge));
   }
   /**
    * A first press on a card inside a container picks the container (to select or drag it whole);
@@ -983,6 +999,19 @@ class Board {
             board.fitSelection();
           },
           fitToContent: () => board.fitSelectedToContent([n.id]),
+          openTool: (label) => {
+            if (this.contextToolbar.hidden) return;
+            [...this.contextToolbar.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === label)?.click();
+          },
+          cardMenu: (at) => {
+            board.select([n.id]);
+            board.rightMenu(at);
+          },
+          removeCard: () => {
+            board.select([n.id]);
+            board.remove();
+            board.stage.focus({ preventScroll: true });
+          },
           viewport: () => board.openViewport(),
           get selected() {
             return board.selected.has(n.id);
@@ -993,10 +1022,12 @@ class Board {
           patchNode: (id, fields) => this.patch(id, fields, { redraw: true }),
           grow: (height) => {
             const current = this.nodes.find((node) => node.id === n.id);
-            if (current && height > current.height) this.patch(n.id, { height: Math.ceil(height) }, { history: false });
+            // In a container the cards below move down with it, and the container grows.
+            if (current && height > current.height)
+              this.patch(n.id, { height: Math.ceil(height) }, { history: false, layout: grid.inColumn(this, n.id) });
           },
           textFits: () => this.textFits(n.id),
-          settleText: (shrink) => this.settleText(n.id, shrink),
+          settleText: (shrink, grew) => this.settleText(n.id, shrink, grew),
           paragraphHint: (event) => {
             const p = event && this.point(event);
             const target = p ? noteAt(this.nodes, p.x, p.y, n.id) : null;
@@ -1033,6 +1064,8 @@ class Board {
           onToolsChange: () => this.renderContext(),
           startCrop: () => this.startCrop(n.id),
           keepDrawing: () => this.keepDrawing(n.id),
+          canSplitDrawing: () => drawing.canSplitDrawing(this, n.id),
+          splitDrawing: (picked) => drawing.splitDrawing(this, n.id, picked),
           replaceFile: () => this.replaceFile(n.id),
           viewImage: (image) => this.viewImage(n.id, image),
           toolAnchor: (action) => this.selected.size === 1 && this.selected.has(n.id)
@@ -1129,8 +1162,8 @@ class Board {
   textFits(id: string) {
     return sizing.textFits(this, id);
   }
-  settleText(id: string, shrink: boolean) {
-    return sizing.settleText(this, id, shrink);
+  settleText(id: string, shrink: boolean, grew: boolean = false) {
+    return sizing.settleText(this, id, shrink, grew);
   }
   mountResizeHandles(parent: HTMLElement, id?: string) {
     return sizing.mountResizeHandles(this, parent, id);
@@ -1160,7 +1193,7 @@ class Board {
     for (const id of targets) {
       const node = this.items.get(id)?.node;
       const text = node?.type === "text" && TEXT_FIT_KINDS.has(node.folio?.kind || "note");
-      const keepWidth = text && (node.folio?.autoWidth !== true || sizing.inColumn(this, id));
+      const keepWidth = text && (node.folio?.autoWidth !== true || grid.inColumn(this, id));
       this.fitToContent(id, keepWidth ? "s" : "se");
     }
     // Several cards fitted undo together: keep only the step taken before the first.
@@ -1178,6 +1211,9 @@ class Board {
   applyFit(node: CanvasNode, fields: (Partial<CanvasNode> & Pick<Rect,"width"|"height">) | null, side: string = "se") {
     if (!fields) return false;
     const next = { ...fields };
+    if (!grid.inColumn(this, node.id)) Object.assign(next, grid.snapSize(this, node, {
+      width: Math.round(next.width), height: Math.round(next.height),
+    }, { x: side.includes("w") ? 0 : node.x, y: side.includes("n") ? 0 : node.y }));
     if (next.x === undefined) next.x = side.includes("w") ? node.x + node.width - next.width : node.x;
     if (next.y === undefined) next.y = side.includes("n") ? node.y + node.height - next.height : node.y;
     next.width = Math.round(next.width);
@@ -1260,7 +1296,8 @@ class Board {
     if (same && !drag) return;
     if (this.connecting) this.setConnectionMode(false);
     if (this.penMode) this.setPenMode(false);
-    this.placement = { kind, anchor, fields: this.cardFields(kind) };
+    const fields = this.cardFields(kind);
+    this.placement = { kind, anchor, fields: { ...fields, ...grid.snapSize(this, fields, fields) } };
     this.paintPlacePreview(kind, label);
     anchor?.setAttribute("aria-pressed", "true");
     this.stage.classList.add("is-placing");
@@ -1434,6 +1471,18 @@ class Board {
   setPenMode(active: boolean) {
     return drawing.setPenMode(this, active);
   }
+  canSplitDrawing(id: string) {
+    return drawing.canSplitDrawing(this, id);
+  }
+  mergeableDrawings() {
+    return drawing.mergeableDrawings(this);
+  }
+  mergeDrawings() {
+    return drawing.mergeDrawings(this);
+  }
+  splitDrawing(id: string, picked: number | null) {
+    return drawing.splitDrawing(this, id, picked);
+  }
   /** Pen mode drawing into one drawing card ("Continue drawing"), even when it was resized. */
   keepDrawing(id: string) {
     const node = this.nodes.find((n) => n.id === id);
@@ -1494,16 +1543,15 @@ class Board {
     pin.setAttribute("r", String(5 / this.camera.z));
   }
   remove() {
-    const ids = new Set(this.selected),
-      edge = this.activeEdge;
-    if (!ids.size && !edge) return;
-    this.commit((d) => this.deleteObjects(d, ids, edge));
+    const ids = new Set(this.selected), edges = new Set(this.pickedEdges);
+    if (!ids.size && !edges.size) return;
+    this.commit((d) => this.deleteObjects(d, ids, edges));
     this.select([]);
   }
-  deleteObjects(d: CanvasData, ids: Set<string>, edge: string|null = null) {
-    if (!ids.size && !edge) return;
+  deleteObjects(d: CanvasData, ids: Set<string>, edges: Set<string> = new Set()) {
+    if (!ids.size && !edges.size) return;
     if (d.nodes) d.nodes = d.nodes.filter(n => !ids.has(n.id));
-    const keep = (e: CanvasEdge) => e.id !== edge && !ids.has(e.fromNode) && !ids.has(e.toNode);
+    const keep = (e: CanvasEdge) => !edges.has(e.id) && !ids.has(e.fromNode) && !ids.has(e.toNode);
     if (d.edges) d.edges = d.edges.filter(keep);
     if (d.folio?.lines) d.folio.lines = d.folio.lines.filter(keep);
     if (d.nodes) fitGroups(this.nodes, d.nodes, layoutColumns(this.nodes, d.nodes, ids));
@@ -1664,7 +1712,7 @@ class Board {
   blankMenu(origin: MouseEvent) {
     this.rightMenu(origin, { blank: true });
   }
-  rightMenu(origin: MouseEvent, options: {blank?:boolean} = {}) {
+  rightMenu(origin: PointerLike, options: {blank?:boolean} = {}) {
     return menus.rightMenu(this, origin, options);
   }
   /** A shortcut as the menus show it: the user's own key for a command, or a fixed one. */
@@ -1798,10 +1846,11 @@ class Board {
   }
   applyEdge(patch: (edge:EditableEdge)=>void) {
     this.commit((d) => {
-      const edge = allEdges(d).find((item) => item.id === this.activeEdge);
-      if (!edge) return;
-      edge.folio = { ...edge.folio };
-      patch((edge as EditableEdge));
+      for (const edge of allEdges(d)) {
+        if (!this.pickedEdges.has(edge.id)) continue;
+        edge.folio = { ...edge.folio };
+        patch((edge as EditableEdge));
+      }
     });
   }
   routeMenu(el: HTMLElement) {

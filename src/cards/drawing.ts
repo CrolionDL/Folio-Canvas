@@ -249,6 +249,141 @@ function appendScaled(node: StoredDrawing, stroke: PenStroke, vw: number, vh: nu
   };
 }
 
+/** How much larger a drawing shows its own units on the board, both ways taken together. */
+function drawingScale(node: CanvasNode) {
+  const sx = node.width / (Number(node.folio?.vw) || node.width), sy = node.height / (Number(node.folio?.vh) || node.height);
+  return { sx, sy, mean: (sx + sy) / 2 || 1 };
+}
+
+/** The colour a stroke has while none is chosen for it. */
+const plainInk = (highlight: boolean) => highlight ? "#e6aa25" : "currentColor";
+/** A highlighter draws this many times as wide as the pen size it is set to. */
+const HIGHLIGHT_WIDTH = 3;
+
+/** What strokes have in common, as the pen's own settings name it; null where they differ. */
+function strokeLook(node: CanvasNode, indexes: ReadonlySet<number> | null) {
+  const { mean } = drawingScale(node);
+  const looks = drawingStrokes(node).filter(({ index }) => !indexes || indexes.has(index)).map(({ width, color, highlight }) => ({
+    highlight, width: Math.round(width * mean / (highlight ? HIGHLIGHT_WIDTH : 1) * 10) / 10,
+    color: color === plainInk(highlight) ? "" : color,
+  }));
+  if (!looks.length) return null;
+  const shared = <T>(values: T[]) => values.every((value) => value === values[0]) ? values[0] : null;
+  return {
+    highlight: shared(looks.map((look) => look.highlight)), width: shared(looks.map((look) => look.width)),
+    color: shared(looks.map((look) => look.color)),
+  };
+}
+
+/**
+ * The fields of a drawing whose strokes (all, or those at `indexes`) take another pen, width (in pen
+ * sizes, as seen on the board) or colour ("" for the pen's own). A stroke that no longer fits makes the
+ * card larger; every stroke keeps its place on the board. Null when nothing changes.
+ */
+function restyleStrokes(node: CanvasNode, indexes: ReadonlySet<number> | null, look: { highlight?: boolean, width?: number, color?: string }) {
+  if (!Array.isArray(node.folio?.strokes)) return null;
+  const vw = Number(node.folio.vw) || node.width, vh = Number(node.folio.vh) || node.height;
+  const { sx, sy, mean } = drawingScale(node);
+  const drawn = new Map(drawingStrokes(node).filter(({ index }) => !indexes || indexes.has(index)).map((stroke) => [stroke.index, stroke]));
+  let left = 0, top = 0, right = vw, bottom = vh, changed = false;
+  let strokes = node.folio.strokes.map((stroke, index) => {
+    const old = drawn.get(index);
+    if (!old) return stroke;
+    const highlight = look.highlight ?? old.highlight;
+    const pen = old.width / (old.highlight ? HIGHLIGHT_WIDTH : 1);
+    const width = rounded((look.width === undefined ? pen : look.width / mean) * (highlight ? HIGHLIGHT_WIDTH : 1));
+    const color = look.color !== undefined ? ink(look.color || plainInk(highlight))
+      : old.color === plainInk(old.highlight) ? plainInk(highlight) : old.color;
+    if (highlight === old.highlight && width === rounded(old.width) && color === old.color) return stroke;
+    changed = true;
+    const next: DrawingStroke = { ...stroke, ...(color === old.color ? {} : { c: color }), s: width };
+    if (highlight) next.h = true;
+    else delete next.h;
+    if (width > old.width) {
+      const pad = width / 2 + 2;
+      for (const p of old.points) {
+        left = Math.min(left, Math.floor(p.x - pad));
+        top = Math.min(top, Math.floor(p.y - pad));
+        right = Math.max(right, Math.ceil(p.x + pad));
+        bottom = Math.max(bottom, Math.ceil(p.y + pad));
+      }
+    }
+    return next;
+  });
+  if (!changed) return null;
+  strokes = strokes.map((stroke) => Array.isArray(stroke?.p) ? shiftStroke(stroke, -left, -top) : stroke);
+  const width = right - left, height = bottom - top;
+  return {
+    ...(width === vw && height === vh ? {} : {
+      x: rounded(node.x + left * sx), y: rounded(node.y + top * sy), width: rounded(width * sx), height: rounded(height * sy),
+    }),
+    text: drawingText(strokes, width, height),
+    folio: { ...node.folio, strokes, vw: width, vh: height },
+  };
+}
+
+/** How many strokes of a drawing can be told apart on the board. */
+const strokeCount = (node: CanvasNode) => drawingStrokes(node).length;
+
+/**
+ * The fields of the drawings one drawing comes apart into: one for each stroke, or the rest and the stroke at
+ * `picked`. Every stroke keeps its place, size and scale on the board. The first part also keeps what Folio
+ * cannot draw. Null with fewer than two strokes.
+ */
+function splitStrokes(node: CanvasNode, picked: number | null) {
+  const drawn = drawingStrokes(node);
+  if (drawn.length < 2 || (picked !== null && !drawn.some(({ index }) => index === picked))) return null;
+  const all = (node as StoredDrawing).folio.strokes;
+  const { sx, sy } = drawingScale(node);
+  const parts = picked === null ? drawn.map((stroke) => [stroke])
+    : [drawn.filter(({ index }) => index !== picked), drawn.filter(({ index }) => index === picked)];
+  return parts.map((part, order) => {
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const { points, width } of part) {
+      const pad = width / 2 + 2;
+      for (const p of points) {
+        left = Math.min(left, Math.floor(p.x - pad));
+        top = Math.min(top, Math.floor(p.y - pad));
+        right = Math.max(right, Math.ceil(p.x + pad));
+        bottom = Math.max(bottom, Math.ceil(p.y + pad));
+      }
+    }
+    const kept = new Set(part.map(({ index }) => index));
+    const strokes = all.flatMap((stroke, index) => kept.has(index) ? [shiftStroke(stroke, -left, -top)]
+      : !order && !drawn.some((known) => known.index === index) ? [stroke] : []);
+    const width = right - left, height = bottom - top;
+    return {
+      x: rounded(node.x + left * sx), y: rounded(node.y + top * sy), width: rounded(width * sx), height: rounded(height * sy),
+      text: drawingText(strokes, width, height),
+      folio: { ...node.folio, strokes, vw: width, vh: height },
+    };
+  });
+}
+
+/**
+ * The fields of one drawing that holds the strokes of several, in the order given. Every stroke keeps its
+ * place and size on the board. Drawings shown at one scale keep it; otherwise the units become the board's.
+ */
+function mergeStrokes(nodes: CanvasNode[]) {
+  const [first] = nodes;
+  const x = Math.min(...nodes.map((n) => n.x)), y = Math.min(...nodes.map((n) => n.y));
+  const width = Math.max(...nodes.map((n) => n.x + n.width)) - x, height = Math.max(...nodes.map((n) => n.y + n.height)) - y;
+  const scales = nodes.map(drawingScale);
+  const alike = scales.every(({ sx, sy }) => Math.abs(sx - scales[0].sx) < 0.005 && Math.abs(sy - scales[0].sy) < 0.005);
+  const unit = alike ? scales[0] : { sx: 1, sy: 1, mean: 1 };
+  const strokes = nodes.flatMap((node, order) => {
+    const kx = scales[order].sx / unit.sx, ky = scales[order].sy / unit.sy, size = scales[order].mean / unit.mean;
+    const dx = (node.x - x) / unit.sx, dy = (node.y - y) / unit.sy;
+    return ((node as StoredDrawing).folio.strokes ?? []).map((stroke) => {
+      if (!isStroke(stroke)) return stroke;
+      if (alike) return shiftStroke(stroke, dx, dy);
+      return { ...stroke, s: rounded(stroke.s * size), p: stroke.p.map((v, i) => i % 3 === 0 ? rounded(v * kx + dx) : i % 3 === 1 ? rounded(v * ky + dy) : v) };
+    });
+  });
+  const vw = rounded(width / unit.sx), vh = rounded(height / unit.sy);
+  return { x, y, width, height, text: drawingText(strokes, vw, vh), folio: { ...first.folio, strokes, vw, vh } };
+}
+
 function renderDrawing(body: HTMLElement, node: CanvasNode) {
   const doc = body.ownerDocument;
   const drawing = doc.createElementNS(NS, "svg");
@@ -260,6 +395,7 @@ function renderDrawing(body: HTMLElement, node: CanvasNode) {
   for (const stroke of drawingStrokes(node)) {
     const path = doc.createElementNS(NS, "path");
     setStroke(path, stroke);
+    path.dataset.stroke = String(stroke.index);
     drawing.append(path);
   }
   body.append(drawing);
@@ -283,4 +419,7 @@ function strokesAt(node: CanvasNode, point: Point, tolerance: number): number[] 
   }).map(stroke => stroke.index);
 }
 
-export { penOutline, appendStroke, drawingStrokes, drawingText, nearDrawing, newDrawing, renderDrawing, setStroke, strokesAt };
+export {
+  appendStroke, drawingStrokes, drawingText, HIGHLIGHT_WIDTH, nearDrawing, newDrawing, penOutline, plainInk, renderDrawing,
+  mergeStrokes, restyleStrokes, setStroke, splitStrokes, strokeCount, strokeLook, strokesAt,
+};

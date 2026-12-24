@@ -18,17 +18,24 @@ export function fit(board: Board, nodes: CanvasNode[]) {
   }
   board.stageSize = { width: w, height: h };
   const r = extent(nodes);
-  board.camera.z = r
+  // The tool rail and the view controls float over the stage: the content goes in the room beside them.
+  const { left, right, top, bottom: rail } = board.railInsets();
+  const controls = board.viewTools?.offsetHeight
+    ? board.stage.getBoundingClientRect().bottom - board.viewTools.getBoundingClientRect().top : 0;
+  // A low pane keeps its height for the content.
+  const bottom = h < 300 ? rail : Math.max(rail, controls);
+  const z = r
     ? Math.max(
         0.04,
         Math.min(
           1.5,
-          (w - 60) / Math.max(1, r.w),
-          (h - 60) / Math.max(1, r.h),
+          Math.max(1, w - left - right - 60) / Math.max(1, r.w),
+          Math.max(1, h - top - bottom - 60) / Math.max(1, r.h),
         ),
       )
     : 1;
-  board.center(r ? r.x + r.w / 2 : 0, r ? r.y + r.h / 2 : 0);
+  board.camera.z = z;
+  board.center(r ? r.x + r.w / 2 + (right - left) / 2 / z : 0, r ? r.y + r.h / 2 + (bottom - top) / 2 / z : 0);
   board.fitted = true;
 }
 
@@ -65,11 +72,17 @@ export function applyPreferences(board: Board) {
   board.positionPenDock();
 }
 
-/** At low zoom the visible grid uses a power-of-two multiple of the configured pitch. */
-export function visibleGridPitch(board: Board) {
+/**
+ * How the grid is drawn at this zoom. `step` is the step drawn in full, a power-of-two multiple of the
+ * one that is set. `fine` tells how strongly the points between those show: they fade as they crowd, so
+ * that cards on the grid stay on points that can be seen, and go when they would only be a haze.
+ */
+export function gridDetail(board: Board) {
   let multiplier = 1;
   while (20 * board.camera.z * multiplier < 12) multiplier *= 2;
-  return board.gridSize * multiplier;
+  const step = board.gridSize * multiplier;
+  const between = multiplier > 1 ? board.gridSize * board.camera.z : 0;
+  return { step, fine: Math.max(0, Math.min(1, (between - 3) / 9)) };
 }
 
 /** The background grid follows the camera; at small zooms it thins out by doubling its step. */
@@ -84,16 +97,29 @@ export function paintGrid(board: Board) {
   }
   board.stage.dataset.snap = String(!!board.prefs.snap);
   const { x, y, z } = board.camera;
-  const step = visibleGridPitch(board) * z;
+  const detail = gridDetail(board);
+  const step = detail.step * z;
+  const own = board.gridSize * z;
   // Set the background itself: a custom property here would be inherited by every card, and
   // changing it on each pan step would restyle the whole board.
-  const shift = style === "dots" ? step / 2 : 0;
-  const offset = (value: number) => ((((value - shift) % step) + step) % step).toFixed(2) + "px";
-  const size = step.toFixed(2) + "px";
-  const position = offset(x) + " " + offset(y);
+  const layer = (pitch: number) => {
+    const shift = style === "dots" ? pitch / 2 : 0;
+    const offset = (value: number) => ((((value - shift) % pitch) + pitch) % pitch).toFixed(2) + "px";
+    const side = pitch.toFixed(2) + "px";
+    // Dots are one image, squares two (see .fc-stage[data-grid] in board.css).
+    const images = style === "lines" ? 2 : 1;
+    return { size: Array<string>(images).fill(side + " " + side), position: Array<string>(images).fill(offset(x) + " " + offset(y)) };
+  };
+  const layers = [layer(step), ...(detail.fine ? [layer(own)] : [])];
+  const size = layers.flatMap((item) => item.size).join(", ");
+  const position = layers.flatMap((item) => item.position).join(", ");
+  // Three strengths, set as an attribute (see .fc-stage[data-grid-fine]).
+  const fine = detail.fine ? String(Math.ceil(detail.fine * 3)) : "";
   const css = board.stage.style;
-  if (board.gridPainted?.size !== size) css.backgroundSize = size + " " + size;
+  if (board.gridPainted?.size !== size) css.backgroundSize = size;
   if (board.gridPainted?.position !== position) css.backgroundPosition = position;
+  if (fine) board.stage.dataset.gridFine = fine;
+  else delete board.stage.dataset.gridFine;
   board.gridPainted = { size, position };
 }
 

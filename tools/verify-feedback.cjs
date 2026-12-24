@@ -125,6 +125,8 @@ async function inside(vault, token, step, at) {
     result.expected = 44 + 12 + table.height + 12;
     await closeAll();
     state.view.board.select(["t"]);
+    // The cells' menu is for a table with a cell picked in it.
+    state.view.board.items.get("t").ctrl.restoreSelection({ topics: [], cells: { anchor: { row: 1, col: 1 }, focus: { row: 1, col: 1 }, others: [] } });
     await pause(80);
     result.cell = centre(frame("t").querySelector('[data-row="1"][data-col="1"]'));
     result.moreButton = !!frame("t").querySelector(".fc-table-more");
@@ -244,7 +246,7 @@ try {
 
   evaluate(inside, root, token, "context", { x: cell.cell.x, y: cell.cell.y });
   const table = evaluate(inside, root, token, "after-right-table");
-  report(["选择行", "插入行", "删除选中行", "居左", "清除底色"].every(label => table.options.some(o => o.includes(label))),
+  report(["选择行", "删除选中行", "居左", "清除底色"].every(label => table.options.some(o => o.includes(label))),
     "R9 a picked table's right click holds the table options", table.options);
 
   mouse("mouseMoved", table.image.x, table.image.y);

@@ -1,7 +1,7 @@
 import { t } from "../i18n/index.ts";
 import { setIcon } from "obsidian";
 import { readMindmap } from "../cards/mindmap/model.ts";
-import type { CanvasData, CanvasEdge, CanvasNode, EdgeRoute, MindmapTopic, Point, Rect } from "../types/canvas.ts";
+import type { Box, CanvasData, CanvasEdge, CanvasNode, EdgeRoute, MindmapTopic, Point, Rect } from "../types/canvas.ts";
 import type { PointerLike } from "../types/card.ts";
 import type { ViewWindow } from "../types/host.ts";
 import type { Preferences } from "../types/preferences.ts";
@@ -221,6 +221,25 @@ function routingKey(nodes: CanvasNode[], edges: CanvasEdge[]) {
 
 /** The card an edge end is attached to, in any of the endpoint forms the routing reads. */
 /** The point of a sampled path nearest to p, and how far along the path it is (0–1). */
+/** Whether a path of points runs through a box. */
+function crossesBox(points: Point[], box: Box) {
+  return points.some((a, i) => {
+    const b = points[i + 1] ?? a;
+    // The part of the segment inside the box, by clipping it at each pair of sides.
+    let from = 0, to = 1;
+    for (const [at, by, low, high] of [[a.x, b.x - a.x, box.x, box.x + box.w], [a.y, b.y - a.y, box.y, box.y + box.h]]) {
+      if (!by) {
+        if (at < low || at > high) return false;
+        continue;
+      }
+      const ends = [(low - at) / by, (high - at) / by];
+      from = Math.max(from, Math.min(...ends));
+      to = Math.min(to, Math.max(...ends));
+    }
+    return from <= to;
+  });
+}
+
 function alongPath(samples: Point[], p: Point) {
   if (samples.length < 2) return null;
   const lengths = [0];
@@ -374,7 +393,7 @@ export {
   canScrollWithin, scrollsAlong, clamp, classic, clipboardType, creationTools, DEFAULT_PREFERENCES, endNode, extent,
   hasNodeList, inks, isEdgeRoute, isInput, isTextKind, JOIN_DISTANCE, LIVE_ZOOM, matchesSearch,
   mergeNoteText, MORE_TOOLS, noteAt, placementType, routingKey, svg, TEXT_CREATE_KINDS, TEXT_FIT_KINDS,
-  toolIcon, toolLabels, uid, type BuildMenu, type CanvasWithNodes, type CardConnection,
+  crossesBox, toolIcon, toolLabels, uid, type BuildMenu, type CanvasWithNodes, type CardConnection,
   type CardFields, type CardSeed, type Connection, type DragApp, type EditableEdge,
   type ElectronWindow, type ExplorerApp, type FragmentParser, type MenuItem, type Origin,
   type PinnedConnection, type Popover, type TrackPointer, type Viewport,

@@ -7,7 +7,8 @@ import { locksRatio } from "../media/attachments.ts";
 import type { CanvasEdge, CanvasNode, FolioNodeData, Point, Rect } from "../types/canvas.ts";
 import type { PointerLike } from "../types/card.ts";
 import type { Board } from "./board.ts";
-import { type TrackPointer, TEXT_FIT_KINDS, extent, isInput, mergeNoteText, noteAt, uid } from "./common.ts";
+import { type TrackPointer, TEXT_FIT_KINDS, crossesBox, extent, isInput, mergeNoteText, noteAt, uid } from "./common.ts";
+import { inColumn, snapSize, snapsSize } from "./grid.ts";
 import { minCardSize, ownWidth } from "./sizing.ts";
 
 export function track(board: Board, e: PointerEvent, move: TrackPointer, finish: TrackPointer, cancel?: ()=>void) {
@@ -94,7 +95,7 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
   const delta = (p: PointerLike, free = false) => {
     const q = board.point(p);
     const v = { x: Math.round(q.x - start.x), y: Math.round(q.y - start.y) };
-    // With snapping, the moved block's top-left corner lands on the dots that are shown, one dot a step.
+    // With snapping, the moved block's top-left corner lands on the grid, one point a step.
     // Over a container there is no place on the grid to show: the container places the card.
     if (board.prefs.snap && bounds && !free) {
       const sideways = Math.abs(v.x) >= Math.abs(v.y);
@@ -102,6 +103,15 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
       v.y = board.snapMove(bounds.y, v.y, !sideways);
     }
     return v;
+  };
+  // A card moved on its own takes its right and bottom edges to the grid too. Several cards, or a group,
+  // keep the sizes they have to one another, and a card as tall as its text stays so.
+  let fitted: boolean | null = null;
+  const sizeAt = (v: Point) => {
+    if (!single || !board.prefs.snap) return null;
+    fitted ??= board.textFits(single.id);
+    const size = snapSize(board, single, single, { x: single.x + v.x, y: single.y + v.y });
+    return fitted ? { ...size, height: single.height } : size;
   };
   let dragged = false;
   const trackMovement = (p: PointerLike) => {
@@ -145,7 +155,7 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
   }, clearGhosts);
   if (copying) return;
   const restorePreview = () => {
-    for (const id of groupFrames.keys()) {
+    for (const id of [...groupFrames.keys(), ...(single ? [single.id] : [])]) {
       const item = board.items.get(id);
       if (item) board.paintFrameBounds(item.el, item.node);
     }
@@ -167,6 +177,9 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
         const item = board.items.get(id);
         if (item) board.paintFrameBounds(item.el, grow ? frame : item.node);
       }
+      const size = grow && !drop && !merge ? sizeAt(v) : null;
+      const lone = single && board.items.get(single.id);
+      if (lone && !groupFrames.size) board.paintFrameBounds(lone.el, { ...lone.node, ...size });
       for (const k of ids) {
         const item = board.items.get(k);
         if (item) item.el.style.translate = v.x + "px " + v.y + "px";
@@ -182,7 +195,7 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
         board.nodes.map((n) => {
           if (!ids.has(n.id)) return n;
           const frame = grow ? groupFrames.get(n.id) ?? n : n;
-          return { ...frame, x: frame.x + v.x, y: frame.y + v.y };
+          return { ...frame, ...size, x: frame.x + v.x, y: frame.y + v.y };
         }),
         ids,
       );
@@ -207,11 +220,13 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
       if (joining && lonelyMap && board.mergeMap(lonelyMap.id, joining)) return;
       const merge = mergeAt(p);
       if (merge && single) return board.mergeIntoNote(single.id, merge.id);
+      const size = dropAt(p) ? null : sizeAt(v);
       board.commitNodes((d) => {
         for (const n of d.nodes)
           if (ids.has(n.id)) {
             n.x += v.x;
             n.y += v.y;
+            if (size) Object.assign(n, size);
           }
         fitGroups(
           board.nodes,
@@ -220,6 +235,7 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
           { movedIds: ids, growMovedGroups: true },
         );
       });
+      if (single && fitted && size && size.width !== single.width) board.settleText(single.id, true);
       // Text brought into a container from outside takes its lines' height, as text written there does.
       if (!dragContainer) for (const id of ids) if (!contained.has(id)) board.fitColumnText(id);
     },
@@ -332,7 +348,15 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
   const keepRatio = resized.some(locksRatio) || !!scaled;
   const horizontal = side.includes("w") ? -1 : side.includes("e") ? 1 : 0;
   const vertical = side.includes("n") ? -1 : side.includes("s") ? 1 : 0;
-  const geometry = (p: PointerEvent) => {
+  const gridSides = single && board.prefs.snap && !keepRatio && !maps.size && !inColumn(board, single.id) ? snapsSize(single) : null;
+  const gridEdges = (at: number, size: number, way: number, min: number) => {
+    const least = board.snapSpan(0, min);
+    const near = board.snap(at), far = board.snap(at + size);
+    if (way > 0) return { at: near, size: Math.max(least, far - near) };
+    const from = Math.min(near, far - least);
+    return { at: from, size: far - from };
+  };
+  const geometry = (p: PointerEvent): Map<string, Partial<CanvasNode> & Rect> => {
     const q = board.point(p);
     if (board.prefs.snap) {
       // The dragged edges land on the grid.
@@ -352,6 +376,15 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
     }
     const x = bounds.x + bounds.w * (1 - sx) * (1 - horizontal) / 2;
     const y = bounds.y + bounds.h * (1 - sy) * (1 - vertical) / 2;
+    if (gridSides && single && !p.shiftKey) {
+      // Along the way it is resized, the card's other edge goes to the grid with the one that is dragged.
+      const across = gridSides.width && horizontal ? gridEdges(x, bounds.w * sx, horizontal, minFor(single).width) : null;
+      const down = gridSides.height && vertical ? gridEdges(y, bounds.h * sy, vertical, minFor(single).height) : null;
+      return new Map<string, Partial<CanvasNode> & Rect>([[single.id, {
+        x: Math.round(across?.at ?? x), y: Math.round(down?.at ?? y),
+        width: Math.round(across?.size ?? single.width * sx), height: Math.round(down?.size ?? single.height * sy),
+      }]]);
+    }
     return new Map(resized.map(n => {
       const map = maps.get(n.id);
       if (map) {
@@ -428,10 +461,14 @@ export function background(board: Board, e: PointerEvent) {
   if (!board.space && e.button === 0 && (!pans || e.shiftKey)) {
     const additive = pans ? e.metaKey || e.ctrlKey : e.shiftKey || e.metaKey || e.ctrlKey;
     const origin = board.point(e),
-      initial = additive ? new Set(board.selected) : new Set<string>();
+      initial = additive ? new Set(board.selected) : new Set<string>(),
+      initialEdges = additive ? new Set(board.pickedEdges) : new Set<string>();
     const marquee = board.world.createDiv({ cls: "fc-marquee" });
     // While the box is drawn, the cards it will pick light up (groups only when wholly inside).
     const lit: Set<string> = new Set();
+    // A box that holds no card picks the lines it touches.
+    const linesIn = (r: import("../types/canvas.ts").Box) => r.w > 0 || r.h > 0
+      ? [...board.routes].filter(([id, route]) => board.edgeDom?.has(id) && crossesBox(route.samples ?? [], r)).map(([id]) => id) : [];
     const light = (r: import("../types/canvas.ts").Box) => {
       const right = r.x + r.w, bottom = r.y + r.h;
       const next: Set<string> = new Set();
@@ -445,8 +482,11 @@ export function background(board: Board, e: PointerEvent) {
       for (const id of next) if (!lit.has(id)) board.items.get(id)?.el.classList.add("fc-marquee-hit");
       lit.clear();
       for (const id of next) lit.add(id);
+      const lines = new Set(next.size || initial.size ? [] : linesIn(r));
+      for (const [id, { g }] of board.edgeDom ?? []) g.classList.toggle("fc-marquee-hit", lines.has(id));
     };
     const unlight = () => {
+      for (const { g } of board.edgeDom?.values() ?? []) g.classList.remove("fc-marquee-hit");
       for (const id of lit) board.items.get(id)?.el.classList.remove("fc-marquee-hit");
       lit.clear();
     };
@@ -498,7 +538,8 @@ export function background(board: Board, e: PointerEvent) {
             initial.add(n.id);
           }
         }
-        board.select(initial);
+        if (initial.size) board.select(initial);
+        else board.selectEdges([...initialEdges, ...linesIn(r).filter(id => !initialEdges.has(id))]);
         for (const item of board.items.values()) {
           if (item.marqueeTopic && initial.size === 1 && initial.has(item.node.id))
             item.ctrl?.focusMarqueeTopic?.(item.marqueeTopic);

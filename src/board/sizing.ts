@@ -1,13 +1,14 @@
 import { t } from "../i18n/index.ts";
 import { topicJoins } from "../cards/mindmap/joins.ts";
 import { EXTRA_FIELDS, extractTopic, findTopic, graftTopic, locateTopic, mindmapFromTopic, mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
-import { columnContents, columnStackHeight, layoutColumns } from "../layout/columns.ts";
+import { columnStackHeight, layoutColumns } from "../layout/columns.ts";
 import { fitGroups, groupFrame, groupMembers } from "../layout/groups.ts";
 import type { CanvasData, CanvasEdge, CanvasNode, MindmapData, MindmapTopic, Point, Rect } from "../types/canvas.ts";
 import type { PointerLike } from "../types/card.ts";
 import type { Board } from "./board.ts";
 import { type CanvasWithNodes, TEXT_FIT_KINDS, uid } from "./common.ts";
 import { placementCorner } from "./creation.ts";
+import { inColumn } from "./grid.ts";
 
 // Let Markdown render first. Grow overflowing cards together, retaining intentional extra space.
 export function growColumnText(board: Board, columnId: string, members: Set<string>) {
@@ -75,20 +76,18 @@ export function textFits(board: Board, id: string) {
   return !!node && height !== null && node.height <= height + FIT_SLACK;
 }
 
-export function inColumn(board: Board, id: string) {
-  return [...columnContents(board.nodes).values()].some((members) => members.some((m) => m.id === id));
-}
-
 /**
  * After an edit, once the text has rendered: the card takes its text's height, and the groups and
  * container around it follow. Outside a container, a card that kept blank under its text before the
- * edit (`shrink` false) only grows. Folded into the edit's undo step.
+ * edit (`shrink` false) only grows. One that `grew` while it was typed in may already be right, but the
+ * groups around it have not followed yet. Folded into the edit's undo step.
  */
-export function settleText(board: Board, id: string, shrink: boolean) {
+export function settleText(board: Board, id: string, shrink: boolean, grew: boolean = false) {
   board.dom.defaultView.setTimeout(() => {
     const node = board.items.get(id)?.node;
     const height = textHeight(board, id);
-    if (!node || height === null || height === node.height) return;
+    if (!node || height === null) return;
+    if (height === node.height && !grew) return;
     if (height < node.height && !shrink && !inColumn(board, id)) return;
     board.patch(id, { height }, { history: false, layout: true, groups: true });
   }, 0);
@@ -375,7 +374,33 @@ export function ownWidth(node: CanvasNode, width: number | undefined) {
   return folio;
 }
 
-/** The size a text card's lines take: `e` or `w` in `side` fits the width too (up to 640). */
+/** Characters (of the card's own font size) on a line of a text card whose width follows its text. */
+const LINE_CHARS = 24;
+const MAX_TEXT_WIDTH = 640;
+
+/**
+ * The width a text card takes from its text: its longest line, if that is about a readable line or less;
+ * past that a readable line, and the text wraps. A word, table or code line that cannot wrap makes it wider.
+ */
+function textWidth(board: Board, frame: HTMLElement, body: Element) {
+  const across = (name: string) => {
+    frame.classList.add(name);
+    const width = Math.ceil(frame.offsetWidth) + 2;
+    frame.classList.remove(name);
+    return width;
+  };
+  const style = board.dom.defaultView.getComputedStyle(body);
+  const line = Math.ceil(LINE_CHARS * (parseFloat(style.fontSize) || 16) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) + 2;
+  const natural = across("fc-measure-wide");
+  // A line that runs over by a few characters stays whole rather than leave them on a line of their own.
+  const width = natural <= line * 1.2 ? natural : Math.max(line, across("fc-measure-word"));
+  return Math.max(60, Math.min(MAX_TEXT_WIDTH, width));
+}
+
+/**
+ * The size a text card's lines take: `e` or `w` in `side` fits the width too (see textWidth). With snapping
+ * on the width goes out to the grid, but never the height: that would leave a blank under the text.
+ */
 function measureText(board: Board, id: string, side: string) {
   const item = board.items.get(id);
   const node = item?.node;
@@ -389,14 +414,13 @@ function measureText(board: Board, id: string, side: string) {
   try {
     frame.classList.add("fc-measure-flat");
     if (/[ew]/.test(side)) {
-      frame.classList.add("fc-measure-wide");
-      width = Math.max(60, Math.min(640, Math.ceil(frame.offsetWidth) + 2));
-      frame.classList.remove("fc-measure-wide");
+      width = textWidth(board, frame, body);
     }
+    if (width !== node.width && !inColumn(board, id)) width = board.snapSpan(side.includes("w") ? 0 : node.x, width);
     frame.style.width = width + "px";
     return { width, height: Math.max(30, Math.ceil(body.scrollHeight) + 2) };
   } finally {
-    frame.classList.remove("fc-measure-flat", "fc-measure-wide");
+    frame.classList.remove("fc-measure-flat", "fc-measure-wide", "fc-measure-word");
     Object.assign(frame.style, saved);
   }
 }

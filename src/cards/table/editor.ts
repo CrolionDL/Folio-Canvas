@@ -14,6 +14,8 @@ type CellPoint = {
   row: number;
   col: number;
 };
+/** The most rows added at once. */
+const MAX_INSERTED = 50;
 type CellRange = {
   top: number;
   bottom: number;
@@ -36,11 +38,13 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
   let cells: HTMLTableCellElement[][] = [];
   let active = { row: 0, col: 0 };
   let selection: { anchor: CellPoint, focus: CellPoint } | null = null;
+  /** Cells picked beside the range of `selection` (⌘/Ctrl+click), as row:col. */
+  const others = new Set<string>();
   let selected = false;
   let editor: { input: HTMLTextAreaElement, point: CellPoint } | null = null;
   let editNeedsFit = false;
   let fixedColumns: FixedColumns | null = null;
-  let pointer: { id:number, x:number, y:number, point:CellPoint, extend:boolean, moved:boolean, shift:boolean, column:boolean, anchor:CellPoint } | null = null;
+  let pointer: { id:number, x:number, y:number, point:CellPoint, extend:boolean, moved:boolean, shift:boolean, add:boolean, anchor:CellPoint } | null = null;
   let menu: HTMLElement | null = null;
   let menuAnchor: HTMLElement | null = null;
   let cellBar: HTMLElement | null = null;
@@ -117,11 +121,66 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     return { row: Number((cell as HTMLElement).dataset.row), col: Number((cell as HTMLElement).dataset.col) };
   }
 
-  function setSelection(anchor: CellPoint, focus: CellPoint) {
+  /** `keep`: the cells picked beside the range that stay picked. */
+  function setSelection(anchor: CellPoint, focus: CellPoint, keep: Iterable<string> = []) {
+    const kept = [...keep];
+    others.clear();
+    for (const key of kept) others.add(key);
     const next = clamp(focus);
     active = next;
     selection = { anchor: clamp(anchor), focus: next };
     paintSelection();
+  }
+
+  const keyOf = ({ row, col }: CellPoint) => row + ":" + col;
+
+  function isPicked(point: CellPoint) {
+    return !!selection && (includes(getRange(), point) || others.has(keyOf(point)));
+  }
+
+  /** The picked cells row by row; with none picked, the active cell. */
+  function pickedCells() {
+    const range = getRange();
+    const found: CellPoint[] = [];
+    model.grid.forEach((row, r) => row.forEach((_, c) => {
+      const point = { row: r, col: c };
+      if (includes(range, point) || (selection && others.has(keyOf(point)))) found.push(point);
+    }));
+    return found;
+  }
+  const pickedRows = () => [...new Set(pickedCells().map(point => point.row))].sort((a, b) => a - b);
+  const pickedColumns = () => [...new Set(pickedCells().map(point => point.col))].sort((a, b) => a - b);
+
+  /** ⌘/Ctrl+click: adds a cell to the picked ones, or takes it out. */
+  function toggleCell(point: CellPoint) {
+    const picked = new Set(selection ? pickedCells().map(keyOf) : []);
+    if (!picked.delete(keyOf(point))) return setSelection(point, point, picked);
+    const last = [...picked].at(-1);
+    if (!last) {
+      dropSelection();
+      return;
+    }
+    const [row, col] = last.split(":").map(Number);
+    setSelection({ row, col }, { row, col }, picked);
+  }
+
+  function dropSelection() {
+    selection = null;
+    others.clear();
+    paintSelection();
+  }
+
+  /** Whole rows or columns: those of every picked cell. */
+  function selectLines(axis: "row" | "col") {
+    const lines = axis === "row" ? pickedRows() : pickedColumns();
+    const all = allCells();
+    const [first, last] = [lines[0], lines[lines.length - 1]];
+    if (last - first === lines.length - 1)
+      return selectRange(axis === "row" ? { ...all, top: first, bottom: last } : { ...all, left: first, right: last });
+    const keep: string[] = [];
+    model.grid.forEach((row, r) => row.forEach((_, c) => { if (lines.includes(axis === "row" ? r : c)) keep.push(keyOf({ row: r, col: c })); }));
+    if (axis === "row") setSelection({ row: last, col: 0 }, { row: last, col: all.right }, keep);
+    else setSelection({ row: 0, col: last }, { row: all.bottom, col: last }, keep);
   }
 
   function selectRange({ top, left, bottom, right }: CellRange) {
@@ -129,33 +188,36 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
   }
 
   function paintSelection() {
-    const range = selection && getRange();
     cells.forEach((row, rowIndex) => row.forEach((cell, colIndex) => {
       const point = { row: rowIndex, col: colIndex };
-      cell.classList.toggle("is-selected", selected && !!range && includes(range, point));
-      cell.classList.toggle("is-active", selected && !!range && samePoint(active, point));
+      cell.classList.toggle("is-selected", selected && isPicked(point));
+      cell.classList.toggle("is-active", selected && !!selection && samePoint(active, point));
     }));
     updateCellBar();
   }
 
-  function rangeValues(range: CellRange = getRange()) {
-    const values = [];
-    for (let row = range.top; row <= range.bottom; row++)
-      for (let col = range.left; col <= range.right; col++) values.push(model.grid[row][col]);
-    return values;
-  }
-
   function hasMark(mark: string) {
-    const filled = rangeValues().filter(value => String(value).trim());
+    const filled = pickedCells().map(({ row, col }) => model.grid[row][col]).filter(value => String(value).trim());
     return filled.length > 0 && filled.every(value => cellHasMark(value, mark));
   }
 
   function toggleMark(mark: string) {
     const on = !hasMark(mark);
-    mutate(({ top, bottom, left, right }) => {
-      for (let row = top; row <= bottom; row++)
-        for (let col = left; col <= right; col++) model.grid[row][col] = toggleCellMark(model.grid[row][col], mark, on);
+    mutate(() => {
+      for (const { row, col } of pickedCells()) model.grid[row][col] = toggleCellMark(model.grid[row][col], mark, on);
     });
+  }
+
+  function alignColumns(value: string) {
+    mutate(() => { for (const col of pickedColumns()) model.align[col] = value; });
+  }
+
+  function fillCells(color: string | null) {
+    mutate(() => { for (const { row, col } of pickedCells()) model.background[row][col] = color; });
+  }
+
+  function clearCells() {
+    mutate(() => { for (const { row, col } of pickedCells()) model.grid[row][col] = ""; });
   }
 
   function cellBarButton(parent: HTMLElement, label: string, icon: string, run: (anchor:HTMLElement)=>void, fallback?: string) {
@@ -192,7 +254,6 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       doc.body.append(cellBar);
       adoptTips(cellBar, host);
     }
-    const range = getRange();
     cellBar.replaceChildren();
     const group = () => {
       const el = make("div", "fc-cellbar-group");
@@ -205,10 +266,10 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     const italic = cellBarButton(marks, t("widget.italic"), "italic", () => toggleMark("*"), "I");
     italic.setAttribute("aria-pressed", String(hasMark("*")));
     const aligns = group();
-    const columns = model.align.slice(range.left, range.right + 1).map(value => value || "left");
+    const columns = pickedColumns().map(col => model.align[col] || "left");
     for (const [value, label] of [["left", t("widget.alignLeft")], ["center", t("widget.center")], ["right", t("widget.alignRight")]]) {
       const button = cellBarButton(aligns, label, "align-" + value,
-        () => mutate(({ left, right }) => model.align.fill(value, left, right + 1)), label.slice(1));
+        () => alignColumns(value), label.slice(1));
       button.setAttribute("aria-pressed", String(columns.every(align => align === value)));
     }
     const fills = group();
@@ -244,9 +305,10 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
 
   function positionCellBar() {
     if (!cellBar || !selection) return;
-    const range = getRange();
-    const first = cells[range.top]?.[range.left]?.getBoundingClientRect();
-    const last = cells[range.bottom]?.[range.right]?.getBoundingClientRect();
+    // Clear of every picked cell, so that it does not cover the next one to add.
+    const rows = pickedRows(), columns = pickedColumns();
+    const first = cells[rows[0]]?.[columns[0]]?.getBoundingClientRect();
+    const last = cells[rows.at(-1) ?? 0]?.[columns.at(-1) ?? 0]?.getBoundingClientRect();
     if (!first || !last) return;
     const box: CellRange & {width?:number,height?:number} = { left: first.left, top: first.top, right: last.right, bottom: last.bottom };
     box.width = box.right - box.left;
@@ -381,6 +443,7 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     addRow.tabIndex = addColumn.tabIndex = selected ? 0 : -1;
     if (!selected) {
       selection = null;
+      others.clear();
       active = { row: 0, col: 0 };
       stopPointer();
       closeMenu();
@@ -409,32 +472,37 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       return;
     }
 
-    const cellRange = selection && getRange();
-    const extend = event.shiftKey || (!!cellRange && includes(cellRange, point) && !event.ctrlKey && !event.metaKey);
+    // ⌘/Ctrl adds cells: a click one of them, a drag a range.
+    const add = !event.shiftKey && (event.ctrlKey || event.metaKey);
+    const extend = event.shiftKey || add || isPicked(point);
     stopPointer();
     pointer = {
       id: event.pointerId, x: event.clientX, y: event.clientY, point, extend, moved: false,
-      shift: event.shiftKey, column: event.ctrlKey || event.metaKey,
+      shift: event.shiftKey, add,
       anchor: event.shiftKey ? selection?.anchor || active : point
     };
     doc.addEventListener("pointermove", onPointerMove, true);
     doc.addEventListener("pointerup", onPointerEnd, true);
     doc.addEventListener("pointercancel", onPointerEnd, true);
     updateCellBar();
-    // ⌘/Ctrl picks a column here; handed to the board it would toggle the card out of the selection.
-    if (extend || pointer.column) event.preventDefault();
+    // Handed to the board, a press with ⌘/Ctrl would toggle the card out of the selection.
+    if (extend) event.preventDefault();
     else ctx.move(event);
   }
 
   function onPointerMove(event: PointerEvent) {
     if (!pointer || pointer.id !== event.pointerId) return;
-    if (!pointer.moved && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) >= 3) pointer.moved = true;
+    if (!pointer.moved && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) >= 3) {
+      pointer.moved = true;
+      // What was picked before stays picked beside the range being added.
+      if (pointer.add && selection) for (const point of pickedCells()) others.add(keyOf(point));
+    }
     if (!pointer.moved || !pointer.extend) return;
 
     const point = pointAt(doc.elementFromPoint(event.clientX, event.clientY));
     if (!point) return;
     if (editor) finishEdit();
-    setSelection(pointer.anchor, point);
+    setSelection(pointer.anchor, point, pointer.add || pointer.shift ? others : []);
   }
 
   function onPointerEnd(event: PointerEvent) {
@@ -444,8 +512,8 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     if (event.type === "pointercancel" || current.moved) return;
 
     if (editor && !samePoint(editor.point, current.point)) finishEdit();
-    if (current.shift) setSelection(current.anchor, current.point);
-    else if (current.column) selectRange({ ...allCells(), left: current.point.col, right: current.point.col });
+    if (current.shift) setSelection(current.anchor, current.point, others);
+    else if (current.add) toggleCell(current.point);
     else setSelection(current.point, current.point);
     if (!editor) shell.focus({ preventScroll: true });
   }
@@ -459,12 +527,20 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     if (!disposed) updateCellBar();
   }
 
-  function handleCopy(event: ClipboardEvent) {
+  /**
+   * Copies the picked cells; `cut` empties them too. Cells picked apart are copied as the rows and columns
+   * they lie in, blank where nothing is picked. A cut with no cell picked is for the card.
+   */
+  function handleCopy(event: ClipboardEvent, cut = false) {
     if (!ctx.isSelected() || editor || !event.clipboardData) return false;
-    const { top, left, bottom, right } = selection ? getRange() : allCells();
-    const grid = model.grid.slice(top, bottom + 1).map(row => row.slice(left, right + 1));
+    if (cut && (!selection || (ctx.selectionSize?.() ?? 1) > 1)) return false;
+    const columns = pickedColumns();
+    const grid = selection
+      ? pickedRows().map(row => columns.map(col => isPicked({ row, col }) ? model.grid[row][col] : ""))
+      : model.grid;
     event.clipboardData.setData("text/plain", gridToTsv(grid));
     event.clipboardData.setData("text/html", gridToHtml(grid));
+    if (cut) clearCells();
     event.preventDefault();
     event.stopPropagation();
     return true;
@@ -477,10 +553,10 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
 
     const range = getRange();
     const full = allCells();
-    const replace = !editor && !!selection && range.top === 0 && range.left === 0 &&
+    const replace = !editor && !!selection && !others.size && range.top === 0 && range.left === 0 &&
       range.bottom === full.bottom && range.right === full.right;
-    const top = editor?.point.row ?? range.top;
-    const left = editor?.point.col ?? range.left;
+    const top = editor?.point.row ?? pickedRows()[0];
+    const left = editor?.point.col ?? pickedColumns()[0];
     editor = null;
     editNeedsFit = false;
     fixedColumns = null;
@@ -543,35 +619,57 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
         selectRange(allCells());
         break;
       case "Escape":
-        selection = null;
-        paintSelection();
+        dropSelection();
         break;
       case "Delete":
       case "Backspace":
         if (!selection) return;
-        mutate(() => {
-          const { top, left, bottom, right } = getRange();
-          for (let r = top; r <= bottom; r++) model.grid[r].fill("", left, right + 1);
-        });
+        clearCells();
         break;
       default:
         return;
     }
     if (next) {
-      setSelection(event.shiftKey ? selection?.anchor || active : next, next);
+      setSelection(event.shiftKey ? selection?.anchor || active : next, next, event.shiftKey ? others : []);
       revealCell(active);
     }
     event.preventDefault();
     event.stopPropagation();
   }
 
-  function mutate(update: (range:CellRange)=>void) {
+  function mutate(update: ()=>void) {
+    const size = () => model.grid.length + "x" + model.align.length;
     finishEdit(null, { defer: true });
-    update(getRange());
+    const before = size();
+    update();
+    // Cells picked apart are told by their place, which rows and columns coming or going change.
+    if (size() !== before) others.clear();
     active = clamp(active);
     if (selection) selection = { anchor: clamp(selection.anchor), focus: clamp(selection.focus) };
     draw();
     persist();
+  }
+
+  /** Rows below the picked cells, or at the end with none picked, in one step; they are picked in turn. */
+  function insertRows(count: number) {
+    let at = model.grid.length;
+    mutate(() => {
+      if (selection) at = (pickedRows().at(-1) ?? 0) + 1;
+      for (let i = 0; i < count; i++) insertRow(at + i);
+    });
+    setSelection({ row: at + count - 1, col: model.align.length - 1 }, { row: at, col: 0 });
+    revealCell(active);
+  }
+
+  /** The same for columns, to the right of the picked cells. */
+  function insertColumns(count: number) {
+    let at = model.align.length;
+    mutate(() => {
+      if (selection) at = (pickedColumns().at(-1) ?? 0) + 1;
+      for (let i = 0; i < count; i++) insertColumn(at + i);
+    });
+    setSelection({ row: model.grid.length - 1, col: at + count - 1 }, { row: 0, col: at });
+    revealCell(active);
   }
 
   function insertRow(index: number) {
@@ -609,8 +707,11 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       (editor?.input || shell).focus({ preventScroll: true });
     });
 
+    const box = anchor.getBoundingClientRect?.() ?? (anchor as Pick<DOMRect, "left" | "bottom">);
+    const spot = { clientX: box.left, clientY: box.bottom };
     const divider = () => panel.append(make("div", "fc-table-menu-divider"));
-    const action = (label: string, run: ()=>void, icon: string, danger = false) => {
+    // `leaves`: it opens something of its own, or takes the table away, so the focus is not the table's.
+    const action = (label: string, run: ()=>void, icon: string, danger = false, leaves = false) => {
       const button = make("button");
       button.type = "button";
       button.classList.toggle("is-danger", danger);
@@ -619,33 +720,30 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       button.addEventListener("click", () => {
         closeMenu();
         run();
-        (editor?.input || shell).focus({ preventScroll: true });
+        if (!leaves) (editor?.input || shell).focus({ preventScroll: true });
       });
       panel.append(button);
     };
 
     if (section !== "format" && section !== "fill") {
-      action(t("widget.selectRow"), () => selectRange({ ...allCells(), top: getRange().top, bottom: getRange().bottom }), "rows-2");
-      action(t("widget.selectColumn"), () => selectRange({ ...allCells(), left: getRange().left, right: getRange().right }), "columns-2");
+      action(t("widget.selectRow"), () => selectLines("row"), "rows-2");
+      action(t("widget.selectColumn"), () => selectLines("col"), "columns-2");
       action(t("widget.selectAll"), () => selectRange(allCells()), "scan");
       divider();
-      action(t("widget.insertRow"), () => mutate(range => insertRow(range.bottom + 1)), "plus");
-      action(t("widget.insertColumn"), () => mutate(range => insertColumn(range.right + 1)), "plus");
-      action(t("widget.deleteSelectedRows"), () => mutate(range => deleteRows(model, range.top, range.bottom)), "trash-2", true);
-      action(t("widget.deleteSelectedColumns"), () => mutate(range => deleteColumns(model, range.left, range.right)), "trash-2", true);
+      insertField(panel, "rows", insertRows);
+      insertField(panel, "columns", insertColumns);
+      action(t("widget.deleteSelectedRows"), () => mutate(() => { for (const row of pickedRows().reverse()) deleteRows(model, row, row); }), "trash-2", true);
+      action(t("widget.deleteSelectedColumns"), () => mutate(() => { for (const col of pickedColumns().reverse()) deleteColumns(model, col, col); }), "trash-2", true);
     }
 
     if (section === "fill") {
-      const updateColor: (color:string|null)=>void = color => mutate(({ top, bottom, left, right }) => {
-        for (let row = top; row <= bottom; row++) model.background[row].fill(color, left, right + 1);
-      });
-      surfaceColors(panel, t("widget.cellBackgroundColor"), model.background[active.row][active.col], color => { closeMenu(); updateColor(color || null); }, {
+      surfaceColors(panel, t("widget.cellBackgroundColor"), model.background[active.row][active.col], color => { closeMenu(); fillCells(color || null); }, {
         empty: t("widget.matchTable"), customLabel: t("widget.customCellBackgroundColor"), defaultColor: "#ddd6fe",
       });
     } else if (section !== "structure") {
       if (section === "all") divider();
       for (const [value, label] of [["left", t("widget.alignLeft")], ["center", t("widget.center")], ["right", t("widget.alignRight")]]) {
-        action(label, () => mutate(range => model.align.fill(value, range.left, range.right + 1)), "align-" + value);
+        action(label, () => alignColumns(value), "align-" + value);
       }
       divider();
 
@@ -653,6 +751,7 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       fontLabel.append(t("widget.fontSize"));
       const font = make("input");
       font.type = "number";
+      font.dataset.field = "fontSize";
       font.min = String(MIN_FONT);
       font.max = String(MAX_FONT);
       font.value = String(fontSize);
@@ -666,21 +765,24 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       fontLabel.append(font);
       panel.append(fontLabel);
 
-      const updateColor: (color:string|null)=>void = color => mutate(({ top, bottom, left, right }) => {
-        for (let row = top; row <= bottom; row++) model.background[row].fill(color, left, right + 1);
-      });
       const currentColor = model.background[active.row][active.col];
-      surfaceColors(panel, t("widget.cellBackgroundColor"), currentColor, color => updateColor(color || null), {
+      surfaceColors(panel, t("widget.cellBackgroundColor"), currentColor, color => fillCells(color || null), {
         empty: t("widget.matchTable"), customLabel: t("widget.customCellBackgroundColor"), defaultColor: "#ddd6fe",
       });
-      action(t("widget.clearBackground"), () => updateColor(null), "eraser");
+      action(t("widget.clearBackground"), () => fillCells(null), "eraser");
     }
 
-    // The card's own view and size, as in its card menu.
+    // The card's own actions: a right click on a picked table lands on a cell almost everywhere.
     if (section === "all" && (ctx.zoomToCard || ctx.fitToContent)) {
       divider();
       if (ctx.zoomToCard) action(t("board.zoomToCard"), () => ctx.zoomToCard?.(), "fc-fit-selection");
       if (ctx.fitToContent) action(t("board.fitToContent"), () => ctx.fitToContent?.(), "fc-fit-content");
+      if (ctx.openTool) {
+        action(t("card.cardColor"), () => ctx.openTool?.(t("card.cardColor")), "paintbrush", false, true);
+        action(t("card.border"), () => ctx.openTool?.(t("card.border")), "fc-style-edge", false, true);
+      }
+      if (ctx.cardMenu) action(t("widget.moreCardActions"), () => ctx.cardMenu?.(spot), "ellipsis", false, true);
+      if (ctx.removeCard) action(t("board.deleteCard"), () => ctx.removeCard?.(), "trash-2", true, true);
     }
 
     doc.body.append(panel);
@@ -689,6 +791,78 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
     positionPopup(panel, anchor, { within: host.closest(".fc-view"), gap: anchor.getBoundingClientRect ? 6 : 0 });
     updateCellBar();
     return panel;
+  }
+
+  /** 插入 [1] 行: a menu item with the number in it. A press anywhere but on the number inserts that many. */
+  function insertField(panel: HTMLElement, what: "rows" | "columns", insert: (count: number) => void) {
+    const rows = what === "rows";
+    const row = make("div", "fc-table-menu-insert");
+    row.dataset.insert = what;
+    // The item's button lies under its words and number, so that it is one press target and one hover.
+    const button = make("button", "fc-table-menu-insert-run");
+    button.type = "button";
+    const name = make("span");
+    ctx.icon?.(name, "plus");
+    // The words on either side of the number.
+    const words = (number: number) => (rows ? (number === 1 ? t("widget.insertRow", { count: "\n" }) : t("widget.insertRows", { count: "\n" }))
+      : number === 1 ? t("widget.insertColumn", { count: "\n" }) : t("widget.insertColumns", { count: "\n" })).split("\n").map(part => part.trim());
+    name.append(words(1)[0]);
+    const unit = make("span");
+    const box = make("span", "fc-table-menu-count");
+    const count = make("input");
+    count.type = "number";
+    count.dataset.field = rows ? "newRows" : "newColumns";
+    count.min = "1";
+    count.max = String(MAX_INSERTED);
+    count.value = "1";
+    count.setAttribute("aria-label", rows ? t("widget.rowsToInsert") : t("widget.columnsToInsert"));
+    const parts = [name, count, unit];
+    parts.forEach((part, index) => { part.id = "fc-insert-" + what + "-" + index; });
+    button.setAttribute("aria-labelledby", parts.map(part => part.id).join(" "));
+
+    const amount = () => Math.max(1, Math.min(MAX_INSERTED, Math.round(Number(count.value)) || 1));
+    const run = () => {
+      const number = amount();
+      closeMenu();
+      insert(number);
+      shell.focus({ preventScroll: true });
+    };
+    const stepper = (by: 1 | -1) => {
+      const step = make("button");
+      step.type = "button";
+      // The arrow keys do the same in the number itself.
+      step.tabIndex = -1;
+      step.setAttribute("aria-label", by > 0 ? t("widget.oneMore") : t("widget.oneFewer"));
+      ctx.icon?.(step, by > 0 ? "chevron-up" : "chevron-down");
+      step.addEventListener("pointerdown", event => event.preventDefault());
+      step.addEventListener("click", () => {
+        count.value = String(amount() + by);
+        paint();
+      });
+      return step;
+    };
+    const more = stepper(1), fewer = stepper(-1);
+    const paint = () => {
+      const number = amount();
+      more.disabled = number >= MAX_INSERTED;
+      fewer.disabled = number <= 1;
+      unit.textContent = words(number)[1];
+    };
+    button.addEventListener("click", run);
+    count.addEventListener("input", paint);
+    count.addEventListener("change", () => { count.value = String(amount()); paint(); });
+    count.addEventListener("focus", () => count.select());
+    count.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      run();
+    });
+    paint();
+    const steps = make("span", "fc-table-menu-steps");
+    steps.append(more, fewer);
+    box.append(count, steps);
+    row.append(button, name, box, unit);
+    panel.append(row);
   }
 
   function onOutsidePress(event: PointerEvent) {
@@ -723,21 +897,24 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       return;
     }
     const point = pointAt(event.target);
-    // The cells' menu is for a cell of the table picked on its own. Anywhere else (the padding, a
-    // scrollbar, an add button), on a table not yet picked or in a wider selection, the board's
-    // card menu opens, with the card's own actions.
+    // The cells' menu is for a table picked on its own with cells picked in it. With none picked, anywhere
+    // else in it (the padding, a scrollbar, an add button), on a table not yet picked or in a wider
+    // selection, the board's card menu opens, with the card's own actions.
     const fromKeyboard = event.button !== 2 && event.target === shell;
-    if (!ctx.isSelected() || (ctx.selectionSize?.() ?? 1) > 1 || (!point && !fromKeyboard)) return;
+    // Ctrl+click is a right click on a Mac: the press it began with picks nothing.
+    stopPointer();
+    if (!ctx.isSelected() || (ctx.selectionSize?.() ?? 1) > 1 || (point ? !selection && !editor : !fromKeyboard)) return;
     event.stopPropagation();
     event.preventDefault();
     chooseCard();
-    if (point && (!selection || !includes(getRange(), point))) setSelection(point, point);
+    if (point && !isPicked(point)) setSelection(point, point);
     // From the keyboard (the menu key, on the table itself) the menu opens by the active cell.
     if (point) openMenu({ left: event.clientX, top: event.clientY, bottom: event.clientY });
     else openFromKeyboard();
   });
   shell.addEventListener("keydown", onKeyDown);
-  shell.addEventListener("copy", handleCopy);
+  shell.addEventListener("copy", event => { handleCopy(event); });
+  shell.addEventListener("cut", event => { handleCopy(event, true); });
   shell.addEventListener("paste", handlePaste);
   /** The table's options from the keyboard (Shift+F10 or the menu key): by the active cell, focused. */
   function openFromKeyboard() {
@@ -758,7 +935,7 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
   draw();
   syncSelection();
   return {
-    getSelection: () => selection, setSelection,
+    getSelection: () => selection && { ...selection, ...(others.size ? { others: [...others] } : {}) }, setSelection,
     syncSelection, handleCopy, handlePaste, dispose, measure,
     /** 适应内容大小: the whole size its cells take, wrapping past the width limit. */
     fitFields: (maxWidth?: number) => {
