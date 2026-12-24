@@ -308,19 +308,23 @@ function columns() {
   const colPositions = (data, ids) => ids.map(id => position(data, id));
   drop("a", 88, 80);
   equal(position(state(), "a"), [36, 80], "首张卡片未进入空列");
-  saved(data => find(data, "a").y === 80);
-  drop("b", 88, 131);
-  equal(colPositions(state(), ["a", "b"]), [[36, 80], [36, 142]], "入列后没有按槽位排列");
-  saved(data => find(data, "b").y === 142);
+  // Text brought into a container takes its lines' height, so the slots follow from that height.
+  const line = find(saved(data => find(data, "a").y === 80), "a").height;
+  check(line > 20 && line < 50, "入列的文字卡没有收到文字高度 " + line);
+  const second = 80 + line + 12;
+  equal(find(state(), "Left").height, 56 + line + 12, "空列没有按首张卡片定高");
+  drop("b", 88, second - 6);
+  equal(colPositions(state(), ["a", "b"]), [[36, 80], [36, second]], "入列后没有按槽位排列");
+  saved(data => find(data, "b").y === second);
   drop("b", 88, 68);
-  equal(colPositions(state(), ["b", "a"]), [[36, 80], [36, 142]], "同列未交换上下顺序");
+  equal(colPositions(state(), ["b", "a"]), [[36, 80], [36, second]], "同列未交换上下顺序");
   saved(data => find(data, "b").y === 80);
   drop("b", 540, 132);
   const transferred = saved(data => find(data, "b").x === 482);
   equal(colPositions(transferred, ["a", "c", "b", "d"]),
-    [[36, 80], [482, 80], [482, 142], [482, 204]], "跨列后目标顺序或原列补位错误");
-  equal(find(transferred, "Left").height, 118, "原列高度未收缩补位");
-  equal(find(transferred, "Right").height, 242, "目标列高度未扩大");
+    [[36, 80], [482, 80], [482, 142], [482, 142 + line + 12]], "跨列后目标顺序或原列补位错误");
+  equal(find(transferred, "Left").height, 56 + line + 12, "原列高度未收缩补位");
+  equal(find(transferred, "Right").height, 56 + 50 + 12 + line + 12 + 50 + 12, "目标列高度未扩大");
 
   const beforeGroup = state();
   const outer = move("Outer", 30, 30, "blank").settled;
@@ -348,7 +352,7 @@ function columns() {
   const persisted = saved(data => find(data, "Left").y === find(separated, "Left").y);
   board("columns");
   equal(state().nodes, persisted.nodes, "列和外组几何保存后重开不一致");
-  return "正文→列标题→外组空白按层命中；入列、同列逆序及跨列后原列 118、目标列 242 高，外组拖动带成员，移出列仅带列内卡，自动写盘并重开。";
+  return "正文→列标题→外组空白按层命中；入列、同列逆序，文字卡收到 " + line + " 高，跨列后原列收缩、目标列扩大，外组拖动带成员，移出列仅带列内卡，自动写盘并重开。";
 }
 
 const cross = (a, b) => a.x * b.y - a.y * b.x;
@@ -434,22 +438,26 @@ function sticky() {
   state("select", { ids: ["table"] });
   const moved = move("table", 0, 45, "tableHandle").settled.routes["edge-a"];
   equal(sides(moved), sides(original), "小幅上下移动后仍面向对方的边被替换");
-  check(near(moved.y1, moved.y2, .05), "48 屏幕像素内未对齐");
+  check(near(moved.y1, moved.y2, .05), "落差 48 以内未对齐");
   const geom = saved(data => find(data, "table").y > 20);
   const note = find(geom, "note");
   const table = find(geom, "table");
   const gap = Math.abs(note.y + note.height / 2 - table.y - table.height / 2);
   frameAt(301, 88, 47 / gap);
-  const low = gap * zoom;
-  const aligned = state().routes["edge-a"];
-  check(low > 46 && low < 48 && near(aligned.y1, aligned.y2, .05),
-    "接近 48 屏幕像素阈值的低缩放未对齐 · " + JSON.stringify({ gap, zoom, low, y1: aligned.y1, y2: aligned.y2 }));
+  check(gap > 30 && gap < 48, "样例落差不在 48 以内 " + gap);
+  // Lines are laid out in canvas units: zooming past 48 screen pixels leaves the path as it is (L41).
+  const drawn = state().routes["edge-a"].d;
+  equal(drawn, moved.d, "缩小改变了连线路径");
   frameAt(301, 88, 49 / gap);
-  const high = gap * zoom;
-  const zoomed = state().routes["edge-a"];
-  check(high > 48 && near(Math.abs(zoomed.y1 - zoomed.y2), gap, .05),
-    "同一坐标在 48 屏幕像素之外仍被拉平 · " + JSON.stringify({ gap, zoom, high, y1: zoomed.y1, y2: zoomed.y2 }));
-  equal(sides(zoomed), sides(original), "缩放改变了仍面向对方的原边");
+  equal(state().routes["edge-a"].d, drawn, "放大改变了连线路径");
+  // Farther apart than 48 on the canvas, with neither edge close to the other's, the line keeps the drop.
+  frameAt(316, 123, .93);
+  const apart = move("table", 0, 14, "tableHandle").settled;
+  const far = Math.abs(note.y + note.height / 2 - find(apart, "table").y - find(apart, "table").height / 2);
+  const dropped = apart.routes["edge-a"];
+  check(far > 48 && near(Math.abs(dropped.y1 - dropped.y2), far, .05),
+    "落差超过 48 仍被拉平 · " + JSON.stringify({ far, y1: dropped.y1, y2: dropped.y2 }));
+  equal(sides(dropped), sides(original), "加大落差改变了仍面向对方的原边");
   frameAt(105, 120, .64);
   const reversed = move("table", -655, 0, "tableHandle").settled.routes["edge-a"];
   equal(sides(reversed), ["left", "right"], "终点到相反一侧后没有重新选边");
@@ -458,7 +466,7 @@ function sticky() {
   equal([fileEdge.fromSide, fileEdge.toSide], ["right", "left"], "自动预览覆盖了原始边属性");
   board("mixed");
   equal(sides(state().routes["edge-a"]), ["left", "right"], "重开后未按保存的节点位置重选边");
-  return [low.toFixed(1), high.toFixed(1)];
+  return [gap, far].map(value => value.toFixed(1));
 }
 
 function signedBend(r) {
@@ -506,10 +514,10 @@ try {
     ["C5", columns],
     ["D2", routing],
     ["D3", () => {
-      const [low, high] = sticky();
+      const [close, far] = sticky();
       const bend = bentCurve();
-      return "旧笔记→表格在 " + low + " 屏幕 px 对齐、" + high +
-        " 屏幕 px 保留落差，反向后 right/left 换成 left/right；曲线手柄写入弯折 " +
+      return "旧笔记→表格落差 " + close + " 时对齐且缩放不改路径、" + far +
+        " 时保留落差，反向后 right/left 换成 left/right；曲线手柄写入弯折 " +
         bend + "，移动终点与重开仍保留，复位清除手动字段。";
     }],
   ];
