@@ -75,6 +75,7 @@ function boot(token, expectedVault, grid, palette, map, appearance) {
     const { left, top, right, bottom, width, height } = element.getBoundingClientRect();
     return { left, top, right, bottom, width, height };
   };
+  const apart = (a, b) => a.bottom <= b.top || a.top >= b.bottom || a.right <= b.left || a.left >= b.right;
   const at = (box, fx = .5, fy = .5) => ({ x: box.left + box.width * fx, y: box.top + box.height * fy });
   const rgba = value => {
     const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
@@ -96,14 +97,21 @@ function boot(token, expectedVault, grid, palette, map, appearance) {
     button(label, ".fc-context-tools button").click();
     return query(".folio-card-popover");
   };
-  const choose = (root, label) => query('button[aria-label="' + label + '"]', root.querySelector('.folio-original-colors') || root).click();
+  const tab = (root, name) => {
+    const el = [...root.querySelectorAll(".folio-ribbon-tabs button")].find(button => button.textContent === name);
+    expect(el, "Missing colour group " + name);
+    el.click();
+    return query(".folio-ribbon-strip", root);
+  };
+  // Chips are named by their group and colour: "经典 黄".
+  const choose = (root, label) => query('button[aria-label="' + label + '"]', tab(root, label.split(" ")[0])).click();
   const select = (root, field, value) => {
     const el = query('[data-appearance-field="' + field + '"]', root);
     query('[data-value="' + value + '"]', el).click();
     expect(el.value === String(value), "Invalid " + field + " option " + value);
   };
-  const custom = (root, field, value) => {
-    const el = query('input[type="color"][aria-label="' + field + '"]', root);
+  const custom = (root, value) => {
+    const el = query('.folio-ribbon-custom input[type="color"]', root);
     el.value = value;
     el.dispatchEvent(new Event("change", { bubbles: true }));
   };
@@ -142,7 +150,17 @@ function boot(token, expectedVault, grid, palette, map, appearance) {
     leaves.add(leaf);
     view = leaf.view;
     for (let tries = 0; tries < 50; tries++) {
-      if (view.board?.stage.clientHeight > 280 && view.board?.stage.clientWidth > 450) return;
+      if (view.board?.stage.clientHeight > 280 && view.board?.stage.clientWidth > 450) {
+        // The checks follow Obsidian's mode and the plugin's own defaults, whatever the vault has set.
+        // Only this board sees these preferences; the saved ones stay as they are.
+        const board = view.board;
+        Object.defineProperty(board, "prefs", { configurable: true, value: { ...board.prefs,
+          canvasTheme: "system", colorScheme: "folio", menuColors: "violet", snap: false, toolbarSide: "right",
+          hiddenTools: null, toolOrder: [], cardDefaults: {} } });
+        board.applyPreferences();
+        await nextFrame();
+        return;
+      }
       await new Promise(resolve => setTimeout(resolve, 30));
     }
     throw Error("The Obsidian pane is too small or layout did not open.");
@@ -193,7 +211,7 @@ function boot(token, expectedVault, grid, palette, map, appearance) {
           ["solid", "3", "#00a2c7"], ["solid", "4", "#00a2c7"], ["solid", "6", "#00a2c7"], ["none", "6", "#00a2c7"]]) {
           select(borderDrawer, "border", style);
           select(borderDrawer, "borderWidth", width);
-          custom(borderDrawer, "边框颜色自定义颜色", color);
+          custom(borderDrawer, color);
           eq(card(id).dataset.border, style, kind + " actual border mode");
           if (style === "dashed") expect(card(id).querySelector("svg rect[stroke-dasharray]"), kind + " missing dashes");
           if (style === "none" && kind !== "group") expect(!card(id).querySelector(".folio-card-frame"), kind + " unexpected SVG");
@@ -256,7 +274,7 @@ function boot(token, expectedVault, grid, palette, map, appearance) {
       const strip = query('.folio-ribbon-strip',root);
       expect(strip.children.length === 9 && strip.scrollWidth <= strip.clientWidth + 1, "clipped ribbon");
       const target = card("palette");
-      expect(rect(root).bottom <= rect(target).top || rect(root).top >= rect(target).bottom, "menu covers selected card");
+      expect(apart(rect(root), rect(target)), "menu covers selected card");
       return { blue:at(rect(strip.children[7])), white:at(rect(strip.children[0])),
         out:at(rect(view.board.stage),.04,.04), previous:getComputedStyle(target).backgroundColor };
     },
@@ -266,18 +284,21 @@ function boot(token, expectedVault, grid, palette, map, appearance) {
       return { color:getComputedStyle(el).backgroundColor, width:innerWidth, height:innerHeight,
         dpr:devicePixelRatio, chips:[{ name:"preview", ...at(rect(el), .8, .78) }] };
     },
-    async paletteMenu(label) {
+    async paletteMenu({ label, group }) {
       const root = pop(label, "palette");
-      const legacy = query('.folio-original-colors',root);
-      legacy.open = true;
+      const strip = tab(root, group);
       await nextFrame();
-      const buttons = [...legacy.querySelectorAll('button[data-has-color="true"]')];
-      buttons.at(-1).scrollIntoView({block:"end",behavior:"instant"});
-      await nextFrame();
-      const bar = rect(button(label, ".fc-context-tools button"));
-      expect(rect(root).bottom <= bar.top || rect(root).top >= bar.bottom, "expanded colours cover toolbar");
-      const chips = buttons.map(el => ({ name: el.getAttribute("aria-label"), ...at(rect(el), .5, .5) }));
-      return { dpr: devicePixelRatio, width: innerWidth, height: innerHeight, chips };
+      expect(strip.scrollWidth <= strip.clientWidth + 1, "clipped " + group);
+      // A panel with no room above or below goes beside the card, where it may reach over the toolbar.
+      const target = rect(card("palette"));
+      const beside = rect(root).right <= target.left || rect(root).left >= target.right;
+      expect(beside || apart(rect(root), rect(button(label, ".fc-context-tools button"))), "colours cover toolbar");
+      // Beside the upright name for the fill, on the outline for the edge.
+      const chips = [...strip.children].map(el => ({ name: el.getAttribute("aria-label"), ...at(rect(el), .2, .85),
+        ink: rgba(getComputedStyle(el).color).slice(0, 3) }));
+      const edges = [...strip.children].map(el => ({ name: el.getAttribute("aria-label"), x: rect(el).left + 1, y: at(rect(el)).y }));
+      return { dpr: devicePixelRatio, width: innerWidth, height: innerHeight, chips, edges,
+        surface: rgba(getComputedStyle(view.contentEl).getPropertyValue("--background-primary")).slice(0, 3) };
     },
     async paletteProbes() {
       clear();
@@ -301,21 +322,25 @@ function boot(token, expectedVault, grid, palette, map, appearance) {
         eq([node.color, node.folio.palette, node.folio.fontFamily, node.folio.fontColor], ["3", "classic", "serif", "#00a2c7"], "Reopened appearance");
         eq(getComputedStyle(card("palette")).color, "rgb(0, 162, 199)", "Reopened custom text color");
         expect(getComputedStyle(card("palette")).fontFamily.includes("Georgia"), "Reopened serif font");
-        choose(pop("字体与文字颜色", "palette"), "默认文字");
+        query(".folio-ribbon-reset", pop("字体与文字颜色", "palette")).click();
+        const automatic = (await saved()).find(node => node.id === "palette");
+        eq(automatic.folio.fontColor, undefined, "Written automatic ink");
+        // Older canvases store the theme's own text colour by name.
+        view.board.patch("palette", { folio: { ...automatic.folio, fontColor: "var(--text-normal)" } }, { redraw: true });
         const fallback = (await saved()).find(node => node.id === "palette");
-        eq(fallback.folio.fontColor, "var(--text-normal)", "Written default ink");
+        eq(fallback.folio.fontColor, "var(--text-normal)", "Stored default ink");
         return;
       }
       let root = pop("卡片颜色", "palette");
       choose(root, "浅色 雾蓝");
       let node = (await saved()).find(node => node.id === "palette");
-      eq([node.color, node.folio.palette], ["3", undefined], "Light palette uses missing legacy marker");
+      eq([node.color, node.folio.palette], ["#E9F0F7", "folio-v1"], "Light palette is stored with its marker");
       choose(root, "经典 黄");
       node = (await saved()).find(node => node.id === "palette");
       eq([node.color, node.folio.palette], ["3", "classic"], "Classic yellow numbered color");
       root = pop("字体与文字颜色", "palette");
       select(root, "fontFamily", "serif");
-      custom(root, "文字颜色自定义颜色", "#00a2c7");
+      custom(root, "#00a2c7");
       await saved();
     },
     defaultInk() {
@@ -440,11 +465,13 @@ function sample(mode, meta, actual, baseline) {
   }));
 }
 
+// The light group's fills in both modes, and the older numbered light colours stored in canvases.
 const light = [
-  ["白", "#FFFFFF", "#D6D9DF", "#4B505A"], ["灰", "#F2F3F5", "#C4C8D0", "#4B505A"],
-  ["雾蓝", "#E9F0F7", "#AFC4D8", "#35566F"], ["鼠尾草绿", "#ECF3EE", "#B0C9B8", "#3F5F4A"],
-  ["灰紫", "#F1EEF7", "#C2B7D6", "#574A78"], ["暖沙", "#F8F2E9", "#D8C5AB", "#6B563B"],
+  ["画布白", "#FFFFFF", "#FFFFFF"], ["云灰", "#F1F2F4", "#303339"], ["烟粉", "#F8ECEC", "#402E34"],
+  ["杏桃", "#FAEFE4", "#42332B"], ["暖沙", "#F8F2E3", "#3E3828"], ["鼠尾草", "#ECF3EE", "#293A32"],
+  ["水青", "#E6F3F1", "#253A3B"], ["雾蓝", "#E9F0F7", "#293646"], ["灰紫", "#F1EEF7", "#353144"],
 ];
+const numbered = ["#FFFFFF", "#F2F3F5", "#E9F0F7", "#ECF3EE", "#F1EEF7", "#F8F2E9"];
 const classic = [
   ["红", "#E95854"], ["橙", "#E69035"], ["黄", "#D3AD28"],
   ["绿", "#45A66A"], ["青", "#36A9AE"], ["紫", "#9866D9"],
@@ -477,7 +504,7 @@ const appearance = [
   card("group-none", "group", 205, 135, 138, 70, { border: "none" }),
 ];
 const paletteColors = [
-  ...light.map((entry, i) => ["light-" + (i + 1), String(i + 1), undefined, entry[1]]),
+  ...numbered.map((fill, i) => ["light-" + (i + 1), String(i + 1), undefined, fill]),
   ...classic.slice(0, 6).map((entry, i) => ["classic-" + (i + 1), String(i + 1), "classic", entry[1]]),
   ["graphite", graphite, undefined, "#EDEDED"], ["white", "#FFFFFF", undefined, "#FFFFFF"],
   ["black", "#000000", undefined, "#000000"],
@@ -592,16 +619,30 @@ function paletteChecks(key, mode) {
       move(positions.out);
       check(action("ribbonPreview").color === positions.previous, "Hover did not revert");
     }
-    const probes = action("paletteMenu", panel);
-    const observed = sample("palette", probes, photo(key + "-palette-menu-" + index));
+    const role = ["color", "border", "font"][index];
+    const observed = {};
+    const compare = (name, actual, expected) => {
+      observed[name] = actual;
+      check(nearly(actual, expected), key + " " + panel + " " + name + " pixel " + actual + " expected " + expected);
+    };
+    if (role === "color") {
+      const probes = action("paletteMenu", { label: panel, group: "浅色" });
+      const fills = sample("palette", probes, photo(key + "-palette-menu-light"));
+      check(probes.chips.length === light.length, panel + " missing light colours");
+      for (const [name, day, dark] of light) compare("浅色 " + name, fills["浅色 " + name], parseHex(mode === "dark" ? dark : day));
+    }
+    const probes = action("paletteMenu", { label: panel, group: "经典" });
+    const file = photo(key + "-palette-menu-" + index);
+    const seen = role === "font" ? Object.fromEntries(probes.chips.map(chip => [chip.name, chip.ink]))
+      : sample("palette", role === "border" ? { ...probes, chips: probes.edges } : probes, file);
+    // A classic background shows the card's own blend, graphite its own shade; white is already a light colour.
     const targets = Object.fromEntries([
-      ...light.map(entry => ["浅色 " + entry[0], entry[index + 1]]),
-      ...classic.map(([name, value]) => ["经典 " + name, value]),
-      ["石墨灰", index ? graphite : "#EDEDED"],
+      ...classic.filter(([name]) => role !== "color" || name !== "白").map(([name, hex]) => ["经典 " + name,
+        role === "color" && name !== "黑" ? blend(parseHex(hex), probes.surface, .46) : parseHex(hex)]),
+      ...(role === "border" ? [] : [["经典 石墨灰", parseHex(role === "font" ? graphite : mode === "dark" ? night.graphite : "#EDEDED")]]),
     ]);
-    check(Object.keys(observed).length === Object.keys(targets).length, panel + " missing swatches");
-    for (const [name, hex] of Object.entries(targets))
-      check(nearly(observed[name], parseHex(hex)), key + " " + panel + " " + name + " pixel " + observed[name] + " expected " + hex);
+    check(Object.keys(seen).length === Object.keys(targets).length, panel + " missing swatches");
+    for (const [name, expected] of Object.entries(targets)) compare(name, seen[name], expected);
     return { panel, observed };
   });
   const state = action("paletteProbes");
@@ -631,7 +672,7 @@ function paletteChecks(key, mode) {
 function mapChecks(key) {
   action("open", "map");
   const out = {};
-  for (const [label, alias] of [["浅色 灰", "gray"], ["经典 红", "red"]]) {
+  for (const [label, alias] of [["浅色 云灰", "gray"], ["经典 红", "red"]]) {
     const probes = action("mapPaint", label);
     const actual = photo(key + "-mindmap-" + alias);
     action("mapVisibility", false);
