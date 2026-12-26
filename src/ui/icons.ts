@@ -90,6 +90,9 @@ const icons: Record<string, IconFn> = {
     draw(s, "path", { d: "M13.8 3.5 L18 7.7 H13.8 Z", ...TINT });
     draw(s, "path", { d: "M9.2 12 H15.3 M9.2 15.4 H13.6" });
   },
+  "fc-attachment": (s) => {
+    draw(s, "path", { d: "M20.2 11.3 L11.8 19.7 A5.4 5.4 0 0 1 4.2 12.1 L12.2 4.1 A3.6 3.6 0 0 1 17.3 9.2 L9.4 17.1 A1.8 1.8 0 0 1 6.8 14.5 L14.2 7.2" });
+  },
   "fc-link": (s) => {
     draw(s, "rect", CARD);
     draw(s, "path", { d: "M3.5 7.5 A3 3 0 0 1 6.5 4.5 H17.5 A3 3 0 0 1 20.5 7.5 V9 H3.5 Z", ...TINT });

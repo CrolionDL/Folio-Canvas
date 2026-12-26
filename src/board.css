@@ -1,36 +1,56 @@
-/* Shared Folio UI chrome tokens:
- * - Light theme (default): Warm Stone neutral accent + soft CTA + muted brick danger.
- * - Dark theme ([data-folio-mode="dark"] / .theme-dark .fc-settings): tuned warm stone dark palette.
- * - Obsidian style ([data-folio-colors="theme"]): follows Obsidian's accent color with the same soft CTA. */
+/* Shared Folio UI chrome tokens. Every toolbar, menu and panel is built from these alone:
+ * - Radii: 12px panels and bars, 8px controls, 6px rows and segments, so nested corners stay concentric.
+ * - Surfaces: one floating surface with a hairline edge and a soft shadow; inside it, a quiet fill
+ *   instead of more outlines.
+ * - States: hover is a light accent tint under normal text, selection the next step with accent text;
+ *   a chosen sample takes an accent ring; the one confirming button is solid.
+ * The colours are Radix Colors' Violet and Slate, by its own step roles (3 hover, 4 selected, 9 and 10
+ * solid, 11 text). On dark ([data-folio-mode="dark"], .theme-dark .fc-settings) violet weighs more,
+ * so hover is Slate 4 and selection Violet 3.
+ * [data-folio-colors="theme"] swaps the violet for Obsidian's accent; [data-folio-menus="neutral"]
+ * goes without a hue. */
 :is(.fc-view, .fc-tool-popover, .fc-table-menu, .folio-card-popover, .folio-author-tools, .folio-slash-menu, .fc-cellbar, .fc-crop-bar, .fc-settings) {
-  --fc-ui-accent: #57534e;
-  --fc-ui-hover: color-mix(in srgb, var(--fc-ui-accent) 7%, transparent);
-  --fc-ui-active: color-mix(in srgb, var(--fc-ui-accent) 12%, transparent);
-  --fc-ui-cta: color-mix(in srgb, var(--fc-ui-accent) 12%, transparent);
-  --fc-ui-cta-hover: color-mix(in srgb, var(--fc-ui-accent) 19%, transparent);
-  --fc-ui-border: color-mix(in srgb, var(--fc-ui-accent) 34%, transparent);
-  --fc-ui-ring: color-mix(in srgb, var(--fc-ui-accent) 15%, transparent);
-  --fc-ui-danger: #a64b4b;
+  --fc-ui-panel: 12px;
+  --fc-ui-radius: 8px;
+  --fc-ui-item: 6px;
+  --fc-ui-accent: #6550b9;
+  --fc-ui-hover-ink: var(--text-normal);
+  --fc-ui-hover: #4400ee0f;
+  --fc-ui-active: #4300ff1b;
+  --fc-ui-fill: #0000330b;
+  --fc-ui-line: #00002f1c;
+  --fc-ui-edge: rgb(15 15 15 / 9%);
+  --fc-ui-raised: var(--background-primary);
+  --fc-ui-raised-shadow: 0 0 0 .5px rgb(15 15 15 / 10%), 0 1px 3px rgb(15 15 15 / 12%);
+  --fc-ui-shadow: 0 2px 6px rgb(15 15 15 / 5%), 0 12px 32px rgb(15 15 15 / 12%);
+  --fc-ui-shadow-bar: 0 1px 2px rgb(15 15 15 / 4%), 0 4px 16px rgb(15 15 15 / 8%);
+  --fc-ui-cta: #6e56cf;
+  --fc-ui-cta-hover: #654dc4;
+  --fc-ui-cta-ink: #fff;
+  --fc-ui-border: color-mix(in srgb, var(--fc-ui-accent) 32%, transparent);
+  --fc-ui-ring: color-mix(in srgb, var(--fc-ui-accent) 14%, transparent);
+  --fc-ui-danger: #ce2c31;
   --fc-ui-danger-border: color-mix(in srgb, var(--fc-ui-danger) 28%, transparent);
   --fc-ui-danger-hover: color-mix(in srgb, var(--fc-ui-danger) 8%, transparent);
 }
 [data-folio-mode="dark"],
 [data-folio-mode="dark"] :is(.fc-view, .fc-tool-popover, .fc-table-menu, .folio-card-popover, .folio-author-tools, .folio-slash-menu, .fc-cellbar, .fc-crop-bar),
 .theme-dark .fc-settings {
-  --fc-ui-accent: #d6d3d1;
-  --fc-ui-hover: color-mix(in srgb, var(--fc-ui-accent) 10%, transparent);
-  --fc-ui-active: color-mix(in srgb, var(--fc-ui-accent) 16%, transparent);
-  --fc-ui-cta: color-mix(in srgb, var(--fc-ui-accent) 15%, transparent);
-  --fc-ui-cta-hover: color-mix(in srgb, var(--fc-ui-accent) 23%, transparent);
-  --fc-ui-border: color-mix(in srgb, var(--fc-ui-accent) 32%, transparent);
-  --fc-ui-ring: color-mix(in srgb, var(--fc-ui-accent) 20%, transparent);
-  --fc-ui-danger: #d48484;
-  --fc-ui-danger-border: color-mix(in srgb, var(--fc-ui-danger) 32%, transparent);
-  --fc-ui-danger-hover: color-mix(in srgb, var(--fc-ui-danger) 12%, transparent);
-}
-[data-folio-mode="dark"] :is(.fc-tool-popover, .fc-table-menu, .folio-card-popover, .folio-author-tools, .folio-slash-menu, .fc-cellbar) {
-  border-color: color-mix(in srgb, var(--fc-ui-accent) 18%, var(--background-modifier-border));
-  box-shadow: 0 10px 28px rgb(0 0 0 / 48%), 0 1px 3px rgb(0 0 0 / 28%);
+  --fc-ui-accent: #baa7ff;
+  --fc-ui-hover: #d3edf81d;
+  --fc-ui-active: #8354fe36;
+  --fc-ui-fill: #ddeaf80f;
+  --fc-ui-line: rgb(255 255 255 / 10%);
+  --fc-ui-edge: rgb(255 255 255 / 11%);
+  --fc-ui-raised: rgb(255 255 255 / 13%);
+  --fc-ui-raised-shadow: 0 1px 2px rgb(0 0 0 / 22%);
+  --fc-ui-shadow: 0 2px 6px rgb(0 0 0 / 24%), 0 14px 36px rgb(0 0 0 / 46%);
+  --fc-ui-shadow-bar: 0 1px 2px rgb(0 0 0 / 22%), 0 6px 18px rgb(0 0 0 / 34%);
+  --fc-ui-cta-hover: #7d66d9;
+  --fc-ui-cta-ink: #fff;
+  --fc-ui-danger: #ff9592;
+  --fc-ui-danger-border: color-mix(in srgb, var(--fc-ui-danger) 34%, transparent);
+  --fc-ui-danger-hover: color-mix(in srgb, var(--fc-ui-danger) 14%, transparent);
 }
 [data-folio-mode="dark"] :is(input[type="date"], input[type="month"], select),
 .theme-dark .fc-settings :is(input[type="date"], input[type="month"], select) {
@@ -41,15 +61,56 @@
 .fc-settings[data-folio-colors="theme"] {
   --fc-ui-accent: var(--interactive-accent);
   --fc-ui-hover: color-mix(in srgb, var(--fc-ui-accent) 9%, transparent);
-  --fc-ui-active: color-mix(in srgb, var(--fc-ui-accent) 14%, transparent);
-  --fc-ui-cta: color-mix(in srgb, var(--fc-ui-accent) 13%, transparent);
-  --fc-ui-cta-hover: color-mix(in srgb, var(--fc-ui-accent) 21%, transparent);
-  --fc-ui-border: color-mix(in srgb, var(--fc-ui-accent) 42%, transparent);
-  --fc-ui-ring: color-mix(in srgb, var(--fc-ui-accent) 18%, transparent);
+  --fc-ui-active: color-mix(in srgb, var(--fc-ui-accent) 15%, transparent);
+  --fc-ui-cta: var(--interactive-accent);
+  --fc-ui-cta-hover: var(--interactive-accent-hover, var(--interactive-accent));
+  --fc-ui-cta-ink: var(--text-on-accent, #fff);
   --fc-ui-danger: var(--text-error);
-  --fc-ui-danger-border: color-mix(in srgb, var(--fc-ui-danger) 32%, transparent);
-  --fc-ui-danger-hover: color-mix(in srgb, var(--fc-ui-danger) 10%, transparent);
 }
+
+/* On dark, the accent as text and rings is lightened until it reads. */
+[data-folio-mode="dark"][data-folio-colors="theme"],
+[data-folio-mode="dark"][data-folio-colors="theme"] :is(.fc-view, .fc-tool-popover, .fc-table-menu, .folio-card-popover, .folio-author-tools, .folio-slash-menu, .fc-cellbar, .fc-crop-bar),
+.theme-dark .fc-settings[data-folio-colors="theme"] {
+  --fc-ui-accent: color-mix(in srgb, var(--interactive-accent) 60%, #fff);
+}
+
+/* Neutral menus: Radix Slate alone. Selection is a grey just past the fill, text the darkest step. */
+[data-folio-menus="neutral"],
+[data-folio-menus="neutral"] :is(.fc-view, .fc-tool-popover, .fc-table-menu, .folio-card-popover, .folio-author-tools, .folio-slash-menu, .fc-cellbar, .fc-crop-bar),
+.fc-settings[data-folio-menus="neutral"] {
+  --fc-ui-accent: #1c2024;
+  --fc-ui-hover: #0000330f;
+  --fc-ui-active: #00002d17;
+  --fc-ui-fill: #00005506;
+  --fc-ui-cta: #1c2024;
+  --fc-ui-cta-hover: #60646c;
+  --fc-ui-cta-ink: #fff;
+}
+[data-folio-mode="dark"][data-folio-menus="neutral"],
+[data-folio-mode="dark"][data-folio-menus="neutral"] :is(.fc-view, .fc-tool-popover, .fc-table-menu, .folio-card-popover, .folio-author-tools, .folio-slash-menu, .fc-cellbar, .fc-crop-bar),
+.theme-dark .fc-settings[data-folio-menus="neutral"] {
+  --fc-ui-accent: #edeef0;
+  --fc-ui-hover: #ddeaf814;
+  --fc-ui-active: #d9edfe25;
+  --fc-ui-fill: #ddeaf80f;
+  --fc-ui-cta: #edeef0;
+  --fc-ui-cta-hover: #b0b4ba;
+  --fc-ui-cta-ink: #1c2024;
+}
+
+/* The one floating surface: bars that stay, and panels and menus that open over them. */
+:is(.fc-tools, .fc-status, .fc-context-tools, .fc-view-tools, .fc-search-panel, .fc-minimap, .fc-pen-dock, .fc-crop-bar, .fc-cellbar, .folio-author-tools),
+:is(.fc-tool-popover, .folio-card-popover, .fc-table-menu, .folio-slash-menu) {
+  box-sizing: border-box;
+  border: 1px solid var(--fc-ui-edge);
+  border-radius: var(--fc-ui-panel);
+  background: var(--background-primary);
+  background-clip: padding-box;
+  box-shadow: var(--fc-ui-shadow-bar);
+  color: var(--text-normal);
+}
+:is(.fc-tool-popover, .folio-card-popover, .fc-table-menu, .folio-slash-menu) { box-shadow: var(--fc-ui-shadow); }
 
 .fc-view {
   display: flex;
@@ -68,14 +129,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   max-height: calc(100% - 28px);
-  padding: 6px;
+  padding: 5px;
   box-sizing: border-box;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 24px;
-  background: var(--background-primary);
-  box-shadow: var(--shadow-s, 0 3px 12px rgb(0 0 0 / 16%));
+  border-radius: 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
@@ -91,9 +149,7 @@
   flex-direction: column;
 }
 .fc-tools > .fc-tool-section + .fc-tool-section:not(:empty) {
-  padding: 5px 0 0;
-  border: 0;
-  border-top: 1px solid var(--background-modifier-border);
+  padding: 8px 0 0;
 }
 .fc-view .fc-tools button.fc-tool-button {
   width: 32px;
@@ -103,11 +159,23 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
+  padding: 4px;
+  gap: 0;
 }
 .fc-tool-section + .fc-tool-section:not(:empty) {
-  padding-inline-start: 7px;
-  border-inline-start: 1px solid var(--background-modifier-border);
+  padding-inline-start: 9px;
+  position: relative;
 }
+/* Sections are parted by a short hairline, clear of the bar's edges. */
+.fc-tool-section + .fc-tool-section:not(:empty)::before,
+.fc-view-group + .fc-view-group::before {
+  content: "";
+  position: absolute;
+  inset: 7px auto 7px 4px;
+  width: 1px;
+  background: var(--fc-ui-line);
+}
+.fc-tools > .fc-tool-section + .fc-tool-section:not(:empty)::before { inset: 0 7px auto; width: auto; height: 1px; }
 .fc-tool-section:empty {
   display: none;
 }
@@ -122,20 +190,21 @@
   min-height: 30px;
   padding: 0 7px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--fc-ui-radius);
   background: transparent;
   box-shadow: none;
   color: var(--text-muted);
   font-size: var(--font-ui-small, 13px);
   line-height: 1.25;
   white-space: nowrap;
+  transition: background-color 100ms ease, color 100ms ease;
 }
 .fc-view button.fc-tool-button:not(:disabled):hover,
 .fc-view button.fc-tool-button[aria-expanded="true"] {
-  color: var(--fc-ui-accent);
+  color: var(--fc-ui-hover-ink);
   background: var(--fc-ui-hover);
 }
-.fc-view button.fc-tool-button[aria-pressed="true"] {
+.fc-view button.fc-tool-button:is([aria-pressed="true"], [aria-expanded="true"]) {
   color: var(--fc-ui-accent);
   background: var(--fc-ui-active);
 }
@@ -184,13 +253,11 @@
   left: 50%;
   transform: translateX(-50%);
   padding: 5px 12px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 18px;
   color: var(--text-normal);
-  background: var(--background-primary);
   font-size: var(--font-ui-small, 13px);
   pointer-events: none;
   z-index: 11;
+  border-radius: 999px;
 }
 .fc-status:empty {
   display: none;
@@ -200,21 +267,12 @@
 /* In the dark mode the floating surfaces sit one step above the canvas, as Obsidian's own menus do:
    on the canvas colour itself they would melt into it. */
 [data-folio-mode='dark'] :is(.fc-tools, .fc-status, .fc-context-tools, .fc-tool-popover, .fc-search-panel, .fc-view-tools,
-  .fc-minimap, .fc-pen-dock, .fc-crop-bar, .folio-slash-menu, .folio-card-popover, .fc-table-menu, .fc-cellbar) {
-  background: var(--background-secondary);
-  border-color: var(--background-modifier-border-hover);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 45%), 0 1px 3px rgb(0 0 0 / 40%);
+  .fc-minimap, .fc-pen-dock, .fc-crop-bar, .folio-slash-menu, .folio-card-popover, .fc-table-menu, .fc-cellbar, .folio-author-tools),
+:is(.fc-table-menu, .fc-cellbar)[data-folio-mode='dark'] {
+  background-color: var(--background-secondary);
 }
 .fc-context-tools,
-.fc-tool-popover {
-  position: absolute;
-  box-sizing: border-box;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
-  background: var(--background-primary);
-  color: var(--text-normal);
-  box-shadow: var(--shadow-s, 0 3px 12px rgb(0 0 0 / 16%));
-}
+.fc-tool-popover { position: absolute; padding: 6px; gap: 1px; }
 .fc-context-tools {
   display: flex;
   align-items: center;
@@ -226,7 +284,7 @@
   touch-action: pan-x;
 }
 .fc-view .fc-context-tools button.fc-tool-button { width: 30px; padding: 0; }
-.fc-context-tools .fc-tool-section + .fc-tool-section:not(:empty) { padding-inline-start: 4px; }
+.fc-context-tools .fc-tool-section + .fc-tool-section:not(:empty) { padding-inline-start: 9px; }
 .fc-context-tools[hidden] {
   display: none;
 }
@@ -244,9 +302,9 @@
   display: block;
   width: 100%;
   height: auto;
-  padding: 5px 8px;
+  padding: 5px 10px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--fc-ui-item);
   color: var(--text-normal);
   background: transparent;
   box-shadow: none;
@@ -254,42 +312,47 @@
   font: inherit;
   font-size: var(--font-ui-small, 13px);
   white-space: nowrap;
+  min-height: 30px;
 }
 .fc-tool-popover button.fc-menu-choice:hover,
 .fc-tool-popover button.fc-menu-choice:focus-visible {
   background: var(--fc-ui-hover);
-  color: var(--fc-ui-accent);
+  color: var(--fc-ui-hover-ink);
 }
 .fc-popover-part + .fc-popover-part,
 .fc-dimension-form + .fc-menu-choice {
-  margin-top: 4px;
+  margin-top: 6px;
   padding-top: 6px;
-  border-top: 1px solid var(--background-modifier-border);
+  border-top: 1px solid var(--fc-ui-line);
 }
 .fc-popover-caption {
-  padding: 4px 6px;
+  padding: 6px 6px 4px;
   color: var(--text-muted);
-  font-size: var(--font-ui-small, 12px);
+  font-size: 12px;
+  font-weight: 500;
 }
 .fc-edge-swatches {
   display: grid;
-  grid-template-columns: repeat(7, 23px);
-  gap: 3px;
+  grid-template-columns: repeat(7, 22px);
+  gap: 6px;
   padding: 4px 6px;
 }
 .fc-edge-swatches button.fc-menu-choice {
-  width: 23px;
-  height: 23px;
+  width: 22px;
+  height: 22px;
   padding: 0;
-  border: 1px solid var(--background-modifier-border);
+  border: 0;
   background: var(--fc-line-swatch);
   font-size: 0;
+  border-radius: var(--fc-ui-item);
+  min-height: 0;
+  box-shadow: inset 0 0 0 1px rgb(128 128 128 / 28%);
 }
 .fc-edge-swatches button.fc-menu-choice:hover,
 .fc-edge-swatches button.fc-menu-choice:focus-visible {
   background: var(--fc-line-swatch);
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: -2px;
+  outline: 1.5px solid var(--fc-ui-border);
+  outline-offset: 2px;
 }
 .fc-width-options {
   display: flex;
@@ -314,12 +377,6 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-}
-.fc-dimension-form {
-  grid-template-columns: repeat(2, minmax(0, 80px));
-}
-.fc-dimension-form button[type="submit"] {
-  grid-column: 1 / -1;
 }
 .fc-stage {
   flex: 1;
@@ -542,14 +599,20 @@
   gap: 3px;
   max-width: 100%;
   overflow: auto;
-  padding: 3px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
-  background: var(--background-primary);
-  box-shadow: var(--shadow-s);
+  padding: 4px;
 }
 .fc-search-panel[hidden] { display: none; }
-.fc-search-panel input { width: 130px; min-width: 68px; }
+.fc-search-panel input[type="search"] {
+  width: 150px;
+  min-width: 68px;
+  height: 30px;
+  margin-inline-end: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--fc-ui-radius);
+  background: var(--fc-ui-fill);
+  box-shadow: none;
+}
+.fc-search-panel input[type="search"]:focus { border-color: var(--fc-ui-border); box-shadow: 0 0 0 2px var(--fc-ui-ring); }
 .fc-search-count { white-space: nowrap; font-size: var(--font-ui-small, 13px); }
 .fc-frame.is-search-match {
   box-shadow: 0 0 0 calc(2px / var(--fc-zoom, 1)) var(--text-highlight-bg, #dcaa35);
@@ -637,16 +700,12 @@
 .fc-view-tools {
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: 0;
   max-width: 100%;
-  padding: 3px;
+  padding: 4px;
   box-sizing: border-box;
   overflow-x: auto;
   scrollbar-width: thin;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
-  background: var(--background-primary);
-  box-shadow: var(--shadow-s, 0 3px 12px rgb(0 0 0 / 16%));
 }
 .fc-map-panel {
   max-width: 100%;
@@ -656,10 +715,6 @@
   width: 174px;
   height: 112px;
   max-width: 100%;
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
-  box-shadow: var(--shadow-s, 0 3px 12px rgb(0 0 0 / 16%));
   cursor: pointer;
   touch-action: none;
 }
@@ -726,28 +781,24 @@
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 5px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 12px;
-  background: var(--background-primary);
-  box-shadow: var(--shadow-s);
+  padding: 4px;
 }
 .fc-pen-dock[data-axis='row'] { flex-direction: row; }
 .fc-stage .fc-pen-dock .fc-option-block .fc-option-strip { display: flex; flex-direction: column; gap: 2px; width: auto; padding: 0; background: transparent; box-shadow: none; }
 .fc-stage .fc-pen-dock[data-axis='row'] .fc-option-block .fc-option-strip { flex-direction: row; }
-.fc-stage .fc-pen-dock .fc-option-block .fc-option-strip > .fc-option { width: 30px; height: 30px; }
+.fc-stage .fc-pen-dock .fc-option-block .fc-option-strip > .fc-option { width: 30px; height: 30px; border-radius: var(--fc-ui-radius); }
 .fc-pen-dock .fc-pen-sep { flex: none; width: 20px; height: 1px; margin: 3px 0; background: var(--background-modifier-border); }
 .fc-pen-dock[data-axis='row'] .fc-pen-sep { width: 1px; height: 20px; margin: 0 3px; }
 .fc-pen-dock button.fc-pen-ink { display: grid; place-items: center; }
 .fc-pen-dock .fc-pen-ink-dot { width: 17px; height: 17px; border-radius: 50%; box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 3px var(--background-modifier-border-hover); }
-.fc-pen-dock button.fc-pen-done { color: var(--text-accent); }
+.fc-pen-dock button.fc-pen-done { color: var(--fc-ui-accent); }
 .fc-view .fc-pen-dock button.fc-tool-button[aria-pressed="true"],
 .fc-stage .fc-pen-dock .fc-option-block .fc-option-strip > .fc-option[aria-pressed="true"] {
-  color: var(--interactive-accent);
-  background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+  color: var(--fc-ui-accent);
+  background: var(--fc-ui-active);
   box-shadow: none;
 }
-.fc-stage .fc-pen-dock .fc-option-block .fc-option-strip > .fc-option[aria-pressed="true"] svg { color: var(--interactive-accent); }
+.fc-stage .fc-pen-dock .fc-option-block .fc-option-strip > .fc-option[aria-pressed="true"] svg { color: var(--fc-ui-accent); }
 .fc-pen-dock[hidden] { display: none; }
 .fc-stage[data-pen], .fc-stage[data-pen] :is(.fc-frame, .fc-frame *, .fc-hit) { cursor: crosshair; }
 .fc-stage[data-pen='erase'], .fc-stage[data-pen='erase'] :is(.fc-frame, .fc-frame *, .fc-hit) { cursor: cell; }
@@ -772,9 +823,8 @@
 }
 .fc-option-title {
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller, 11.5px);
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-size: 12px;
+  font-weight: 500;
 }
 .fc-option-strip {
   display: flex;
@@ -782,9 +832,9 @@
   width: max-content;
   max-width: 100%;
   padding: 2px;
-  border-radius: 9px;
-  background: var(--background-modifier-form-field, var(--background-secondary));
-  box-shadow: inset 0 0 0 1px var(--background-modifier-border);
+  border-radius: var(--fc-ui-radius);
+  background: var(--fc-ui-fill);
+  box-shadow: none;
 }
 .fc-option-strip[data-wrap="true"] { flex-wrap: wrap; width: auto; }
 .fc-view button.fc-option,
@@ -794,11 +844,11 @@
   justify-content: center;
   gap: 4px;
   min-width: 34px;
-  height: 30px;
+  height: 28px;
   margin: 0;
   padding: 0 7px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--fc-ui-item);
   color: var(--text-muted);
   background: transparent;
   box-shadow: none;
@@ -809,11 +859,11 @@
   transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 .fc-option-strip[data-compact="true"] button.fc-option { min-width: 30px; height: 26px; padding: 0 5px; }
-.fc-option-strip button.fc-option:hover { color: var(--fc-ui-accent); background: var(--fc-ui-hover); }
+.fc-option-strip button.fc-option:hover { color: var(--fc-ui-hover-ink); background: var(--fc-ui-hover); }
 .fc-option-strip button.fc-option[aria-pressed="true"] {
   color: var(--fc-ui-accent);
-  background: var(--background-primary);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%), 0 0 0 1px var(--fc-ui-border);
+  background: var(--fc-ui-raised);
+  box-shadow: var(--fc-ui-raised-shadow);
 }
 .fc-option-strip button.fc-option:focus-visible {
   outline: 2px solid var(--fc-ui-border);
@@ -843,12 +893,39 @@
   text-overflow: ellipsis;
 }
 .fc-edge-swatches button.fc-menu-choice[aria-pressed="true"] {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 1px;
+  outline: 1.5px solid var(--fc-ui-accent);
+  outline-offset: 2px;
 }
 .fc-tool-popover .fc-popover-part > .fc-option-block { padding-inline: 6px; }
-.fc-dimension-form { grid-template-columns: 1fr 1fr; align-items: end; }
-.fc-dimension-form button[type="submit"] { grid-column: 1 / -1; }
+/* A short form keeps its fields and its button on one line. */
+.fc-tool-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+/* Width, height and a tick: each letter sits inside its field, so the panel is no wider than a menu. */
+.fc-dimension-form { grid-template-columns: 78px 78px 28px; gap: 6px; padding: 2px; }
+.fc-dimension-form label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 28px;
+  padding-inline-start: 7px;
+  border: 1px solid var(--fc-ui-line);
+  border-radius: var(--fc-ui-radius);
+  background: var(--fc-ui-fill);
+  font-size: 12px;
+}
+.fc-dimension-form label:hover { border-color: var(--fc-ui-border); }
+.fc-dimension-form label:focus-within { border-color: var(--fc-ui-accent); box-shadow: 0 0 0 2px var(--fc-ui-ring); }
+.fc-tool-popover .fc-dimension-form label input[type="number"]:is(input, :hover, :focus, :focus-visible) {
+  flex: 1;
+  height: 26px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+  appearance: textfield;
+}
+.fc-dimension-form input::-webkit-inner-spin-button { display: none; }
 
 /* Hidden creation tools and an emptied section leave no gap in the toolbar. */
 .fc-tools .fc-tool-section[hidden],
@@ -941,20 +1018,20 @@
 .fc-tools[data-side='bottom'] > .fc-tool-section { flex-direction: row; }
 .fc-tools[data-side='top'] > .fc-tool-section + .fc-tool-section:not(:empty),
 .fc-tools[data-side='bottom'] > .fc-tool-section + .fc-tool-section:not(:empty) {
-  padding: 0 0 0 5px;
-  border-top: 0;
-  border-left: 1px solid var(--background-modifier-border);
+  padding: 0 0 0 8px;
 }
+/* Lying down, the rail's hairline stands. */
+.fc-tools:is([data-side='top'], [data-side='bottom']) > .fc-tool-section + .fc-tool-section:not(:empty)::before { inset: 7px auto 7px 0; width: 1px; height: auto; }
 /* The creation rail: 36px buttons with 22px drawn icons by default (30/18 small, 42/26 large). */
 .fc-view .fc-tools button.fc-tool-button { width: 36px; min-width: 36px; min-height: 36px; border-radius: 9px; }
 .fc-view .fc-tools .fc-tool-icon { flex: 0 0 auto; }
 .fc-view .fc-tools .fc-tool-icon, .fc-view .fc-tools .svg-icon { width: 22px; height: 22px; }
-.fc-view .fc-tools[data-size='compact'] button.fc-tool-button { width: 30px; min-width: 30px; min-height: 30px; border-radius: 8px; }
+.fc-view .fc-tools[data-size='compact'] button.fc-tool-button { width: 30px; min-width: 30px; min-height: 30px; border-radius: 9px; }
 .fc-view .fc-tools[data-size='compact'] .fc-tool-icon, .fc-view .fc-tools[data-size='compact'] .svg-icon { width: 18px; height: 18px; }
-.fc-view .fc-tools[data-size='large'] button.fc-tool-button { width: 42px; min-width: 42px; min-height: 42px; border-radius: 10px; }
+.fc-view .fc-tools[data-size='large'] button.fc-tool-button { width: 42px; min-width: 42px; min-height: 42px; border-radius: 9px; }
 .fc-view .fc-tools[data-size='large'] .fc-tool-icon, .fc-view .fc-tools[data-size='large'] .svg-icon { width: 26px; height: 26px; }
 .fc-view .fc-tools button.fc-tool-button { color: var(--text-normal); }
-.fc-view .fc-tools button.fc-tool-button:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.fc-view .fc-tools button.fc-tool-button:hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .fc-view .fc-tools button.fc-tool-button[aria-pressed='true'] { background: var(--fc-ui-active); color: var(--fc-ui-accent); }
 
 /* Settings: tool order, folders and shortcuts. */
@@ -987,7 +1064,7 @@
 }
 .fc-settings button.fc-shortcut-reset[hidden] { display: none; }
 .fc-settings .fc-settings-folder button.fc-settings-folder-remove:hover,
-.fc-settings button.fc-shortcut-reset:hover { color: var(--fc-ui-accent); background: var(--fc-ui-hover); }
+.fc-settings button.fc-shortcut-reset:hover { color: var(--fc-ui-hover-ink); background: var(--fc-ui-hover); }
 .fc-settings .fc-settings-folder svg, .fc-settings button.fc-shortcut-reset svg { width: 14px; height: 14px; }
 .fc-settings button.fc-settings-folder-add {
   display: inline-flex;
@@ -1003,7 +1080,7 @@
   font-size: var(--font-ui-small);
   cursor: pointer;
 }
-.fc-settings button.fc-settings-folder-add:hover { color: var(--fc-ui-accent); background: var(--fc-ui-hover); box-shadow: inset 0 0 0 1px var(--fc-ui-border); }
+.fc-settings button.fc-settings-folder-add:hover { color: var(--fc-ui-hover-ink); background: var(--fc-ui-hover); box-shadow: inset 0 0 0 1px var(--fc-ui-border); }
 .fc-settings button.fc-settings-folder-add svg { width: 15px; height: 15px; }
 .fc-settings .setting-item.fc-settings-lead-row { display: block; padding: 0; border-top: 0; }
 .fc-settings .setting-item.fc-settings-shortcut { padding: 6px 0; border-top: 0; }
@@ -1115,9 +1192,6 @@
   gap: 8px;
   margin-top: calc(14px / var(--fc-zoom, 1));
   padding: 5px;
-  border-radius: 12px;
-  background: var(--background-primary);
-  box-shadow: 0 0 0 1px var(--background-modifier-border), 0 10px 30px rgb(0 0 0 / 18%);
   transform: translateX(-50%) scale(calc(1 / var(--fc-zoom, 1)));
   transform-origin: top center;
   white-space: nowrap;
@@ -1131,30 +1205,30 @@
   display: flex;
   gap: 4px;
   padding-left: 8px;
-  border-left: 1px solid var(--background-modifier-border);
+  border-left: 1px solid var(--fc-ui-line);
 }
 .fc-crop-bar button.fc-crop-action {
   height: 30px;
   margin: 0;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--fc-ui-radius);
   color: var(--text-muted);
   background: transparent;
   box-shadow: none;
   font-size: var(--font-ui-small, 13px);
   cursor: pointer;
 }
-.fc-crop-bar button.fc-crop-action:hover { color: var(--fc-ui-accent); background: var(--fc-ui-hover); }
+.fc-crop-bar button.fc-crop-action:hover { color: var(--fc-ui-hover-ink); background: var(--fc-ui-hover); }
 .fc-crop-bar button.fc-crop-action.mod-cta {
-  border: 1px solid var(--fc-ui-border);
-  color: var(--fc-ui-accent);
+  border: 0;
+  color: var(--fc-ui-cta-ink);
   background: var(--fc-ui-cta);
-  font-weight: 600;
+  font-weight: 500;
 }
 .fc-crop-bar button.fc-crop-action.mod-cta:hover {
-  border-color: var(--fc-ui-accent);
   background: var(--fc-ui-cta-hover);
+  color: var(--fc-ui-cta-ink);
 }
 
 /* Continue drawing: the drawing that pen strokes go into. */
@@ -1272,7 +1346,7 @@
 .fc-menu-choice.has-icon:hover .fc-tool-icon { color: var(--text-normal); }
 /* The view bar's parts: zoom, fit, views, history. */
 .fc-view-group { display: flex; align-items: center; gap: 1px; }
-.fc-view-group + .fc-view-group { margin-inline-start: 3px; padding-inline-start: 4px; border-inline-start: 1px solid var(--background-modifier-border); }
+.fc-view-group + .fc-view-group { padding-inline-start: 9px; position: relative; }
 /* Drawn icons keep their proportions at every toolbar size. */
 .fc-tool-icon svg.fc-icon { stroke-width: 1.5; }
 /* Draw the split action at the host icon size. */
@@ -1295,10 +1369,10 @@
   margin: 0;
   padding: 4px 8px;
   overflow: visible;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 7px;
+  border: 1px solid var(--fc-ui-edge);
+  border-radius: var(--fc-ui-item);
   background: var(--background-primary);
-  box-shadow: 0 4px 14px rgb(15 23 42 / 14%), 0 1px 2px rgb(15 23 42 / 8%);
+  box-shadow: var(--fc-ui-shadow-bar);
   color: var(--text-normal);
   font-family: var(--font-interface);
   font-size: var(--font-ui-smaller, 12px);
@@ -1307,10 +1381,6 @@
   text-align: start;
   pointer-events: none;
   user-select: none;
-}
-[data-folio-mode="dark"] .fc-tooltip, .theme-dark .fc-settings .fc-tooltip {
-  border-color: color-mix(in srgb, var(--fc-ui-accent) 24%, var(--background-modifier-border));
-  box-shadow: 0 6px 18px rgb(0 0 0 / 48%), 0 1px 3px rgb(0 0 0 / 28%);
 }
 .fc-tooltip-text { min-width: 0; overflow-wrap: anywhere; }
 .fc-tooltip-key {
@@ -1323,11 +1393,11 @@
   line-height: 16px;
 }
 
-/* Apply in the size form: a quiet accent button rather than the host's grey slab. */
+/* Fields sit in the quiet fill; the confirming button of a form is solid ink, not the host's grey slab. */
 .fc-tool-popover :is(input[type="number"], input[type="text"], input[type="date"], textarea) {
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
-  background: var(--background-primary);
+  border: 1px solid var(--fc-ui-line);
+  border-radius: var(--fc-ui-radius);
+  background: var(--fc-ui-fill);
   color: var(--text-normal);
   box-shadow: none;
 }
@@ -1340,13 +1410,21 @@
   box-shadow: 0 0 0 2px var(--fc-ui-ring);
   outline: none;
 }
-.fc-tool-popover .fc-dimension-form button[type="submit"] {
-  height: 30px; border: 1px solid var(--fc-ui-border); border-radius: 8px; box-shadow: none;
+.fc-tool-popover .fc-tool-form button[type="submit"] {
+  height: 30px;
+  border: 0;
+  border-radius: var(--fc-ui-radius);
+  box-shadow: none;
   background: var(--fc-ui-cta);
-  color: var(--fc-ui-accent); font-weight: 600;
+  color: var(--fc-ui-cta-ink);
+  font-weight: 500;
+  justify-self: end;
+  width: auto;
+  padding: 0 14px;
 }
-.fc-tool-popover .fc-dimension-form button[type="submit"]:hover {
-  border-color: var(--fc-ui-accent);
+.fc-tool-popover .fc-dimension-form button[type="submit"] { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; }
+.fc-dimension-form button[type="submit"] svg { width: 16px; height: 16px; }
+.fc-tool-popover .fc-tool-form button[type="submit"]:hover {
   background: var(--fc-ui-cta-hover);
 }
 
@@ -1417,12 +1495,12 @@
 .fc-stage button.fc-column-plus svg { width: 14px; height: 14px; stroke-width: 2.2; }
 
 /* Fit to content in the size panel: a row of its own, its key at the far end. */
-.fc-tool-popover button.fc-fit-content-choice { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.fc-tool-popover button.fc-fit-content-choice { display: flex; align-items: center; gap: 9px; }
 .fc-tool-popover button.fc-fit-content-choice .fc-menu-key { margin-left: auto; color: var(--text-faint); font-size: 11px; }
 
 /* Right-click menus: grouped rows, an icon, the label, the shortcut on the right. */
-.fc-tool-popover.fc-context-menu { min-width: 216px; padding: 5px; }
-.fc-tool-popover.fc-context-menu button.fc-context-choice { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 30px; padding: 4px 10px 4px 8px; border-radius: 6px; }
+.fc-tool-popover.fc-context-menu { min-width: 224px; padding: 6px; }
+.fc-tool-popover.fc-context-menu button.fc-context-choice { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 28px; padding: 3px 8px; border-radius: var(--fc-ui-item); }
 .fc-tool-popover.fc-context-menu button.fc-context-choice > svg { flex: none; width: 17px; height: 17px; color: var(--icon-color, var(--text-muted)); }
 .fc-tool-popover.fc-context-menu button.fc-context-choice.no-icon { padding-left: 34px; }
 .fc-tool-popover.fc-context-menu button.fc-context-choice:disabled { opacity: 0.4; cursor: default; }
@@ -1435,12 +1513,12 @@
 .fc-tool-popover.fc-context-menu button.fc-context-choice[aria-checked="true"] { color: var(--fc-ui-accent); background: var(--fc-ui-active); }
 .fc-tool-popover.fc-context-menu button.fc-context-choice[aria-checked="true"] > svg { color: var(--fc-ui-accent); }
 .fc-tool-popover.fc-context-menu button.fc-context-choice[aria-checked="true"]::after { content: ""; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--fc-ui-accent); }
-.fc-tool-popover.fc-context-menu .fc-menu-separator { height: 1px; margin: 5px 6px; background: var(--background-modifier-border); }
+.fc-tool-popover.fc-context-menu .fc-menu-separator { height: 1px; margin: 4px 8px; background: var(--fc-ui-line); }
 .fc-tool-popover.fc-context-menu .fc-popover-caption { padding: 4px 8px 2px; font-size: 11px; color: var(--text-faint); }
-.fc-tool-popover.fc-context-menu .fc-menu-create { display: grid; grid-template-columns: repeat(6, 32px); gap: 2px; padding: 2px 4px 4px; }
-.fc-tool-popover.fc-context-menu button.fc-menu-create-tool { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--text-muted); }
+.fc-tool-popover.fc-context-menu .fc-menu-create { display: grid; grid-template-columns: repeat(7, 28px); gap: 2px; padding: 2px 4px 4px; }
+.fc-tool-popover.fc-context-menu button.fc-menu-create-tool { display: grid; place-items: center; width: 28px; height: 32px; padding: 0; border: 0; border-radius: var(--fc-ui-item); background: transparent; box-shadow: none; color: var(--text-muted); }
 .fc-tool-popover.fc-context-menu button.fc-menu-create-tool:hover,
-.fc-tool-popover.fc-context-menu button.fc-menu-create-tool:focus-visible { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.fc-tool-popover.fc-context-menu button.fc-menu-create-tool:focus-visible { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .fc-tool-popover.fc-context-menu button.fc-menu-create-tool > svg { width: 20px; height: 20px; }
 
 /* Background: ground swatches, and the hidden system picker behind Custom. */
@@ -1488,12 +1566,9 @@
   scroll-padding-block-start: 82px;
 }
 .fc-settings {
-  --fc-ui-radius: 9px;
-  --fc-ui-panel: 13px;
   --fc-ui-tint: var(--fc-ui-accent);
   --fc-ui-ink: var(--fc-ui-accent);
   --fc-ui-selected: var(--fc-ui-active);
-  --fc-ui-line: color-mix(in srgb, var(--text-normal) 9%, transparent);
   --fc-ui-wash: color-mix(in srgb, var(--text-normal) 3%, var(--background-primary));
 }
 .theme-dark .fc-settings { --fc-ui-tint: var(--fc-ui-accent); --fc-ui-ink: var(--fc-ui-accent); }
@@ -1584,7 +1659,7 @@
 .fc-settings .fc-page-tools .fc-tool-list { background: var(--fc-ui-wash); border-radius: var(--fc-ui-panel); }
 .fc-settings .fc-page-tools .fc-tool-entry { border-radius: var(--fc-ui-radius); }
 .fc-settings .fc-tool-entry button:not(:disabled):hover,
-.fc-settings .fc-shortcut-key:not(.is-recording):hover { background: var(--fc-ui-hover); color: var(--fc-ui-ink); }
+.fc-settings .fc-shortcut-key:not(.is-recording):hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .fc-settings .fc-shortcut-key:not(.is-recording) { box-shadow: none; background: var(--fc-ui-wash); border-radius: var(--fc-ui-radius); }
 .fc-settings .fc-shortcut-key.is-recording { outline: 1px solid var(--fc-ui-tint); }
 .fc-settings .fc-default-preview { border-radius: var(--fc-ui-panel); }
@@ -1659,7 +1734,7 @@
   color: var(--text-muted);
 }
 .fc-settings :is(.fc-default-actions,.fc-tool-config,.fc-about) > button:not(.mod-warning):hover {
-  color: var(--fc-ui-ink);
+  color: var(--fc-ui-hover-ink);
   background: var(--fc-ui-hover);
 }
 @container (max-width: 460px) {
@@ -1693,7 +1768,7 @@
 .fc-entry-name { flex: 1; overflow-wrap: anywhere; }
 .fc-tool-entry > span:first-child { color: var(--text-muted); }
 .fc-tool-entry button { padding: 4px; height: auto; background: transparent; box-shadow: none; font-size: var(--font-ui-small); }
-.fc-tool-entry button:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.fc-tool-entry button:hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .fc-tool-entry .fc-settings-tool { color: var(--fc-ui-ink); }
 .fc-tool-config [data-edge="before"] { box-shadow: 0 -2px var(--fc-ui-tint); }
 .fc-tool-config [data-edge="after"] { box-shadow: 0 2px var(--fc-ui-tint); }

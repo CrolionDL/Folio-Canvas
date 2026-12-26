@@ -71,9 +71,9 @@ function surfaceColors(parent: HTMLElement, title: string, current: string | nul
   colorField(parent, title, { value: current || '' }, [
     ['', [['', empty]]],
     [t("color.lightColors"), paletteOptions(LIGHT(), t("color.lightColors"))],
-    [t("color.classic"), paletteOptions([...CLASSIC(), ...NEUTRALS()], t("color.classic"))],
+    [t("color.classic"), paletteOptions([...CLASSIC(), NEUTRALS()[1]], t("color.classic"))],
   ], change, options);
 }
 
-export { LIGHT, LIGHT_NIGHT, CLASSIC, classicColor, GRAPHITE, GRAPHITE_NIGHT, NEUTRALS, paletteOptions, colorField, surfaceColors };
+export { LIGHT, LIGHT_NIGHT, CLASSIC, classicColor, GRAPHITE, GRAPHITE_NIGHT, NEUTRALS, surfaceColors };
 export type { Shade };

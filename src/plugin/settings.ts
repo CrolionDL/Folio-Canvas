@@ -78,6 +78,7 @@ class FolioSettingTab extends PluginSettingTab {
     };
     this.containerEl.dataset.page = this.page;
     this.containerEl.dataset.folioColors = prefs().colorScheme;
+    this.containerEl.dataset.folioMenus = prefs().menuColors;
     return [
       { type: "group", id: "navigation", cls: "fc-navigation", items: [{
         name: "", searchable: false, render: (setting: Setting) => {
@@ -151,6 +152,13 @@ class FolioSettingTab extends PluginSettingTab {
             options: ([[false, t("settings.keep")], [true, t("settings.deleteAutomatically")]] as [boolean, string][]).map(([value, label]) => ({ value, label, text: label, art: art.emptyText(value) })),
             onChange: set("dropEmptyText"),
           })),
+          {
+            name: t("settings.linkPreview"),
+            desc: t("settings.linkPreviewHelp"),
+            render: (setting: import("obsidian").Setting) => {
+              setting.addToggle((toggle) => toggle.setValue(prefs().linkPreview).onChange(set("linkPreview")));
+            },
+          },
         ],
       },
       {
@@ -253,6 +261,21 @@ class FolioSettingTab extends PluginSettingTab {
                   const next = value === "theme" ? "theme" : "folio";
                   this.containerEl.dataset.folioColors = next;
                   return set("colorScheme")(next);
+                }));
+            },
+          },
+          {
+            name: t("settings.menuColors.name"),
+            desc: t("settings.menuColors.desc"),
+            render: (setting: import("obsidian").Setting) => {
+              setting.addDropdown((dropdown) => dropdown
+                .addOption("violet", t("settings.menuColors.violet"))
+                .addOption("neutral", t("settings.menuColors.neutral"))
+                .setValue(prefs().menuColors)
+                .onChange((value) => {
+                  const next = value === "neutral" ? "neutral" : "violet";
+                  this.containerEl.dataset.folioMenus = next;
+                  return set("menuColors")(next);
                 }));
             },
           },

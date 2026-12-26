@@ -5,7 +5,7 @@ import type { PointerLike, ToolCommand } from "../types/card.ts";
 import { positionPopup } from "../ui/popup.ts";
 import type { Board } from "./board.ts";
 import {
-  type BuildMenu, type Origin, arrangeCommands, clamp, creationTools, extent, placementType,
+  type BuildMenu, type Origin, arrangeCommands, clamp, creationTools, extent, PICK_TOOLS, placementType,
   toolIcon, uid,
 } from "./common.ts";
 
@@ -14,7 +14,7 @@ export function mountToolbar(board: Board) {
   const structure = board.toolbar.createDiv({ cls: "fc-tool-section fc-tools-structure" });
   const creationButtons: Map<string, HTMLButtonElement> = new Map();
   for (const [kind, label, icon] of creationTools()) {
-    const picks = kind === "file" || kind === "link";
+    const picks = PICK_TOOLS.includes(kind);
     const button = board.addTool(create, {
       label, icon, compact: true, run: (anchor, e) => {
         void board.createFromTool(kind, e?.detail ? { label, anchor } : undefined);
@@ -106,7 +106,7 @@ export function mountToolbar(board: Board) {
 
 export function addTool(board: Board, parent: HTMLElement, command: ToolCommand) {
   const { label, icon, compact, danger, popup } = command;
-  const button = parent.createEl("button", { type: "button", cls: "fc-tool-button" });
+  const button = parent.createEl("button", { attr: { type: "button" }, cls: "fc-tool-button" });
   button.setAttribute("aria-label", label);
   button.classList.toggle("is-compact", !!compact);
   button.classList.toggle("is-danger", !!danger);

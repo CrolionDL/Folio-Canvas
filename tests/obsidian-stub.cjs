@@ -26,5 +26,6 @@ exports.MarkdownRenderer = {};
 exports.Menu = class Menu {};
 exports.Notice = class Notice {};
 exports.addIcon = () => {};
+exports.requestUrl = () => { throw Error("Unexpected network request"); };
 exports.normalizePath = () => { throw Error("Unexpected path normalization"); };
 exports.setIcon = () => { throw Error("Unexpected DOM call"); };

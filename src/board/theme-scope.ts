@@ -114,4 +114,13 @@ function modeOf(el: Element): ThemeMode {
   return mode === "dark" || mode === "light" ? mode : obsidianMode(el.ownerDocument);
 }
 
-export { applyCanvasTheme, clearCanvasTheme, modeOf };
+/** Gives a menu or bar mounted outside the canvas the theme and colours of the canvas around `from`. */
+function dressFromCanvas(el: HTMLElement, from: Element) {
+  applyCanvasTheme(el, modeOf(from));
+  const colors = from.closest<HTMLElement>("[data-folio-colors]")?.dataset.folioColors;
+  if (colors) el.dataset.folioColors = colors;
+  const menus = from.closest<HTMLElement>("[data-folio-menus]")?.dataset.folioMenus;
+  if (menus) el.dataset.folioMenus = menus;
+}
+
+export { applyCanvasTheme, clearCanvasTheme, dressFromCanvas, modeOf };

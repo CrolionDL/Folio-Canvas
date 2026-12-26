@@ -108,10 +108,13 @@ const JOIN_DISTANCE = 48;
  * does, and which creation tools the toolbar shows.
  */
 // Creation tools that start in More rather than on the rail.
-const MORE_TOOLS = ["sticky", "callout", "checklist", "swatch", "file", "link"];
+const MORE_TOOLS = ["sticky", "callout", "checklist", "swatch", "vault-note", "file", "link"];
+/** Tools that ask for something that already exists, instead of making a blank card. */
+const PICK_TOOLS = ["vault-note", "file", "link"];
 const DEFAULT_PREFERENCES: Preferences = {
   language: "auto",
   colorScheme: "folio",
+  menuColors: "violet",
   canvasTheme: "system",
   grid: "dots", snap: false, gridSize: 20, background: "",
   doubleClick: "note", pasteText: "note", blankDrag: "select", hiddenTools: null,
@@ -120,6 +123,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   connectHover: false,
   // A text card emptied while editing stays unless this is on.
   dropEmptyText: false,
+  linkPreview: true,
 };
 /**
  * Board grounds: each a tint of the theme's own background, so it holds in light and dark themes.
@@ -288,8 +292,22 @@ const creationTools = () => [
   ["mindmap", t("board.mindMap"), "fc-mindmap"], ["kanban", t("board.kanban"), "fc-kanban"], ["calendar", t("board.calendar"), "fc-calendar"],
   ["column", t("board.container"), "fc-column"],
   ["sticky", t("board.stickyNote"), "fc-sticky"], ["callout", t("board.callout"), "fc-callout"], ["checklist", t("board.checklist"), "fc-checklist"],
-  ["swatch", t("board.colorSwatch"), "fc-swatch"], ["file", t("board.vaultNoteOrAttachment"), "fc-file"], ["link", t("board.webLink"), "fc-link"],
+  ["swatch", t("board.colorSwatch"), "fc-swatch"], ["vault-note", t("board.vaultNote"), "fc-file"], ["file", t("board.file"), "fc-attachment"], ["link", t("board.webLink"), "fc-link"],
 ];
+/**
+ * The order of the creation tools and the ones kept in More, from the settings. Vault notes and files
+ * were one tool: a layout saved before they were split keeps the note tool beside the file tool.
+ */
+const toolLayout = ({ toolOrder, hiddenTools }: Pick<Preferences, "toolOrder" | "hiddenTools">) => {
+  const known = creationTools().map(([kind]) => kind);
+  const saved = Array.isArray(toolOrder) ? toolOrder.filter((kind) => known.includes(kind)) : [];
+  const hidden = new Set(Array.isArray(hiddenTools) ? hiddenTools : MORE_TOOLS);
+  if (!saved.includes("vault-note")) {
+    if (saved.includes("file")) saved.splice(saved.indexOf("file"), 0, "vault-note");
+    if (hidden.has("file")) hidden.add("vault-note");
+  }
+  return { order: [...new Set([...saved, ...known])], hidden };
+};
 const toolLabels = (): Record<string,string> => ({
   text: t("board.text"), note: t("board.note"), sticky: t("board.stickyNote"), callout: t("board.callout"), table: t("board.table"), mindmap: t("board.mindMap"), kanban: t("board.kanban"),
   calendar: t("board.calendar"), column: t("board.container"), swatch: t("board.colorSwatch"), group: t("board.group"),
@@ -392,8 +410,8 @@ export {
   allEdges, alongPath, arrangeCommands, arrows, backgroundStrip, boardBackground, boardShortcuts, themeStrip,
   canScrollWithin, scrollsAlong, clamp, classic, clipboardType, creationTools, DEFAULT_PREFERENCES, endNode, extent,
   hasNodeList, inks, isEdgeRoute, isInput, isTextKind, JOIN_DISTANCE, LIVE_ZOOM, matchesSearch,
-  mergeNoteText, MORE_TOOLS, noteAt, placementType, routingKey, svg, TEXT_CREATE_KINDS, TEXT_FIT_KINDS,
-  crossesBox, toolIcon, toolLabels, uid, type BuildMenu, type CanvasWithNodes, type CardConnection,
+  mergeNoteText, noteAt, PICK_TOOLS, placementType, routingKey, svg, TEXT_CREATE_KINDS, TEXT_FIT_KINDS,
+  crossesBox, toolIcon, toolLabels, toolLayout, uid, type BuildMenu, type CanvasWithNodes, type CardConnection,
   type CardFields, type CardSeed, type Connection, type DragApp, type EditableEdge,
   type ElectronWindow, type ExplorerApp, type FragmentParser, type MenuItem, type Origin,
   type PinnedConnection, type Popover, type TrackPointer, type Viewport,

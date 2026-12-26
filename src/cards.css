@@ -334,6 +334,74 @@ body.theme-dark,
 .folio-link-title { display: inline-block; max-width: 100%; margin: 2px 0 4px; font-weight: 600; }
 .folio-link-path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .folio-link-description { margin: .65em 0 0; font-size: .88em; }
+/* A link with a preview: the page's picture over its title, summary and source. The words keep their
+   height and the picture takes the rest. */
+.folio-card[data-link-preview='true'] > .folio-card-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border-radius: inherit;
+  white-space: normal;
+}
+.folio-link-cover {
+  flex: 1 1 0;
+  display: block;
+  width: 100%;
+  min-height: 0;
+  object-fit: cover;
+  background: var(--background-secondary);
+}
+.folio-link-words {
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 11px 14px 12px;
+  overflow: hidden;
+}
+.folio-link-words:only-child { flex: 1; }
+.folio-link-words > * { flex: none; }
+.folio-link-words > .folio-link-title {
+  display: block;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: inherit;
+  text-decoration: none;
+  line-height: 1.4;
+}
+.folio-link-words > .folio-link-title:hover { text-decoration: underline; }
+.folio-link-words > .folio-link-description {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: .8em;
+  line-height: 1.45;
+  opacity: .68;
+}
+.folio-link-source {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: auto;
+  padding-top: 3px;
+  font-size: .75em;
+  line-height: 1.4;
+  opacity: .62;
+}
+.folio-link-source-icon { flex: none; display: flex; }
+.folio-link-source-icon svg { width: 13px; height: 13px; }
+.folio-link-source-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* The page is being read. */
+.is-link-loading .folio-card-link { animation: folio-link-loading 1.1s ease-in-out infinite alternate; }
+@keyframes folio-link-loading { to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .is-link-loading .folio-card-link { animation: none; opacity: .7; } }
 
 .folio-card-editor {
   box-sizing: border-box;
@@ -385,15 +453,12 @@ body.theme-dark,
   inset: auto;
   margin: 0;
   z-index: 52;
-  box-sizing: border-box;
-  padding: 4px;
-  border: 1px solid var(--background-modifier-border, #d9dbe1);
-  border-radius: 8px;
-  background: var(--background-primary, #fff);
-  box-shadow: var(--shadow-s, 0 4px 16px rgb(0 0 0 / 18%));
-  color: var(--text-normal);
+  padding: 6px;
   overflow: auto;
+  width: 196px;
+  gap: 1px;
 }
+.folio-author-tools { border-radius: 10px; }
 .folio-author-tools[hidden] { display: none; }
 .folio-author-tools {
   display: flex;
@@ -406,11 +471,11 @@ body.theme-dark,
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 27px;
-  min-width: 27px;
+  height: 28px;
+  min-width: 28px;
   padding: 0 4px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--fc-ui-item);
   background: transparent;
   box-shadow: none;
   color: var(--text-normal);
@@ -446,17 +511,11 @@ body.theme-dark,
   z-index: 60;
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
   width: 260px;
   margin: 0;
   padding: 0;
   overflow: hidden;
   overscroll-behavior: contain;
-  color: var(--text-normal, #25252b);
-  background: var(--background-primary, #fff);
-  border: 1px solid var(--background-modifier-border, #dddde4);
-  border-radius: 10px;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 16%), 0 2px 5px rgb(0 0 0 / 12%);
   font: var(--font-ui-small, 13px)/1.4 var(--font-interface, sans-serif);
   outline: none;
 }
@@ -466,11 +525,10 @@ body.theme-dark,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 39px;
-  padding: 3px 9px 3px 13px;
-  border-bottom: 1px solid var(--background-modifier-border, #dddde4);
+  min-height: 40px;
+  padding: 6px 8px 0 14px;
 }
-.folio-popover-header strong { font-weight: 650; }
+.folio-popover-header strong { font-weight: 600; }
 .folio-popover-close {
   flex-shrink: 0;
   width: 24px;
@@ -483,36 +541,37 @@ body.theme-dark,
   font-size: 19px;
   line-height: 1;
 }
-.folio-popover-close:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.folio-popover-close:hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .folio-popover-body {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   min-height: 0;
   overflow: auto;
-  padding: 11px 12px 12px;
+  padding: 6px 14px 14px;
 }
 .folio-card-field,
 .folio-card-custom-field { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .folio-card-field select,
 .folio-swatch-form input[type='text'] { box-sizing: border-box; width: 126px; max-width: 67%; min-height: 27px; }
 .folio-card-palette { min-width: 0; margin: 0; padding: 0; border: 0; }
-.folio-popover-label { margin: 0 0 7px; padding: 0; font-weight: 620; }
-.folio-card-popover[data-tool='type'] .folio-popover-body { gap: 4px; }
-.folio-type-option {
+.folio-popover-label { margin: 0 0 7px; padding: 0; font-weight: 500; }
+.folio-card-popover[data-tool='type'] .folio-popover-body,
+.folio-card-popover .folio-popover-body.folio-menu-body { gap: 1px; padding: 2px 6px 6px; }
+.folio-card-popover button.folio-type-option {
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
-  padding: 0 9px;
-  min-height: 29px;
-  border-radius: 5px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--fc-ui-item);
   background: transparent;
   box-shadow: none;
+  color: var(--text-normal);
   text-align: left;
 }
-.folio-type-option:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
-.folio-type-option[aria-pressed='true'] {
-  color: var(--fc-ui-accent);
-  background: var(--fc-ui-active);
-  font-weight: 650;
-}
+.folio-card-popover button.folio-type-option:hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
+.folio-card-popover button.folio-type-option[aria-pressed='true'] { background: var(--fc-ui-active); color: var(--fc-ui-accent); font-weight: 500; }
 .folio-palette-caption { margin: 8px 0 4px; color: var(--text-muted, #6a6a75); font-size: 11px; }
 .folio-card-colors { display: flex; flex-wrap: wrap; gap: 4px; }
 .folio-card-colors .folio-card-color {
@@ -521,28 +580,32 @@ body.theme-dark,
   height: 25px;
   padding: 0 7px;
   border: 1px solid var(--background-modifier-border, #dddde4);
-  border-radius: 5px;
+  border-radius: var(--fc-ui-item, 6px);
   box-shadow: none;
   font: inherit;
 }
 .folio-card-colors .folio-card-color[data-has-color='true'] { width: 26px; padding: 0; }
 .folio-card-color[aria-pressed='true'] {
-  outline: 2px solid var(--interactive-accent, #6750a4);
-  outline-offset: 1px;
+  outline: 1.5px solid var(--fc-ui-accent, #37352f);
+  outline-offset: 2px;
 }
 .folio-card-custom-field { margin-top: 9px; color: var(--text-muted, #6a6a75); }
 .folio-card-custom-color[type='color'] { width: 30px; min-width: 30px; height: 24px; padding: 1px; border-radius: 4px; }
 .folio-swatch-form { display: grid; gap: 10px; }
 .folio-swatch-inputs { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
 .folio-swatch-form .folio-swatch-hex { width: 86px; font-family: var(--font-monospace, monospace); }
-.folio-swatch-form .folio-popover-apply {
+.folio-card-popover button.folio-popover-apply {
   justify-self: end;
-  min-height: 28px;
-  padding: 0 11px;
-  color: var(--text-on-accent, #fff);
-  background: var(--interactive-accent, #6750a4);
-  border-radius: 5px;
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--fc-ui-radius);
+  background: var(--fc-ui-cta);
+  box-shadow: none;
+  color: var(--fc-ui-cta-ink);
+  font-weight: 500;
 }
+.folio-card-popover button.folio-popover-apply:hover { background: var(--fc-ui-cta-hover); }
 .folio-topic-selection {
   margin: 0;
   overflow: hidden;
@@ -550,8 +613,8 @@ body.theme-dark,
   white-space: nowrap;
   color: var(--text-muted, #6a6a75);
 }
-.folio-topic-commands { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-.folio-map-examples { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.folio-topic-commands { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.folio-map-examples { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .folio-map-examples button.folio-map-example {
   display: grid;
   justify-items: center;
@@ -559,18 +622,31 @@ body.theme-dark,
   gap: 2px;
   height: auto;
   min-width: 0;
-  padding: 4px 2px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: var(--fc-ui-radius);
   box-shadow: none;
-  background: var(--background-secondary);
+  background: var(--fc-ui-fill);
   color: var(--text-normal);
   font-size: var(--font-ui-smaller, 11px);
 }
 .folio-map-example svg { width: 100%; height: 29px; }
-.folio-map-examples button.folio-map-example[aria-pressed='true'] { border-color: var(--interactive-accent); }
-.folio-topic-commands button { min-height: 30px; padding: 2px 4px; border-radius: 5px; box-shadow: none; }
-.folio-topic-commands button[data-danger='true'] { color: var(--text-error, #b42318); }
+.folio-map-examples button.folio-map-example:hover { background: var(--fc-ui-hover); }
+.folio-map-examples button.folio-map-example[aria-pressed='true'] { background: var(--fc-ui-raised); box-shadow: inset 0 0 0 1.5px var(--fc-ui-accent); font-weight: 500; }
+.folio-card-popover .folio-topic-commands button,
+.folio-card-popover button.folio-swatch-random {
+  min-height: 30px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: var(--fc-ui-radius);
+  background: var(--fc-ui-fill);
+  box-shadow: none;
+  color: var(--text-normal);
+}
+.folio-card-popover .folio-topic-commands button:not(:disabled):hover,
+.folio-card-popover button.folio-swatch-random:hover { background: var(--fc-ui-active); }
+.folio-card-popover .folio-topic-commands button[data-danger='true'] { color: var(--fc-ui-danger); }
+.folio-card-popover .folio-topic-commands button[data-danger='true']:hover { background: var(--fc-ui-danger-hover); }
 
 .folio-mindmap { padding: 0; overflow: visible; }
 .folio-mindmap-branches { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
@@ -788,7 +864,7 @@ body.theme-dark,
   transition: opacity .14s ease, transform .14s ease;
 }
 .folio-card[data-selected='true'] .folio-swatch-pick { opacity: 1; transform: none; }
-.folio-card[data-selected='true'] .folio-swatch-pick:hover { transform: scale(1.08); }
+.folio-card[data-selected='true'] button.folio-swatch-pick:hover { background: rgba(255, 255, 255, .9); transform: scale(1.08); }
 .folio-swatch-pick svg { width: 13px; height: 13px; }
 .folio-swatch-bar {
   flex: none;
@@ -820,7 +896,7 @@ body.theme-dark,
   transition: opacity .14s ease;
 }
 .folio-card[data-selected='true'] .folio-swatch-shuffle { opacity: 1; color: var(--text-muted); }
-.folio-card[data-selected='true'] .folio-swatch-shuffle:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.folio-card[data-selected='true'] .folio-swatch-shuffle:hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .folio-swatch-shuffle svg { width: 14px; height: 14px; }
 .folio-swatch .folio-swatch-markdown {
   flex: none;
@@ -849,7 +925,7 @@ body.theme-dark,
   transition: transform .12s ease, box-shadow .12s ease;
 }
 .folio-swatch-picks .folio-swatch-chip:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%), 0 3px 8px rgb(0 0 0 / 18%); }
-.folio-swatch-picks .folio-swatch-chip[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--interactive-accent); }
+.folio-swatch-picks .folio-swatch-chip[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--fc-ui-accent); }
 .folio-swatch-random {
   justify-self: start;
   font-size: 12px;
@@ -892,6 +968,21 @@ body.theme-dark,
 .folio-live-editor .embedded-backlinks,
 .folio-live-editor .cm-gutters { display: none; }
 
+/* A press here picks the group or container around the card (or, for a board or calendar, the card
+   itself): its boxes, links and buttons do not answer yet, so they show no hand and no hover look.
+   Links still take the pointer: Cmd/Ctrl+click opens them. */
+.fc-card[data-press='outer'] .folio-card :is(button, input):not(.folio-media-zoom),
+.folio-card:not([data-selected='true']) :is(.folio-kanban, .folio-calendar) :is(button, input) { pointer-events: none; }
+.fc-card[data-press='outer'] .folio-card,
+.folio-card:not([data-selected='true']) :is(.folio-kanban, .folio-calendar) {
+  --link-color-hover: var(--link-color);
+  --link-decoration-hover: var(--link-decoration);
+  --link-external-color-hover: var(--link-external-color);
+  --link-external-decoration-hover: var(--link-external-decoration);
+}
+.fc-card[data-press='outer'] .folio-card :is(a, button, input):not(.folio-media-zoom),
+.folio-card:not([data-selected='true']) :is(.folio-kanban, .folio-calendar) :is(a, button, input) { cursor: inherit; }
+
 /* ── Checklist ─────────────────────────────────────────────────── */
 .folio-card-checklist .folio-card-body .task-list-item-checkbox { cursor: pointer; }
 .folio-card-checklist .folio-card-body .is-checked,
@@ -905,16 +996,16 @@ body.theme-dark,
   width: 100%;
   min-height: 30px;
   margin: 0;
-  padding: 0 9px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--fc-ui-item);
   background: transparent;
   box-shadow: none;
   color: var(--text-normal);
   font: inherit;
   cursor: pointer;
 }
-.folio-card-popover button.folio-menu-option:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.folio-card-popover button.folio-menu-option:hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .folio-card-popover button.folio-menu-option.is-danger:hover { background: var(--fc-ui-danger-hover); color: var(--fc-ui-danger); }
 .folio-card-popover button.folio-menu-option svg { width: 15px; height: 15px; color: var(--text-muted); }
 .folio-card-popover button.folio-menu-option.is-danger,
@@ -1006,7 +1097,7 @@ body.theme-dark,
 .folio-kanban button.folio-kb-more { width: 24px; height: 24px; opacity: 0; transition: opacity 120ms ease; }
 .folio-card[data-selected='true'] .folio-kanban .folio-kb-col:hover button.folio-kb-more,
 .folio-kanban button.folio-kb-more[aria-expanded='true'] { opacity: 1; }
-.folio-kanban button.folio-kb-more:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.folio-kanban button.folio-kb-more:hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .folio-kanban .folio-kb-more svg { width: 16px; height: 16px; }
 .folio-kb-list { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; min-height: 6px; overflow-y: auto; padding: 2px 8px; }
 .folio-kb-item {
@@ -1154,7 +1245,7 @@ body.theme-dark,
 .folio-calendar button.folio-cal-period { height: 26px; padding: 0 8px; border-radius: 7px; color: var(--text-normal); font-size: 14px; font-weight: 550; }
 .folio-calendar button.folio-cal-period:disabled { color: var(--text-muted); cursor: default; }
 .folio-card[data-selected='true'] .folio-calendar button.folio-cal-period:not(:disabled):hover,
-.folio-card[data-selected='true'] .folio-calendar button.folio-cal-btn:not(:disabled):hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.folio-card[data-selected='true'] .folio-calendar button.folio-cal-btn:not(:disabled):hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .folio-cal-nav { display: flex; align-items: center; gap: 1px; }
 .folio-calendar button.folio-cal-btn { min-width: 26px; height: 26px; padding: 0 7px; border-radius: 7px; font-size: 12px; }
 .folio-calendar button.folio-cal-btn:disabled { opacity: 0.35; cursor: default; }
@@ -1247,7 +1338,7 @@ body.theme-dark,
 .folio-calendar button.folio-cal-add { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 5px; opacity: 0; }
 .folio-calendar .folio-cal-add svg { width: 13px; height: 13px; }
 .folio-card[data-selected='true'] .folio-cal-cell:hover button.folio-cal-add { background: color-mix(in srgb, var(--background-secondary) 88%, transparent); opacity: 1; }
-.folio-calendar button.folio-cal-add:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.folio-calendar button.folio-cal-add:hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .folio-cal-items { display: flex; flex: 1; flex-direction: column; gap: 2px; min-height: 0; overflow: hidden; }
 .folio-cal-cell.is-expanded { z-index: 3; overflow: visible; }
 .folio-cal-cell.is-expanded .folio-cal-items {
@@ -1357,18 +1448,18 @@ body.theme-dark,
   width: 100%;
   min-height: 72px;
   padding: 6px 8px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
-  background: var(--background-primary);
+  border: 1px solid var(--fc-ui-line);
+  border-radius: var(--fc-ui-radius);
+  background: var(--fc-ui-fill);
   color: var(--text-normal);
   box-shadow: none;
   resize: vertical;
   font: inherit;
 }
 .folio-card-popover :is(textarea.folio-cal-note-text, input[type='text'], input[type='number'], input[type='date'], input.folio-cal-month-input) {
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
-  background: var(--background-primary);
+  border: 1px solid var(--fc-ui-line);
+  border-radius: var(--fc-ui-radius);
+  background: var(--fc-ui-fill);
   color: var(--text-normal);
   box-shadow: none;
 }
@@ -1408,7 +1499,7 @@ body.theme-dark,
   background: linear-gradient(135deg, transparent 46%, var(--text-faint) 46% 54%, transparent 54%), var(--background-primary);
   box-shadow: inset 0 0 0 1px var(--background-modifier-border);
 }
-.folio-card-popover button.folio-cal-color[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--interactive-accent); }
+.folio-card-popover button.folio-cal-color[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--fc-ui-accent); }
 .folio-cal-imp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--background-modifier-border); }
 .folio-cal-imp-dot[data-importance='low'] { background: var(--folio-importance-low); }
 .folio-cal-imp-dot[data-importance='medium'] { background: var(--folio-importance-medium); }
@@ -1416,10 +1507,10 @@ body.theme-dark,
 .folio-cal-actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .folio-cal-actions .folio-cal-spacer { flex: 1; }
 .folio-card-popover button.folio-cal-action {
-  height: 28px;
+  height: 30px;
   padding: 0 12px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  border: 1px solid var(--fc-ui-line);
+  border-radius: var(--fc-ui-radius);
   background: transparent;
   box-shadow: none;
   color: var(--text-normal);
@@ -1431,7 +1522,7 @@ body.theme-dark,
 .folio-card-popover button.folio-cal-action:focus-visible {
   border-color: var(--fc-ui-border);
   background: var(--fc-ui-hover);
-  color: var(--fc-ui-accent);
+  color: var(--fc-ui-hover-ink);
   outline: none;
 }
 .folio-card-popover button.folio-cal-action.is-danger {
@@ -1447,16 +1538,16 @@ body.theme-dark,
   outline: none;
 }
 .folio-card-popover button.folio-cal-action.mod-cta {
-  border-color: var(--fc-ui-border);
+  border-color: transparent;
   background: var(--fc-ui-cta);
-  color: var(--fc-ui-accent);
-  font-weight: 600;
+  color: var(--fc-ui-cta-ink);
+  font-weight: 500;
 }
 .folio-card-popover button.folio-cal-action.mod-cta:hover,
 .folio-card-popover button.folio-cal-action.mod-cta:focus-visible {
-  border-color: var(--fc-ui-accent);
+  border-color: transparent;
   background: var(--fc-ui-cta-hover);
-  color: var(--fc-ui-accent);
+  color: var(--fc-ui-cta-ink);
   outline: none;
 }
 .folio-task-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
@@ -1518,7 +1609,7 @@ body.theme-dark,
 }
 .folio-card[data-selected='true'] .folio-card-rendered button.folio-task-date-btn:hover {
   background: var(--fc-ui-hover);
-  color: var(--fc-ui-accent);
+  color: var(--fc-ui-hover-ink);
 }
 .folio-cal-chip[hidden],
 .folio-calendar button.folio-cal-more[hidden] { display: none; }
@@ -1544,7 +1635,7 @@ body.theme-dark,
   cursor: grab;
 }
 .folio-card button.folio-para-grip[hidden] { display: none; }
-.folio-card button.folio-para-grip:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.folio-card button.folio-para-grip:hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .folio-card .folio-para-grip svg { width: 13px; height: 13px; }
 .folio-card[data-editing='true'] .folio-para-grip { display: none; }
 .folio-para-source { opacity: 0.35; }
@@ -1682,12 +1773,12 @@ body.theme-dark,
   gap: 6px;
   height: 32px;
   padding: 0 4px 0 10px;
-  border-radius: 8px;
+  border-radius: var(--fc-ui-radius);
   color: var(--text-faint);
-  background: var(--background-primary);
-  box-shadow: inset 0 0 0 1px var(--background-modifier-border);
+  background: var(--fc-ui-fill);
+  box-shadow: inset 0 0 0 1px var(--fc-ui-line);
 }
-.folio-media-link-field:focus-within { box-shadow: inset 0 0 0 1.5px var(--interactive-accent); }
+.folio-media-link-field:focus-within { box-shadow: inset 0 0 0 1px var(--fc-ui-accent), 0 0 0 2px var(--fc-ui-ring); }
 .folio-media-link-field .fc-tool-icon, .folio-media-link-field > svg { flex: none; width: 14px; height: 14px; }
 .folio-media-link-field input.folio-media-link-input {
   flex: 1;
@@ -1714,7 +1805,7 @@ body.theme-dark,
   background: transparent;
   box-shadow: none;
 }
-.folio-media-link-field button.folio-media-link-clear:hover { color: var(--fc-ui-accent); background: var(--fc-ui-hover); }
+.folio-media-link-field button.folio-media-link-clear:hover { color: var(--fc-ui-hover-ink); background: var(--fc-ui-hover); }
 
 /* File details. */
 .folio-info {
@@ -1824,33 +1915,39 @@ body.theme-dark,
 /* Popover chrome over the host's button styles (Obsidian's `button:not(.clickable-icon)` outranks
    one class): the close button and the named colour choices are light, like the option strips. */
 .folio-card-popover button.folio-popover-close {
-  display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
-  background: transparent; box-shadow: none; border: 0; border-radius: 7px;
-  color: var(--text-faint); font-size: 18px; font-weight: 400;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: var(--fc-ui-item);
+  color: var(--text-faint);
+  font-size: 18px;
+  font-weight: 400;
 }
-.folio-card-popover button.folio-popover-close:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
-.folio-card-popover .folio-popover-label {
-  margin: 0 0 6px; color: var(--text-muted); font-size: var(--font-ui-smaller, 11.5px); font-weight: 600; letter-spacing: 0.02em;
-}
-.folio-card-popover .folio-palette-caption { margin: 10px 0 5px; color: var(--text-faint); }
-.folio-card-popover .folio-card-colors { gap: 7px; }
-:is(.folio-card-popover, .fc-tool-popover) .folio-card-colors button.folio-card-color { box-shadow: none; }
-:is(.folio-card-popover, .fc-tool-popover) .folio-card-colors button.folio-card-color:not([data-has-color='true']) {
-  height: 26px; padding: 0 10px; border-radius: 7px;
+.folio-card-popover button.folio-popover-close:hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
+:is(.folio-card-popover, .fc-table-menu) .folio-popover-label { margin: 0 0 6px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+:is(.folio-card-popover, .fc-table-menu) .folio-palette-caption { margin: 10px 0 5px; color: var(--text-faint); }
+:is(.folio-card-popover, .fc-table-menu) .folio-card-colors { gap: 7px; }
+:is(.folio-card-popover, .fc-tool-popover, .fc-table-menu) .folio-card-colors button.folio-card-color { box-shadow: none; }
+:is(.folio-card-popover, .fc-tool-popover, .fc-table-menu) .folio-card-colors button.folio-card-color:not([data-has-color='true']) {
+  height: 26px; padding: 0 10px; border-radius: var(--fc-ui-radius);
   background: transparent; color: var(--text-muted);
-  border: 1px solid var(--background-modifier-border);
+  border: 1px solid var(--fc-ui-line);
   font-size: var(--font-ui-small, 13px);
 }
-:is(.folio-card-popover, .fc-tool-popover) .folio-card-colors button.folio-card-color:not([data-has-color='true']):hover {
-  background: var(--background-modifier-hover); color: var(--text-normal);
+:is(.folio-card-popover, .fc-tool-popover, .fc-table-menu) .folio-card-colors button.folio-card-color:not([data-has-color='true']):hover {
+  background: var(--fc-ui-hover); color: var(--text-normal);
 }
-:is(.folio-card-popover, .fc-tool-popover) .folio-card-colors button.folio-card-color:not([data-has-color='true'])[aria-pressed='true'] {
-  background: var(--background-primary); color: var(--text-normal);
-  border-color: var(--interactive-accent); outline: none;
-  box-shadow: 0 0 0 1px var(--interactive-accent), 0 1px 2px rgb(0 0 0 / 8%);
+:is(.folio-card-popover, .fc-tool-popover, .fc-table-menu) .folio-card-colors button.folio-card-color:not([data-has-color='true'])[aria-pressed='true'] {
+  background: var(--fc-ui-active); color: var(--fc-ui-accent); font-weight: 500;
+  border-color: transparent; outline: none; box-shadow: none;
 }
-:is(.folio-card-popover, .fc-tool-popover) .folio-card-colors button.folio-card-color[data-has-color='true'][aria-pressed='true'] {
-  outline: 2px solid var(--interactive-accent); outline-offset: 2px;
+:is(.folio-card-popover, .fc-tool-popover, .fc-table-menu) .folio-card-colors button.folio-card-color[data-has-color='true'][aria-pressed='true'] {
+  outline: 1.5px solid var(--fc-ui-accent); outline-offset: 2px;
 }
 /* Colour rows without a caption between them (the named choices, then the swatches) keep a gap,
    so a chosen chip's ring does not sit on the row below. */
@@ -1876,13 +1973,11 @@ body.theme-dark,
 .folio-card:is([data-recipe], [data-explicit-ink]) .folio-card-rendered { color: inherit; }
 .folio-card-popover:is([data-tool="font"],[data-tool="color"],[data-tool="border"]),
 .folio-card-popover[data-tool="inline-color"] { width: 346px; }
-.folio-original-colors summary { cursor: pointer; color: var(--text-muted); font-size: 12px; }
-.folio-original-colors[open] summary { margin-bottom: 8px; }
 .folio-ribbon { min-width: 0; }
 .folio-ribbon-row, .folio-ribbon-tabs, .folio-ribbon-strip, .folio-ribbon-recent {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 .folio-ribbon-row { justify-content: space-between; min-height: 26px; }
 .folio-ribbon-row .folio-popover-label { margin: 0; }
@@ -1894,7 +1989,7 @@ body.theme-dark,
   min-width: 0;
   height: 26px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--fc-ui-item);
   color: var(--text-muted);
   font-size: 12px;
   background: transparent;
@@ -1902,9 +1997,10 @@ body.theme-dark,
 }
 :is(.folio-card-popover,.folio-batch-palette) .folio-ribbon-tabs button { flex: 1 0 32px; padding: 0 2px; }
 :is(.folio-card-popover,.folio-batch-palette) .folio-ribbon button:is(:hover,[aria-pressed="true"]) {
-  color: var(--text-normal);
-  background: var(--background-modifier-hover);
+  color: var(--fc-ui-hover-ink);
+  background: var(--fc-ui-hover);
 }
+:is(.folio-card-popover,.folio-batch-palette) .folio-ribbon button[aria-pressed="true"] { background: var(--fc-ui-active); color: var(--fc-ui-accent); font-weight: 500; }
 :is(.folio-card-popover,.folio-batch-palette) .folio-ribbon .folio-ribbon-strip button.folio-bookmark {
   position: relative;
   flex: 1;
@@ -1935,7 +2031,29 @@ body.theme-dark,
   background: var(--bookmark-bg);
   box-shadow: inset 0 0 0 1px rgb(128 128 128 / 35%);
 }
-.folio-ribbon-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folio-ribbon-resets { display: flex; gap: 2px; }
+.folio-ribbon-status { flex: 1; min-width: 0; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; }
+.folio-ribbon-custom { display: flex; flex: none; align-items: center; gap: 6px; margin-inline-start: 8px; cursor: pointer; }
+.folio-ribbon-custom:hover { color: var(--text-normal); }
+.folio-ribbon-custom input[type='color'] {
+  box-sizing: border-box;
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fc-ui-item, 6px);
+  background: var(--bookmark-bg, conic-gradient(#e95854, #d3ad28, #45a66a, #36a9ae, #9866d9, #e95854));
+  box-shadow: inset 0 0 0 1px rgb(128 128 128 / 35%);
+  cursor: pointer;
+}
+/* The well paints its own background, so an unused one can show that any colour goes. */
+.folio-ribbon-custom input[type='color']::-webkit-color-swatch-wrapper { padding: 0; }
+.folio-ribbon-custom input[type='color']::-webkit-color-swatch { border: 0; opacity: 0; }
+.folio-ribbon-custom[data-picked] input[type='color'], .folio-ribbon-custom input[type='color']:focus-visible {
+  outline: 1.5px solid var(--fc-ui-accent);
+  outline-offset: 2px;
+}
 .folio-author-tools .folio-ink-command { --fc-tool-paint: currentColor; }
 .folio-author-tools .folio-ink-command[aria-expanded="true"] { background: var(--fc-ui-active); color: var(--fc-ui-accent); }
 /* Over the host's selection colours: ::selection in the editor (0-2-1) and CodeMirror's layer (0-6-0). */

@@ -126,6 +126,8 @@ export interface CardContext {
   /** Takes the stroke at `picked` out of the drawing, or every stroke apart. */
   splitDrawing?: (picked: number | null) => void;
   replaceFile?: () => Promise<void>;
+  /** A link card has a new address. */
+  linkChanged?: () => void;
   viewImage?: (image: { src: string; alt: string }) => void;
   toolAnchor?: (action: string) => HTMLButtonElement | null;
 }

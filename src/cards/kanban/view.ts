@@ -196,6 +196,7 @@ function renderKanban(body: HTMLElement, node: CanvasNode, ui: CardUi) {
   function columnMenu(anchor: HTMLElement, ci: number, column: KanbanColumn, count: number) {
     ui.panel(`kanban-column-${ci}`, column.title || t("widget.columnActions"), anchor, (drawer) => {
       const action = (label: string, icon: string, run: () => void, danger: boolean = false) => {
+        drawer.classList.add("folio-menu-body");
         const choice = ui.el(drawer, "button", "folio-type-option folio-menu-option");
         choice.type = "button";
         if (danger) choice.classList.add("is-danger");

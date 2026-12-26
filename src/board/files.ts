@@ -16,8 +16,11 @@ import { optionStrip } from "../ui/controls.ts";
 import type { Board } from "./board.ts";
 import { type ElectronWindow, clamp, uid } from "./common.ts";
 
-/** Store outside files as attachments next to this canvas, then add them as cards. */
-export async function importFiles(board: Board, files: File[], at: Point) {
+/**
+ * Store outside files as attachments next to this canvas, then add them as cards. With `reuse`, a
+ * file that is already in the vault is shown from its place instead of being copied.
+ */
+export async function importFiles(board: Board, files: File[], at: Point, { reuse = false } = {}) {
   const app = board.view.app;
   const manager = app?.fileManager;
   if (!app?.vault?.createBinary || !manager?.getAvailablePathForAttachment) {
@@ -30,8 +33,9 @@ export async function importFiles(board: Board, files: File[], at: Point) {
     try {
       const kind = mediaKind(attachmentName(file));
       const natural = await measureMedia(win, kind, file);
-      const path = await manager.getAvailablePathForAttachment(attachmentName(file), board.session.file.path);
-      const created = await app.vault.createBinary(path, await file.arrayBuffer());
+      const present = reuse ? board.vaultPathOf(file) : "";
+      const path = present || await manager.getAvailablePathForAttachment(attachmentName(file), board.session.file.path);
+      const created = present ? null : await app.vault.createBinary(path, await file.arrayBuffer());
       saved.push({ path: created?.path || path, size: fitSize(kind, natural?.width, natural?.height, board.prefs.cardDefaults?.image?.initial) });
     } catch (error) {
       console.error(error);
@@ -191,23 +195,36 @@ export function startCrop(board: Board, id: string) {
   return true;
 }
 
-/** The system's own file dialog: one file, or null when it was closed without one. */
-export function pickFile(board: Board, accept: string): Promise<File | null> {
+/** The system's own file dialog: the chosen files, or none when it was closed. */
+export function pickFiles(board: Board, accept = "", multiple = true): Promise<File[]> {
   return new Promise((resolve) => {
     const input = board.dom.body.createEl("input", { type: "file" });
     if (accept) input.accept = accept;
+    input.multiple = multiple;
     input.hidden = true;
     let done = false;
-    const finish = (file: File | null | undefined) => {
+    const finish = (files: File[]) => {
       if (done) return;
       done = true;
       input.remove();
-      resolve(file || null);
+      resolve(files);
     };
-    input.addEventListener("change", () => finish(input.files?.[0]));
-    input.addEventListener("cancel", () => finish(null));
+    input.addEventListener("change", () => finish([...input.files || []]));
+    input.addEventListener("cancel", () => finish([]));
     input.click();
   });
+}
+
+/** The note tool: a card for a note already in the vault, at `at` or in the middle of the view. */
+export async function addVaultNote(board: Board, at?: Point) {
+  const path = await board.pickVaultFile("", true);
+  if (path && !board.life.signal.aborted) await board.addFileReference(path, at);
+}
+
+/** The file tool: files chosen in the system dialog, saved as attachments unless the vault has them. */
+export async function addFiles(board: Board, at?: Point) {
+  const files = await board.pickFiles();
+  if (files.length && !board.life.signal.aborted) await board.importFiles(files, at || board.viewCenter(), { reuse: true });
 }
 
 /** A picked file's place in the vault, when it is already there (Electron knows its path). */
@@ -267,14 +284,15 @@ export async function replaceFile(board: Board, id: string) {
   board.applyReplacement(id, path, natural);
 }
 
-/** Obsidian's fuzzy file picker over the vault; resolves to the chosen path, or null. */
-export function pickVaultFile(board: Board, current: string): Promise<string | null> {
+/** Obsidian's fuzzy file picker over the vault, or over its notes only; resolves to the chosen path, or null. */
+export function pickVaultFile(board: Board, current: string, notesOnly = false): Promise<string | null> {
   const session = board.session;
   return new Promise((resolve) => {
     let chosen: string|null = null;
     class FilePicker extends FuzzySuggestModal<import("obsidian").TFile> {
       getItems() {
-        return this.app.vault.getFiles().filter((f) => f.path !== session.file?.path && f.path !== current);
+        return this.app.vault.getFiles().filter((f) => f.path !== session.file?.path && f.path !== current
+          && (!notesOnly || f.extension.toLowerCase() === "md"));
       }
       getItemText(file: import("obsidian").TFile) {
         return file.path;
@@ -289,7 +307,7 @@ export function pickVaultFile(board: Board, current: string): Promise<string | n
       }
     }
     const modal = new FilePicker(board.view.app);
-    modal.setPlaceholder?.(t("widget.chooseAVaultNoteOrAttachment"));
+    modal.setPlaceholder?.(notesOnly ? t("widget.chooseAVaultNote") : t("widget.chooseAVaultNoteOrAttachment"));
     modal.open();
   });
 }

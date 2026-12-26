@@ -467,6 +467,7 @@ function renderCalendar(body: HTMLElement, node: CanvasNode, ui: CalendarUi) {
   }
 
   function menuAction(drawer: HTMLElement, label: string, icon: string, run: ()=>void, danger = false) {
+    drawer.classList.add("folio-menu-body");
     const choice = ui.el(drawer, "button", "folio-type-option folio-menu-option");
     choice.type = "button";
     if (danger) choice.classList.add("is-danger");

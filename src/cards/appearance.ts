@@ -6,12 +6,12 @@ import type { ViewWindow } from "../types/host.ts";
 import { art } from "../ui/art.ts";
 import { button, control, element } from "../ui/buttons.ts";
 import {
-  CLASSIC, classicColor, colorField, GRAPHITE, GRAPHITE_NIGHT, LIGHT, LIGHT_NIGHT, NEUTRALS, paletteOptions,
+  CLASSIC, classicColor, GRAPHITE, GRAPHITE_NIGHT, LIGHT, LIGHT_NIGHT, NEUTRALS,
   type SetColor, type Shade,
 } from "../ui/color-controls.ts";
 import { nearestColorName, randomNamedColor } from "../ui/colors.ts";
 import { optionStrip } from "../ui/controls.ts";
-import { cardTone, families, readable, swatch, VERSION } from "../ui/palette.ts";
+import { cardTone, contrast, families, readable, swatch, VERSION } from "../ui/palette.ts";
 import { modeOf } from "../board/theme-scope.ts";
 
 type BorderChoice = "" | NonNullable<FolioNodeData["border"]>;
@@ -20,10 +20,14 @@ type PatchFolio = (data: FolioNodeData, options?: PatchOptions) => void;
 type RibbonOptions = {
   background?: string;
   current?: string;
+  /** The palette marker stored with a card background. */
+  variant?: string;
   label: string;
   reset: string;
-  choose: (value?: string) => boolean | void;
-  preview: (value: string | null) => void;
+  /** Names a second reset that stores `auto`: text takes the hue of its card. */
+  match?: string;
+  choose: (value?: string, variant?: string) => boolean | void;
+  preview: (value: string | null, variant?: string) => void;
   foreground?: string;
 };
 type SwatchChanges = {
@@ -247,17 +251,49 @@ function fontSizeStrip(parent: HTMLElement, title: string, field: string, value:
   });
 }
 
+// A colour outside the recipes: the classic hues, graphite, white and black. A card background stores
+// the hues by number, so they follow the colour scheme; text and borders store the hex.
+type Plain = { label: string, family: string, value: string, variant?: string };
+type Choice = Tone | Plain;
+type ColorGroup = { name: string, tones: Choice[] };
+const isPlain = (choice: Choice): choice is Plain => 'value' in choice;
+
+function classicGroup(role: string): ColorGroup {
+  const background = role === 'color';
+  const plain = (label: () => string, value: string, variant?: string): Plain =>
+    ({ get label() { return label(); }, get family() { return t("card.classic"); }, value, variant });
+  return {
+    get name() { return t("card.classic"); },
+    tones: [
+      ...CLASSIC().map(([, hex], i) => plain(() => CLASSIC()[i][0], background ? String(i + 1) : hex, background ? 'classic' : undefined)),
+      ...(role === 'border' ? [] : [plain(() => t("card.graphiteGray"), GRAPHITE)]),
+      // White as a background is already the first light colour.
+      ...NEUTRALS().flatMap(([, hex], i) => background && i === 0 ? [] : [plain(() => NEUTRALS()[i][0], hex)]),
+    ],
+  };
+}
+
 // Shared across popovers in this window, separate for each colour role. Browsing
 // colours must never touch the canvas, history, or the vault's settings file.
-const colorHistory: Map<string,{recent:Tone[],group:typeof families[number]}> = new Map();
+const colorHistory: Map<string,{recent:Choice[],group:ColorGroup,groups:ColorGroup[]}> = new Map();
 
-function colorRibbon(parent: HTMLElement, role: string, { background, current, label, reset, choose, preview, foreground }: RibbonOptions) {
+/** Every colour a panel offers: the groups, the last three picks, and any other colour through the picker. */
+function colorRibbon(parent: HTMLElement, role: string, { background, current, variant: currentVariant, label, reset, match, choose, preview, foreground }: RibbonOptions) {
   const field = element(parent, 'div', 'folio-ribbon');
-  const history = colorHistory.get(role) || { recent: [], group: families[0] };
-  colorHistory.set(role, history);
+  // Text inside a line keeps to the recipes: the system picker would take the editor's selection away.
+  const inline = role === 'inline' || role === 'highlight';
+  let history = colorHistory.get(role);
+  if (!history) {
+    const groups: ColorGroup[] = inline ? families : [...families, classicGroup(role)];
+    colorHistory.set(role, history = { recent: [], group: groups[0], groups });
+  }
+  const { groups } = history;
+  const memory = history;
   const row = element(field, 'div', 'folio-ribbon-row');
   element(row, 'span', 'folio-popover-label', label);
-  const clear = button(row, reset, () => apply(null), 'folio-ribbon-reset');
+  const resets = element(row, 'div', 'folio-ribbon-resets');
+  const clear = button(resets, reset, () => apply(null), 'folio-ribbon-reset');
+  const matching = match ? button(resets, match, () => apply('auto'), 'folio-ribbon-match') : null;
   const tabs = element(field, 'div', 'folio-ribbon-tabs');
   const strip = element(field, 'div', 'folio-ribbon-strip');
   strip.setAttribute('role', 'group');
@@ -267,26 +303,39 @@ function colorRibbon(parent: HTMLElement, role: string, { background, current, l
   const status = element(footer, 'span', 'folio-ribbon-status');
   const dark = modeOf(parent) === 'dark';
   const bg = background || (dark ? '#1C1C1C' : '#FFFFFF');
-  const shade: (tone:Tone)=>string = tone => swatch(tone, role, bg, foreground);
-  const initial = current && /^#[\da-f]{6}$/i.test(current) && families.flatMap(g => g.tones).find(t => shade(t) === current.toUpperCase());
-  let selected: Tone | null = initial || null;
-  let group = (initial && families.find(g => g.tones.includes(initial))) || history.group;
-  let fallback = current === 'var(--text-normal)' ? t("card.defaultText") : current === 'auto' ? t("card.matchCard") : current || reset;
+  const valueOf = (choice: Choice): string => isPlain(choice) ? choice.value : swatch(choice, role, bg, foreground);
+  const variantOf = (choice: Choice) => isPlain(choice) ? choice.variant : role === 'color' ? VERSION : undefined;
+  // Only an explicit marker makes a stored background a recipe or a classic colour, never its value.
+  const marker = role === 'color' && currentVariant !== 'light' ? currentVariant : undefined;
+  let selected: Choice | null = (current && groups.flatMap(g => g.tones)
+    .find(choice => valueOf(choice).toUpperCase() === current.toUpperCase() && variantOf(choice) === marker)) || null;
+  let group = (selected && groups.find(g => g.tones.includes(selected as Choice))) || memory.group;
+  /** The stored value when it is none of the choices: a picked colour, an older number, or a keyword. */
+  let other = selected ? '' : current || '';
   let hovering: HTMLElement | null;
+  let custom: HTMLInputElement | undefined;
 
+  function name() {
+    if (selected) return selected.label;
+    if (other === 'mixed') return t("card.multipleColors");
+    if (other === 'var(--text-normal)') return t("card.defaultText");
+    if (role === 'color' && /^[1-6]$/.test(other)) return LIGHT()[Number(other) - 1][0];
+    return /^#/.test(other) ? other.toUpperCase() : '';
+  }
   function restore() {
     if (hovering) preview(null);
     hovering = null;
-    status.textContent = selected?.label || fallback;
+    status.textContent = name();
   }
-  function apply(tone: Tone|null) {
+  function apply(choice: Choice|string|null) {
     restore();
-    if (choose(tone ? shade(tone) : undefined) === false) return;
-    selected = tone;
-    fallback = reset;
-    if (tone) {
-      history.recent = [tone, ...history.recent.filter(t => t !== tone)].slice(0, 3);
-      history.group = group = families.find(g => g.tones.includes(tone)) || group;
+    const picked = typeof choice === 'string' ? null : choice;
+    if (choose(picked ? valueOf(picked) : (choice as string|null) ?? undefined, picked ? variantOf(picked) : undefined) === false) return;
+    selected = picked;
+    other = typeof choice === 'string' ? choice : '';
+    if (picked) {
+      memory.recent = [picked, ...memory.recent.filter(t => t !== picked)].slice(0, 3);
+      memory.group = group = groups.find(g => g.tones.includes(picked)) || group;
     }
     if (field.isConnected) {
       // Replacing the focused chip would otherwise route Escape to the canvas.
@@ -296,25 +345,40 @@ function colorRibbon(parent: HTMLElement, role: string, { background, current, l
       paint();
     }
   }
-  function pick(container: HTMLElement, tone: Tone, compact: boolean) {
-    const chip = button(container, '', () => apply(tone), 'folio-bookmark',
-      (compact ? t("card.recentPrefix") : '') + tone.family + ' ' + tone.label);
-    const value = shade(tone);
-    const sample = dark ? tone.night : tone.day;
-    const fill = role === 'color' ? sample.fill : role === 'highlight' ? value : bg;
+  function look(choice: Choice): { fill: string, ink: string, edge: string } {
+    const value = valueOf(choice);
+    if (role !== 'color') {
+      // White on a white card (or black on a dark one) shows on the opposite ground.
+      const hidden = isPlain(choice) && contrast(value, bg) < 1.3;
+      const fill = role === 'highlight' ? value : hidden ? readable(value, value) : bg;
+      return { fill, ink: role === 'border' || role === 'highlight' ? readable(fill, '#222222') : value,
+        edge: role === 'border' ? value : 'var(--background-modifier-border)' };
+    }
+    if (!isPlain(choice)) {
+      const sample = dark ? choice.night : choice.day;
+      return { fill: sample.fill, ink: sample.ink, edge: sample.accent };
+    }
+    const sample = { color: value, folio: { palette: choice.variant } } as CanvasNode;
+    const shades = (dark && softNight(sample)) || palette(sample);
+    return { fill: shades.fill || value, ink: shades.ink || readable(value, '#222222'), edge: shades.accent || value };
+  }
+  function pick(container: HTMLElement, choice: Choice, compact: boolean) {
+    const chip = button(container, '', () => apply(choice), 'folio-bookmark',
+      (compact ? t("card.recentPrefix") : '') + choice.family + ' ' + choice.label);
+    const value = valueOf(choice);
+    const { fill, ink, edge } = look(choice);
     chip.style.setProperty('--bookmark-bg', compact && role !== 'color' ? value : fill);
-    chip.style.setProperty('--bookmark-ink', role === 'color' ? sample.ink : ['font','inline'].includes(role)
-      ? value : readable(fill, '#222222'));
-    chip.style.setProperty('--bookmark-edge', role === 'border' ? value : role === 'color' ? sample.accent : 'var(--background-modifier-border)');
+    chip.style.setProperty('--bookmark-ink', ink);
+    chip.style.setProperty('--bookmark-edge', edge);
     if (!compact) {
-      element(chip, 'span', '', tone.label);
+      element(chip, 'span', '', choice.label);
       chip.dataset.fcTip = 'off'; // Its name is on it, its family on the tab above.
-      chip.setAttribute('aria-pressed', String(selected === tone));
+      chip.setAttribute('aria-pressed', String(selected === choice));
     }
     const enter = () => {
       hovering = chip;
-      status.textContent = t("card.preview") + tone.label;
-      preview(value);
+      status.textContent = t("card.preview") + choice.label;
+      preview(value, variantOf(choice));
     };
     const leave = () => { if (hovering === chip) restore(); };
     chip.addEventListener('pointerenter', enter);
@@ -324,18 +388,40 @@ function colorRibbon(parent: HTMLElement, role: string, { background, current, l
   }
   function paint() {
     restore();
-    clear.setAttribute('aria-pressed', String(!selected && fallback === reset));
-    for (const [i, tab] of Array.from(tabs.children).entries()) tab.setAttribute('aria-pressed', String(group === families[i]));
+    clear.setAttribute('aria-pressed', String(!selected && !other));
+    matching?.setAttribute('aria-pressed', String(other === 'auto'));
+    for (const [i, tab] of Array.from(tabs.children).entries()) tab.setAttribute('aria-pressed', String(group === groups[i]));
     strip.replaceChildren();
-    for (const tone of group.tones) pick(strip, tone, false);
+    for (const choice of group.tones) pick(strip, choice, false);
     recent.replaceChildren();
-    if (history.recent.length) element(recent, 'span', '', t("card.recent"));
-    for (const tone of history.recent) pick(recent, tone, true);
+    if (memory.recent.length) element(recent, 'span', '', t("card.recent"));
+    for (const choice of memory.recent) pick(recent, choice, true);
+    if (custom) {
+      const picked = /^#[\da-f]{6}$/i.test(other);
+      if (picked) custom.value = other;
+      (custom.parentElement as HTMLElement).toggleAttribute('data-picked', picked);
+      custom.style.setProperty('--bookmark-bg', picked ? other : '');
+    }
   }
-  for (const family of families) button(tabs, family.name, () => {
-    history.group = group = family;
+  for (const entry of groups) button(tabs, entry.name, () => {
+    memory.group = group = entry;
     paint();
   });
+  if (!inline) {
+    const well = element(footer, 'label', 'folio-ribbon-custom');
+    element(well, 'span', null, t("board.custom"));
+    const input = custom = control(element(well, 'input'));
+    input.type = 'color';
+    input.setAttribute('aria-label', t("color.customFor", { title: label }));
+    input.addEventListener('input', () => {
+      hovering = input;
+      status.textContent = input.value.toUpperCase();
+      input.style.setProperty('--bookmark-bg', input.value);
+      preview(input.value);
+    });
+    input.addEventListener('change', () => apply(input.value));
+    input.addEventListener('blur', () => { if (hovering === input) paint(); });
+  }
   strip.addEventListener('keydown', event => {
     if (!['ArrowRight', 'ArrowLeft'].includes(event.key)) return;
     event.preventDefault();
@@ -346,11 +432,7 @@ function colorRibbon(parent: HTMLElement, role: string, { background, current, l
   });
   field.dataset.role = role;
   paint();
-  return { restore, legacy(value: string) {
-    selected = null;
-    fallback = value ? t("card.originalPalette") : reset;
-    paint();
-  } };
+  return { restore };
 }
 
 // Resolve theme variables and color-mix on the actual surface before deriving
@@ -371,12 +453,6 @@ function surfaceHex(card: HTMLElement, prop: "backgroundColor"|"color" = 'backgr
   }
 }
 
-function originalColors(drawer: HTMLElement) {
-  const group = element(drawer, 'details', 'folio-original-colors');
-  element(group, 'summary', null, t("card.originalPaletteAndCustomColors"));
-  return group;
-}
-
 function shapeSettings(drawer: HTMLElement, node: CanvasNode, patch: PatchFolio) {
   const { radius, shadow } = node.folio || {};
   optionStrip(drawer, {
@@ -393,10 +469,8 @@ function shapeSettings(drawer: HTMLElement, node: CanvasNode, patch: PatchFolio)
   });
 }
 
-function appearanceSettings(drawer: HTMLElement, node: CanvasNode, kind: string, type: string, patchColor: SetColor, patchFolio: PatchFolio, changeLook: ((look:"note"|"text")=>void) | null, paint: ()=>ReturnType<typeof colorRibbon>) {
+function appearanceSettings(drawer: HTMLElement, node: CanvasNode, kind: string, type: string, patchFolio: PatchFolio, changeLook: ((look:"note"|"text")=>void) | null, paint: ()=>ReturnType<typeof colorRibbon>) {
   const folio = node.folio || {};
-  const graphite = [GRAPHITE, t("card.graphiteGray"), GRAPHITE];
-  const neutrals = paletteOptions(NEUTRALS(), t("card.classic"));
   if (type === 'border') {
     if (changeLook && (kind === 'text' || kind === 'note')) {
       // The look of a Note card: a card, or frameless text (always Markdown). The text stays in its
@@ -430,53 +504,18 @@ function appearanceSettings(drawer: HTMLElement, node: CanvasNode, kind: string,
     }
   }
 
-  const ribbon = paint();
-  const group = originalColors(drawer);
-  const sync: (apply:(value:string,variant?:string)=>boolean|void)=>SetColor = apply => (value, variant) => {
-    if (apply(value, variant) === false) return false;
-    ribbon.legacy(value);
-  };
-  if (type === 'color') {
-    cardColors(group, node, sync(patchColor));
-  } else if (type === 'border') {
-    colorField(group, t("card.borderColor"), { value: string(folio.borderColor) || GRAPHITE }, [
-      ['', [graphite, ...neutrals]],
-      [t("card.lightColors"), paletteOptions(LIGHT().map(([name, , shade]) => [name, shade]), t("card.lightColors"))],
-      [t("card.classic"), paletteOptions(CLASSIC(), t("card.classic"))],
-    ], sync(color => patchFolio({ borderColor: color === GRAPHITE ? undefined : color })));
-  } else {
-    colorField(group, t("card.textColor"), { value: fontColorValue(node, kind) }, [
-      ['', [['var(--text-normal)', t("card.defaultText")], ['auto', t("card.automaticMatchCard")]]],
-      ['', [graphite, ...neutrals]],
-      [t("card.lightColors"), paletteOptions(LIGHT().map(([name, , , ink]) => [name, ink]), t("card.lightColors"))],
-      [t("card.classic"), paletteOptions(CLASSIC(), t("card.classic"))],
-    ], sync(fontColor => patchFolio({ fontColor })));
-  }
+  paint();
 }
 
-function cardColors(drawer: HTMLElement, node: Pick<CanvasNode,"color"|"folio">, change: SetColor, batchPreview?: (sample:string|null)=>void) {
-  if (batchPreview) {
-    drawer.classList.add('folio-batch-palette');
-    drawer.tabIndex = -1;
-    const ribbon = colorRibbon(drawer, 'color', {
-      label: t("card.cardBackground"), reset: t("card.followTheme"),
-      current: node.color === 'mixed' ? t("card.multipleColors") : cardTone(node)?.hex || (node.color && t("card.originalPalette")),
-      preview: batchPreview, choose: value => change(value ?? "", value ? VERSION : undefined),
-    });
-    cardColors(originalColors(drawer), node, (value, variant) => {
-      change(value, variant);
-      ribbon.legacy(value);
-    });
-    return ribbon.restore;
-  }
-  const numbered = (colors: string[][], variant: string, label: string) => colors.map(([name, shade], index) =>
-    [String(index + 1), `${label} ${name}`, shade, variant]);
-  colorField(drawer, t("card.cardColor"), { value: string(node.color), variant: node.folio?.palette || 'light' }, [
-    ['', [['', t("card.defaultColor")]]],
-    [t("card.lightColors"), [...numbered(LIGHT(), 'light', t("card.lightColors")), [GRAPHITE, t("card.graphiteGray"), '#EDEDED']]],
-    [t("card.classic"), [...numbered(CLASSIC().map(([name], i) => [name, classicColor(i + 1)]), 'classic', t("card.classic")),
-      ...paletteOptions(NEUTRALS(), t("card.classic"))]],
-  ], change, { hideLegend: true });
+/** The background of several cards at once. */
+function batchCardColors(drawer: HTMLElement, node: Pick<CanvasNode,"color"|"folio">, change: SetColor, preview: (sample:string|null, variant?:string)=>void) {
+  drawer.classList.add('folio-batch-palette');
+  drawer.tabIndex = -1;
+  return colorRibbon(drawer, 'color', {
+    label: t("card.cardBackground"), reset: t("card.followTheme"),
+    current: string(node.color), variant: node.folio?.palette,
+    preview, choose: (value, variant) => change(value ?? "", variant),
+  }).restore;
 }
 
 function cardColorPatch(node: CanvasNode, color: string|undefined, variant?: string) {
@@ -593,7 +632,7 @@ function referencePatch(_node: CanvasNode, kind: string, value: string) {
 
 export {
   FONTS, shapeSettings, appearanceSettings, applyAppearance, borderPaint, borderStyleStrip, borderWidthStrip, cardBorder,
-  cardColorPatch, cardColors, cardKind, colorRibbon, CONVERTIBLE_TEXT, defaultBorder, EDITABLE,
+  batchCardColors, cardColorPatch, cardKind, colorRibbon, CONVERTIBLE_TEXT, defaultBorder, EDITABLE,
   FILE_CHROME, fontSizeStrip, IMAGE_EXTENSIONS, isBarePicture, isBlankText, isImagePath, LABELS,
   newSwatchFields, paintColors, palette, presetColor, RADII, REFERENCE_TYPES, referenceFields,
   referencePatch, safeColor, safeUrl, selectField, SHADOWS, SUPPORTED, surfaceHex, svg, swatchColor,

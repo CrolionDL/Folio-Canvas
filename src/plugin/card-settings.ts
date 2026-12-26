@@ -7,7 +7,6 @@ import type { CanvasNode } from "../types/canvas.ts";
 import { defaultGroups, readCardDefaults, type CardStyle, type DefaultKind } from "../cards/defaults.ts";
 import { appearanceSettings, applyAppearance, cardBorder, colorRibbon, shapeSettings, surfaceHex, TEXT_STYLE_KINDS } from "../cards/appearance.ts";
 import { applyCanvasTheme } from "../board/theme-scope.ts";
-import { cardTone, VERSION } from "../ui/palette.ts";
 import { draw } from "../ui/elements.ts";
 import { art } from "../ui/art.ts";
 import { optionStrip } from "../ui/controls.ts";
@@ -120,6 +119,7 @@ export function cardEditor(root: HTMLElement, plugin: FolioCanvas, refreshSize: 
     };
     applyCanvasTheme(stage, prefs.canvasTheme);
     stage.dataset.folioColors = prefs.colorScheme;
+    stage.dataset.folioMenus = prefs.menuColors;
     const { node, card } = preview();
     const options = region(t("settings.cardOptions"),"fc-settings-region");
     const toolbar = options.head;
@@ -132,6 +132,7 @@ export function cardEditor(root: HTMLElement, plugin: FolioCanvas, refreshSize: 
     const controls = options.box.createDiv({ cls: "fc-options-body" });
     const panel = controls.createDiv({ cls: "fc-default-panel folio-batch-palette" });
     panel.dataset.folioColors = prefs.colorScheme;
+    panel.dataset.folioMenus = prefs.menuColors;
     panel.dataset.folioMode = stage.dataset.folioMode;
     const save = (patch: CardStyle, redraw = false) => {
       const next = readCardDefaults({ ...prefs.cardDefaults, [kind]: { ...prefs.cardDefaults[kind], ...patch } });
@@ -149,18 +150,19 @@ export function cardEditor(root: HTMLElement, plugin: FolioCanvas, refreshSize: 
     } else {
       const role = section;
       const key = role === "font" ? "fontColor" : "borderColor";
-      const patch = (value?: string): CardStyle => role === "color" ? { color: value, palette: value ? VERSION : undefined } : { [key]: value };
+      const patch = (value?: string, variant?: string): CardStyle => role === "color" ? { color: value, palette: variant } : { [key]: value };
       // A missing size follows the common creation size, even when the preview displays it.
       const sample = { ...node, folio: { ...node.folio, fontSize: prefs.cardDefaults[kind]?.fontSize } };
       appearanceSettings(panel, sample, look, role,
-        (value, variant) => save({ color: value || undefined, palette: variant }),
         fields => save(fields), null, () => colorRibbon(panel, role, {
           background: surfaceHex(card),
-          current: role === "color" ? cardTone(node)?.hex || (node.color && t("card.originalPalette")) : node.folio?.[key],
+          current: role === "color" ? node.color : node.folio?.[key],
+          variant: node.folio?.palette,
+          match: role === "font" ? t("card.matchCard") : undefined,
           label: { color: t("card.cardBackground"), font: t("card.fontColor"), border: t("card.borderColor") }[role],
           reset: { color: t("card.followTheme"), font: t("card.automaticTextColor"), border: t("card.automaticBorder") }[role],
-          choose: value => save(patch(value)),
-          preview: value => preview(value ? { ...prefs.cardDefaults[kind], ...patch(value) } : undefined),
+          choose: (value, variant) => save(patch(value, variant)),
+          preview: (value, variant) => preview(value ? { ...prefs.cardDefaults[kind], ...patch(value, variant) } : undefined),
         }));
     }
     const actions = controls.createDiv({ cls: "fc-default-actions" });

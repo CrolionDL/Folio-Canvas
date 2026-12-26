@@ -5,6 +5,8 @@ export interface Preferences {
   language: LanguageSetting;
   /** "folio": the official light and dark colours; "theme": take them from the Obsidian theme. */
   colorScheme: "folio" | "theme";
+  /** Toolbars, menus and panels: "violet" (Obsidian's accent when colorScheme is "theme") or "neutral" greys. */
+  menuColors: "violet" | "neutral";
   /** The canvas's own light or dark look; "system" shows the mode Obsidian shows. */
   canvasTheme: import("../board/theme-scope.ts").CanvasTheme;
   grid: string;
@@ -26,4 +28,6 @@ export interface Preferences {
   folders: string[];
   connectHover: boolean;
   dropEmptyText: boolean;
+  /** Read a new link card's page for its title, summary and cover. */
+  linkPreview: boolean;
 }

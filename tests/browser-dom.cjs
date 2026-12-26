@@ -7,7 +7,8 @@ function installDomHelpers() {
     for (const [key, value] of Object.entries(options.attr || {})) el.setAttribute(key, value);
     if (options.cls) el.className = options.cls;
     if (options.text !== undefined) el.textContent = options.text;
-    if (options.type) el.type = options.type;
+    // As in Obsidian: `type` reaches inputs only; a button takes it through `attr`.
+    if (options.type && el instanceof HTMLInputElement) el.type = options.type;
     if (options.placeholder) el.placeholder = options.placeholder;
     return el;
   };

@@ -1,6 +1,7 @@
 import { t } from "../i18n/index.ts";
 import { string } from "../core/values.ts";
 import { isVaultFile } from "../media/attachments.ts";
+import { previewOf } from "../media/link-preview.ts";
 import { cropOf, flipOf, flipTransform, viewBox } from "../media/crop.ts";
 import type { CanvasNode } from "../types/canvas.ts";
 import type { CardContext } from "../types/card.ts";
@@ -187,26 +188,49 @@ function renderMediaLink(body: HTMLElement, node: CanvasNode, ctx: CardContext) 
   return bar;
 }
 
-function renderLink(body: HTMLElement, node: CanvasNode) {
+function renderLink(body: HTMLElement, node: CanvasNode, ctx: CardContext) {
   const raw = string(node.url);
   const url = safeUrl(raw);
   if (!url) {
     element(body, 'div', 'folio-card-muted', raw || t("widget.noLinkSpecified"));
     return;
   }
+  const preview = previewOf(node);
+  const name = string(node.title) || string(preview?.title);
   const domain = node.folio?.showDomain !== false;
-  const title = node.folio?.showTitle !== false && (domain || !!string(node.title));
+  const title = node.folio?.showTitle !== false && (domain || !!name);
   const address = `${url.pathname}${url.search}${url.hash}`;
   const display = node.folio?.address === 'full' ? url.href : node.folio?.address === 'none' || address === '/' ? '' : address;
-  if (domain && (title || display)) element(body, 'div', 'folio-link-domain', url.hostname);
-  const link = control(element(body, 'a', 'folio-link-title',
-    string(node.title) || url.hostname));
+  const link = control(element(body, 'a', 'folio-link-title', name || url.hostname));
   link.href = url.href;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   if (!title) link.textContent = display || (domain ? url.hostname : url.href);
-  else if (display) element(body, 'div', 'folio-card-muted folio-link-path', display);
-  const description = string(node.description);
+  const description = string(node.description) || string(preview?.description);
+  if (preview) {
+    if (body.parentElement) body.parentElement.dataset.linkPreview = 'true';
+    const cover = ctx.app?.vault?.getAbstractFileByPath?.(string(preview.cover));
+    if (isVaultFile(cover)) {
+      const image = element(body, 'img', 'folio-link-cover');
+      image.src = ctx.app?.vault?.getResourcePath?.(cover) ?? '';
+      image.alt = '';
+      image.draggable = false;
+      image.onerror = () => image.remove();
+    }
+    const words = element(body, 'div', 'folio-link-words');
+    words.append(link);
+    if (description) element(words, 'div', 'folio-link-description', description);
+    // One line for the source: the site, and as much of the address as the card shows.
+    const source = node.folio?.address === 'full' ? url.href : (domain ? url.hostname.replace(/^www\./, '') : '') + display;
+    if (source && title) {
+      const line = element(words, 'div', 'folio-link-source');
+      ctx.icon?.(element(line, 'span', 'folio-link-source-icon'), 'globe');
+      element(line, 'span', 'folio-link-source-text', source);
+    }
+    return;
+  }
+  if (domain && (title || display)) body.insertBefore(element(body, 'div', 'folio-link-domain', url.hostname), link);
+  if (title && display) element(body, 'div', 'folio-card-muted folio-link-path', display);
   if (description) element(body, 'p', 'folio-link-description', description);
 }
 

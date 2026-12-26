@@ -1,6 +1,6 @@
 import { t } from "../i18n/index.ts";
 import { Modal, Notice, setIcon } from "obsidian";
-import { cardColorPatch, cardColors } from "../cards/appearance.ts";
+import { batchCardColors, cardColorPatch } from "../cards/appearance.ts";
 import { mindmapFromOutline, readMindmap } from "../cards/mindmap/model.ts";
 import { tableFromGrid } from "../cards/table/model.ts";
 import { measureTable } from "../cards/table/surface.ts";
@@ -15,8 +15,9 @@ import { optionStrip } from "../ui/controls.ts";
 import type { Board } from "./board.ts";
 import {
   type EditableEdge, type MenuItem, type Origin, TEXT_CREATE_KINDS, allEdges, classic, creationTools,
-  inks, isEdgeRoute, toolIcon, uid,
+  inks, isEdgeRoute, PICK_TOOLS, toolIcon, uid,
 } from "./common.ts";
+import { addLink, loadPreview } from "./links.ts";
 import { snapSize } from "./grid.ts";
 import { formatCombo } from "./shortcuts.ts";
 import { minCardSize, ownWidth } from "./sizing.ts";
@@ -28,13 +29,13 @@ export function batchColors(board: Board, el: HTMLElement) {
   const sample = nodes[0];
   const same = nodes.every(n => n.color === sample.color && n.folio?.palette === sample.folio?.palette);
   if (!board.popover) return;
-  board.popover.restore = cardColors(el, same ? sample : { color: "mixed" }, (color, palette) => {
+  board.popover.restore = batchCardColors(el, same ? sample : { color: "mixed" }, (color, palette) => {
     board.commitNodes(draft => {
       for (const n of draft.nodes)
         if (ids.has(n.id) && n.folio?.kind !== "mindmap") Object.assign(n, cardColorPatch(n, color, palette));
     });
-  }, color => {
-    for (const node of nodes) board.items.get(node.id)?.ctrl?.previewFill(color);
+  }, (color, palette) => {
+    for (const node of nodes) board.items.get(node.id)?.ctrl?.previewFill(color, palette);
   });
 }
 
@@ -83,12 +84,12 @@ export function canvasMenu(board: Board, at: Point, spot: PointerLike) {
       el.createDiv({ cls: "fc-popover-caption", text: t("board.create") });
       const grid = el.createDiv({ cls: "fc-menu-create" });
       for (const [kind, label, icon] of creationTools()) {
-        const button = grid.createEl("button", { type: "button", cls: "fc-menu-create-tool" });
-        button.setAttribute("aria-label", t("board.createCard", { label }));
+        const button = grid.createEl("button", { attr: { type: "button" }, cls: "fc-menu-create-tool" });
+        button.setAttribute("aria-label", PICK_TOOLS.includes(kind) ? label : t("board.createCard", { label }));
         toolIcon(button, icon);
         button.onclick = () => {
           board.closePopover(true);
-          board.add(kind, at);
+          void board.createFromTool(kind, undefined, at);
         };
       }
     } }],
@@ -143,7 +144,8 @@ export function cardMenu(board: Board, id: string, at: Point) {
         { label: t("board.openInNewTab"), icon: "file-plus", run: () => board.view.app.workspace.getLeaf("tab").openFile(file) },
         { label: t("board.revealInFileExplorer"), icon: "folder-open", run: () => board.revealFile(file) },
       ] : []),
-      ...(node.type === "link" && node.url ? [{ label: t("board.openInBrowser"), icon: "external-link", run: () => board.dom.defaultView.open(node.url) }] : []),
+      ...(node.type === "link" && node.url ? [{ label: t("board.openInBrowser"), icon: "external-link", run: () => board.dom.defaultView.open(node.url) },
+        { label: node.folio?.preview ? t("board.refreshPreview") : t("board.getPreview"), icon: "refresh-cw", run: () => void loadPreview(board, id, true) }] : []),
     ],
     [
       ...(["note", "text", "sticky", "callout"].includes(kind) && node.type === "text" ? [
@@ -347,8 +349,7 @@ export function menu(board: Board, origin: Origin) {
 }
 
 /** Asks for a web address and adds it as a link card. */
-export function askLink(board: Board) {
-  const addLink = (url: string) => board.add({ type: "link", url });
+export function askLink(board: Board, at?: Point) {
   new (class extends Modal {
     onOpen() {
       this.modalEl.addClass("fc-link-modal");
@@ -361,8 +362,8 @@ export function askLink(board: Board) {
       input.spellcheck = false;
       const hint = form.createDiv({ cls: "fc-link-hint", text: t("board.urlHint") });
       const actions = form.createDiv({ cls: "fc-link-actions" });
-      actions.createEl("button", { text: t("board.cancel"), type: "button" }).onclick = () => this.close();
-      actions.createEl("button", { text: t("board.add"), type: "submit", cls: "mod-cta" });
+      actions.createEl("button", { text: t("board.cancel"), attr: { type: "button" } }).onclick = () => this.close();
+      actions.createEl("button", { text: t("board.add"), attr: { type: "submit" }, cls: "mod-cta" });
       input.oninput = () => {
         input.removeAttribute("aria-invalid");
         field.removeClass("is-invalid");
@@ -375,7 +376,7 @@ export function askLink(board: Board) {
         try {
           const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : "https://" + text);
           if (!["https:", "http:"].includes(url.protocol) || !url.hostname.includes(".")) throw Error();
-          addLink(url.href);
+          addLink(board, url.href, at);
           this.close();
         } catch {
           input.setAttribute("aria-invalid", "true");
@@ -513,7 +514,7 @@ export function styleMenu(board: Board, el: HTMLElement, edge: CanvasEdge) {
     for (const [i, name] of names.entries()) {
       const color = i === 6 ? "#595959" : String(i + 1);
       const key = colorKey(color, palette);
-      const button = colors.createEl("button", { cls: "fc-menu-choice", type: "button" });
+      const button = colors.createEl("button", { cls: "fc-menu-choice", attr: { type: "button" } });
       button.setAttribute("aria-label", name);
       button.style.setProperty("--fc-line-swatch", values[i]);
       button.onclick = () => {
@@ -561,7 +562,7 @@ export function edgeLabelMenu(board: Board, el: HTMLElement, selected: CanvasEdg
   const label = form.createEl("label", { text: t("board.connectionLabel") });
   const input = label.createEl("input", { type: "text" });
   input.value = selected.label || "";
-  form.createEl("button", { type: "submit", text: t("board.apply") });
+  form.createEl("button", { attr: { type: "submit" }, text: t("board.apply") });
   form.onsubmit = (e) => {
     e.preventDefault();
     board.closePopover(true);
@@ -581,11 +582,14 @@ export function geometryMenu(board: Board, el: HTMLElement, ids: string[]) {
   const [node] = nodes;
   const single = nodes.length === 1;
   const form = el.createEl("form", { cls: "fc-tool-form fc-dimension-form" });
-  const inputFor = (caption: string, key: keyof Rect, min: number) => {
+  const inputFor = (caption: string, name: string, key: keyof Rect, min: number) => {
     const label = form.createEl("label", { text: caption });
-    const field = label.createEl("input", { type: "number" });
+    const field = label.createEl("input", { type: "number", attr: { "aria-label": name } });
     if (nodes.every((item) => item[key] === node[key])) field.value = String(node[key]);
-    else field.placeholder = t("board.keepIndividualSizes");
+    else {
+      field.placeholder = "—";
+      field.setAttribute("aria-description", t("board.keepIndividualSizes"));
+    }
     field.min = String(min);
     field.step = "any";
     field.required = single;
@@ -602,9 +606,9 @@ export function geometryMenu(board: Board, el: HTMLElement, ids: string[]) {
   };
   const minWidth = Math.max(...nodes.map((item) => Math.min(minFor(item).width, item.width)));
   const minHeight = Math.max(...nodes.map((item) => Math.min(minFor(item).height, item.height)));
-  const width = inputFor(t("board.width"), "width", minWidth);
-  const height = inputFor(t("board.height"), "height", minHeight);
-  form.createEl("button", { type: "submit", text: t("board.apply") });
+  const width = inputFor(t("board.widthShort"), t("board.width"), "width", minWidth);
+  const height = inputFor(t("board.heightShort"), t("board.height"), "height", minHeight);
+  toolIcon(form.createEl("button", { attr: { type: "submit", "aria-label": t("board.apply") } }), "check");
   const fit = board.menuChoice(el, t("board.fitToContent"), () => board.fitSelectedToContent(ids), "fc-fit-content");
   fit.classList.add("fc-fit-content-choice");
   const combo = board.shortcuts.get("fit-content");
@@ -631,14 +635,7 @@ export function geometryMenu(board: Board, el: HTMLElement, ids: string[]) {
   };
   // Top-level node order controls stacking for cards. Columns use order for ownership.
   if (single && node.type !== "group") {
-    optionStrip(el, {
-      title: t("board.layer"), tiles: true,
-      options: [["front", t("board.front")], ["back", t("board.back")]].map(([value, label]) => ({ value, label, art: art.layer(value === "front"), text: label })),
-      onChange: (value) => {
-        board.closePopover(true);
-        board.reorderCard(node.id, value === "front");
-        return false;
-      },
-    });
+    board.menuChoice(el, t("board.bringToFront"), () => board.reorderCard(node.id, true), "fc-bring-front");
+    board.menuChoice(el, t("board.sendToBack"), () => board.reorderCard(node.id, false), "fc-send-back");
   }
 }

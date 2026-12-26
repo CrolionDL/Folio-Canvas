@@ -129,3 +129,9 @@ test("calendar day images follow file and folder moves without rewriting opaque 
   assert.equal(doc.source, raw.replace('"image":"Pics/a.png"', '"image":"Media/b.png"'));
   assert.equal(relink({nodes:[wiki("", "unknown", {kind:"custom",days:{"2026-12-14":{image:"Pics/a.png"}}})]}, "Pics","Media"), false);
 });
+
+test("a link's cover follows file moves", () => {
+  const link = { id: "l", type: "link", url: "https://example.test/Pics/a.png", folio: { preview: { url: "https://example.test/Pics/a.png", title: "Pics/a.png", cover: "Pics/a.png" } } };
+  assert.equal(relink({ nodes: [link] }, "Pics", "Media", { folder: true }), true);
+  assert.deepEqual(link.folio.preview, { url: "https://example.test/Pics/a.png", title: "Pics/a.png", cover: "Media/a.png" });
+});

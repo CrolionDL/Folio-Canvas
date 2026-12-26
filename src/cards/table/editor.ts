@@ -1,3 +1,4 @@
+import { dressFromCanvas } from "../../board/theme-scope.ts";
 import { t } from "../../i18n/index.ts";
 import type { ViewWindow } from "../../types/host.ts";
 import { surfaceColors } from "../../ui/color-controls.ts";
@@ -251,6 +252,7 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       cellBar.setAttribute("role", "toolbar");
       cellBar.setAttribute("aria-label", t("widget.cellFormatting"));
       cellBar.addEventListener("pointerdown", event => event.stopPropagation());
+      dressFromCanvas(cellBar, host);
       doc.body.append(cellBar);
       adoptTips(cellBar, host);
     }
@@ -785,6 +787,7 @@ function renderTable(host: HTMLElement, node: import("../../types/canvas.ts").Ca
       if (ctx.removeCard) action(t("board.deleteCard"), () => ctx.removeCard?.(), "trash-2", true, true);
     }
 
+    dressFromCanvas(panel, host);
     doc.body.append(panel);
     adoptTips(panel, host);
     doc.addEventListener("pointerdown", onOutsidePress, true);

@@ -35,7 +35,10 @@ function shimObsidian() {
   class PluginSettingTab {
     constructor() { this.containerEl = document.createElement("div"); }
   }
-  return { PluginSettingTab, getLanguage: () => document.documentElement.lang, FileView: class {}, Menu, Notice, notices, Platform, TFile: class {}, Modal: class {}, FuzzySuggestModal: class {} };
+  // The network: nothing is found unless a test answers through `net.respond`.
+  const net = { respond: () => ({ status: 404, headers: {}, arrayBuffer: new ArrayBuffer(0) }) };
+  const requestUrl = async request => net.respond(request);
+  return { net, requestUrl, PluginSettingTab, getLanguage: () => document.documentElement.lang, FileView: class {}, Menu, Notice, notices, Platform, TFile: class {}, Modal: class {}, FuzzySuggestModal: class {} };
 }
 
 async function exerciseBoard() {
@@ -537,6 +540,7 @@ async function exerciseBoard() {
     board.closePopover();
     board.select(["a","b"]);
     hostBar("multiple").querySelector(`[aria-label="${ui("批量改色", "Change colors")}"]`).click();
+    [...host.querySelectorAll(".fc-tool-popover .folio-ribbon-tabs button")].at(-1).click();
     host.querySelector(`.fc-tool-popover [aria-label="${ui("经典 绿", "Classic Green")}"]`).click();
     equal(board.nodes.map(n => [n.color, n.folio.palette]), [["4", "classic"], ["4", "classic"]], "batch palette did not apply");
     key("Escape");
@@ -814,7 +818,9 @@ async function exerciseBoard() {
     };
     const chip = (el,name) => el.querySelector('.folio-ribbon-strip [aria-label="'+name+'"]');
     let panel = open(ui("卡片颜色", "Card color"));
-    equal(panel.querySelectorAll(".folio-ribbon-tabs button").length,7,"colour groups");
+    equal(panel.querySelectorAll(".folio-ribbon-tabs button").length,8,"colour groups");
+    equal(chip(panel,ui("经典 黄", "Classic Yellow")).getAttribute("aria-pressed"),"true","the stored classic colour is not marked");
+    panel.querySelector(".folio-ribbon-tabs button").click();
     const blue = chip(panel,ui("浅色 雾蓝", "Light colors Mist blue"));
     blue.dispatchEvent(new PointerEvent("pointerenter"));
     equal(fill("p"),"rgb(233, 240, 247)","preview did not replace classic blend");
@@ -846,6 +852,74 @@ async function exerciseBoard() {
     equal(getDisk(),session.doc.source,"file session save");
     for (let i=session.doc.undoStack.length;i>0;i--) board.history(false);
     equal(session.doc.source,raw,"undo did not restore legacy source");
+  });
+
+  await scenario("one colour panel: classic and custom colours sit in the ribbon, and the size form keeps one line", () => {
+    const { board, session } = mount({ nodes: [
+      note("p",0,0,"sample",{color:"4"}), note("own",170,0,"own",{color:"#12AB34"}),
+    ],edges:[] });
+    const open = (id, label) => {
+      board.select([id]);
+      hostBar("single").querySelector('[aria-label="'+label+'"]').click();
+      return host.querySelector(".folio-card-popover");
+    };
+    const classic = panel => [...panel.querySelectorAll(".folio-ribbon-tabs button")].at(-1).click();
+    const chips = panel => [...panel.querySelectorAll(".folio-ribbon-strip button")].map(b => b.textContent);
+    const status = panel => panel.querySelector(".folio-ribbon-status").textContent;
+    const color = ui("卡片颜色", "Card color");
+    const host = document.getElementById("fixture");
+    const raw = session.doc.source;
+    let panel = open("p", color);
+    check(!panel.querySelector("details, .folio-card-palette"), "a second palette is still in the panel");
+    equal(status(panel), ui("鼠尾草绿", "Sage green"), "an older number has no name");
+    classic(panel);
+    equal(chips(panel), ui("红 橙 黄 绿 青 紫 石墨灰 黑", "Red Orange Yellow Green Teal Violet Graphite_gray Black").split(" ").map(x => x.replace("_"," ")), "classic backgrounds");
+    const teal = panel.querySelectorAll(".folio-ribbon-strip button")[4];
+    teal.dispatchEvent(new PointerEvent("pointerenter"));
+    equal(session.doc.source, raw, "a classic preview wrote to the file");
+    teal.dispatchEvent(new PointerEvent("pointerleave"));
+    teal.click();
+    equal([findNode("p").color, findNode("p").folio.palette], ["5", "classic"], "a classic background lost its number");
+    const well = () => panel.querySelector(".folio-ribbon-custom input");
+    const before = session.doc.source;
+    well().value = "#336699";
+    well().dispatchEvent(new Event("input"));
+    equal(session.doc.source, before, "picking wrote before it was confirmed");
+    well().dispatchEvent(new Event("change"));
+    equal([findNode("p").color, findNode("p").folio?.palette], ["#336699", undefined], "custom background");
+    check(well().parentElement.hasAttribute("data-picked"), "the custom colour is not marked");
+    equal(status(panel), "#336699", "custom colour name");
+    panel = open("own", color);
+    equal([status(panel), well().value, well().parentElement.hasAttribute("data-picked")], ["#12AB34", "#12ab34", true], "a stored custom colour is not shown");
+    panel = open("p", ui("字体与文字颜色", "Font and text color"));
+    panel.querySelector(".folio-ribbon-match").click();
+    equal(findNode("p").folio.fontColor, "auto", "text cannot follow its card");
+    equal(panel.querySelector(".folio-ribbon-match").getAttribute("aria-pressed"), "true", "match is not marked");
+    classic(panel);
+    panel.querySelector(".folio-ribbon-strip button").click();
+    equal(findNode("p").folio.fontColor, "#E95854", "classic text colour");
+    panel = open("p", ui("边框", "Border"));
+    classic(panel);
+    equal(chips(panel).length, 8, "classic border colours");
+    panel.querySelector(".folio-ribbon-strip button").click();
+    equal(findNode("p").folio.borderColor, "#E95854", "classic border colour");
+    key("Escape", {}, panel);
+    hostBar("single").querySelector(`[aria-label="${ui("图层与尺寸", "Layers and dimensions")}"]`).click();
+    const form = host.querySelector(".fc-dimension-form");
+    const [w, h] = form.querySelectorAll("input"), apply = form.querySelector("button");
+    const middle = el => { const box = el.getBoundingClientRect(); return Math.round((box.top + box.bottom) / 2); };
+    equal([middle(h), middle(apply)], [middle(w), middle(w)], "apply is not on the line of the sizes");
+    check(apply.getBoundingClientRect().left > h.getBoundingClientRect().right, "apply covers a field");
+    const panelBox = form.closest(".fc-tool-popover").getBoundingClientRect();
+    check(panelBox.width <= 224, "the size panel is wider than a menu: " + panelBox.width);
+    w.value = "1234.5";
+    check(w.scrollWidth <= w.clientWidth, "a long size is clipped");
+    w.value = "300"; apply.click();
+    equal(findNode("p").width, 300, "the tick did not apply the size");
+    hostBar("single").querySelector(`[aria-label="${ui("图层与尺寸", "Layers and dimensions")}"]`).click();
+    const rows = [...host.querySelectorAll(".fc-tool-popover .fc-menu-choice")];
+    rows.at(-2).click();
+    equal(session.doc.data.nodes.at(-1).id, "p", "the card was not brought to the front");
   });
 
   await scenario("inline text colour and highlighting retain selection and do not change the card ink", () => {
@@ -1805,6 +1879,7 @@ async function exerciseBoard() {
     const before = session.doc.source;
     try {
       window.folioModules.cardSettings.cardEditor(root, plugin, () => {});
+      root.querySelector(".folio-ribbon-tabs button").click();
       const chip = root.querySelector(".folio-ribbon-strip .folio-bookmark");
       chip.dispatchEvent(new PointerEvent("pointerenter"));
       equal(settings.cardDefaults, {}, "hover changed defaults");
@@ -1953,7 +2028,7 @@ async function exerciseBoard() {
     board.prefs.hiddenTools = ["table", "swatch", "kanban"];
     board.prefs.toolOrder = ["swatch", "note", "kanban"];
     board.applyPreferences();
-    equal(shownTools(), [ui("文本", "Note"), ui("脑图", "Mind map"), ui("日历", "Calendar"), ui("容器", "Container"), ui("便签", "Sticky note"), ui("提示框", "Callout"), ui("待办清单", "Checklist"), ui("库内笔记或附件", "Vault note or attachment"), ui("网页链接", "Web link")], "hidden creation tools still show");
+    equal(shownTools(), [ui("文本", "Note"), ui("脑图", "Mind map"), ui("日历", "Calendar"), ui("容器", "Container"), ui("便签", "Sticky note"), ui("提示框", "Callout"), ui("待办清单", "Checklist"), ui("库内笔记", "Vault note"), ui("文件", "File"), ui("网页链接", "Web link")], "hidden creation tools still show");
     host.querySelector(`.fc-tools [aria-label="${ui("更多", "More")}"]`).click();
     equal([...document.querySelectorAll(".fc-tool-popover .fc-menu-choice")].map((el) => el.textContent), [ui("色卡", "Color swatch"), ui("看板", "Kanban"), ui("表格", "Table")], "更多 does not list the hidden tools in order");
     equal(getComputedStyle(document.querySelector(".fc-tool-popover")).getPropertyValue("--no-tooltip").trim(), "true", "the 更多 menu shows its name as a tooltip");
@@ -1964,6 +2039,15 @@ async function exerciseBoard() {
     board.prefs.hiddenTools = [];
     board.applyPreferences();
     check(host.querySelector(`.fc-tools [aria-label="${ui("更多", "More")}"]`).hidden, "更多 stayed with nothing in it");
+    // A layout saved while notes and files were one tool keeps the note tool where the file tool is.
+    const beside = () => { const order = board.orderedTools().map(([kind]) => kind); return order.indexOf("file") - order.indexOf("vault-note"); };
+    board.prefs.toolOrder = ["file", "note", "link"];
+    board.prefs.hiddenTools = ["link"];
+    equal([board.toolHidden("vault-note"), beside()], [false, 1], "a file tool on the rail lost its note half");
+    board.prefs.hiddenTools = ["file", "link"];
+    equal(board.toolHidden("vault-note"), true, "the note tool appeared on a saved rail");
+    board.prefs.toolOrder = ["vault-note", "note", "file", "link"];
+    equal([board.toolHidden("vault-note"), beside()], [false, 2], "a layout saved since the split was overruled");
     board.prefs.hiddenTools = null;
     board.prefs.toolOrder = [];
     board.prefs.doubleClick = "text";
@@ -2241,6 +2325,7 @@ async function exerciseBoard() {
     const [id] = selectedIds();
     const initial = getComputedStyle(frame(id).querySelector(".folio-card")).backgroundColor;
     hostBar("single").querySelector(`[aria-label="${ui("卡片颜色", "Card color")}"]`).click();
+    [...host.querySelectorAll(".folio-card-popover .folio-ribbon-tabs button")].at(-1).click();
     host.querySelector(`.folio-card-popover [aria-label="${ui("经典 紫", "Classic Violet")}"]`).click();
     equal([findNode(id).color, findNode(id).folio.palette], ["6", "classic"], "table color did not save");
     check(getComputedStyle(frame(id).querySelector(".folio-card")).backgroundColor !== initial, "table card fill did not render");
@@ -3769,6 +3854,143 @@ async function exerciseBoard() {
     equal(openLinks, [[reference.path + "#Section", canvasFile.path, false]], "reference button did not open the intended section");
   });
 
+  await scenario("the file and link tools ask first, from the rail's menu and the right-click grid alike (F-65, F-66)", async () => {
+    const { board, session, saved, stage, host } = mount({ nodes: [], edges: [] });
+    const nodes = () => session.doc.data.nodes;
+    const middle = node => [node.x + node.width / 2, node.y + node.height / 2];
+    const near = (node, at, label) => check(middle(node).every((v, i) => Math.abs(v - [at.x, at.y][i]) <= 1), label + ": " + middle(node));
+    const spot = blankStage();
+    const at = board.point({ clientX: spot.x, clientY: spot.y });
+    const grid = label => {
+      stage.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: spot.x, clientY: spot.y }));
+      [...host.querySelectorAll(".fc-menu-create-tool")].find(b => b.getAttribute("aria-label").includes(label)).click();
+    };
+    const rows = () => [...host.querySelectorAll(".fc-tool-popover .fc-menu-choice")];
+    const file = ui("文件", "File");
+    // The system dialog is the real input element; only its opening is replaced.
+    const open = HTMLInputElement.prototype.click;
+    let dialog;
+    HTMLInputElement.prototype.click = function () { if (this.type === "file") dialog = this; else open.call(this); };
+    const run = async action => {
+      const original = board.importFiles.bind(board);
+      let settled = false;
+      board.importFiles = (...args) => original(...args).finally(() => { settled = true; });
+      action();
+      // Timers keep the browser's virtual time yielding to the native file reads.
+      const start = performance.now();
+      while (!settled && performance.now() - start < 5000) await new Promise(resolve => setTimeout(resolve, 10));
+      board.importFiles = original;
+      check(settled, "the import did not finish");
+    };
+    try {
+      grid(file);
+      check(!rows().length && !nodes().length, "the file tool opened a second menu or placed a blank card");
+      check(dialog?.multiple && !dialog.accept, "the dialog does not take several files of any kind");
+      dialog.dispatchEvent(new Event("cancel"));
+      await Promise.resolve();
+      equal([nodes().length, dialog.isConnected], [0, false], "a cancelled dialog left something behind");
+      const canvas = document.createElement("canvas");
+      canvas.width = 120; canvas.height = 60;
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+      grid(file);
+      const chosen = new DataTransfer();
+      chosen.items.add(new File([blob], "local.png", { type: "image/png" }));
+      dialog.files = chosen.files;
+      await run(() => dialog.dispatchEvent(new Event("change")));
+      equal([nodes().length, nodes()[0].file, nodes()[0].width, saved.length], [1, "Attachments/local.png", 120, 1], "a local picture did not become an attachment card");
+      near(nodes()[0], at, "the local picture is not at the click");
+      // A file already in the vault is shown from its place, not copied.
+      board.vaultPathOf = () => reference.path;
+      board.createFromTool("file");
+      const inside = new DataTransfer();
+      inside.items.add(new File(["# Note"], "Note.md", { type: "text/markdown" }));
+      dialog.files = inside.files;
+      await run(() => dialog.dispatchEvent(new Event("change")));
+      equal([nodes().at(-1).file, saved.length], [reference.path, 1], "a vault file was copied");
+    } finally { HTMLInputElement.prototype.click = open; }
+    const asks = [];
+    board.pickVaultFile = async (...args) => { asks.push(args); return reference.path; };
+    grid(ui("库内笔记", "Vault note"));
+    check(!rows().length, "the note tool asks where from");
+    for (let i = 0; i < 50 && nodes().length < 3; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    equal([nodes().length, nodes().at(-1).file, asks], [3, reference.path, [["", true]]], "the note tool did not add a vault note");
+    near(nodes().at(-1), at, "the vault note is not at the click");
+    let asked;
+    board.askLink = where => { asked = where; };
+    grid(ui("网页链接", "Web link"));
+    check(asked && Math.abs(asked.x - at.x) <= 1 && nodes().length === 3, "the link tool did not ask for an address");
+    grid(ui("便签", "Sticky note"));
+    equal(nodes().at(-1).folio.kind, "sticky", "other tools no longer place at once");
+    near(nodes().at(-1), at, "the sticky note is not at the click");
+  });
+
+  await scenario("a new web link reads its page into a preview card", async () => {
+    const { board, session, saved, host } = mount({ nodes: [], edges: [] });
+    const { net, notices } = window.obsidianShim;
+    const respond = net.respond, warn = console.warn;
+    const canvas = document.createElement("canvas");
+    canvas.width = 200; canvas.height = 100;
+    const cover = await (await new Promise(resolve => canvas.toBlob(resolve, "image/png"))).arrayBuffer();
+    const asked = [];
+    net.respond = ({ url }) => {
+      asked.push(url);
+      if (url.endsWith("/cover")) return { status: 200, headers: { "Content-Type": "image/png" }, arrayBuffer: cover };
+      if (url.includes("missing")) return { status: 404, headers: {}, arrayBuffer: new ArrayBuffer(0) };
+      const picture = url.includes("plain") ? "" : '<meta property="og:image" content="/cover">';
+      const html = `<html><head><title>Fallback</title><meta property="og:title" content="A &amp; B"><meta name="description" content="Words\n about it">${picture}</head></html>`;
+      return { status: 200, headers: { "content-type": "text/html; charset=utf-8" }, arrayBuffer: new TextEncoder().encode(html).buffer };
+    };
+    console.warn = () => {};
+    const images = window.testImages;
+    window.testImages = { ...images, "Attachments/example.test preview.png": canvas.toDataURL() };
+    const node = id => session.doc.data.nodes.find(n => n.id === id);
+    const settled = async (id, done) => {
+      for (let i = 0; i < 400 && !done(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+      check(done(), "the preview did not settle: " + JSON.stringify(node(id)));
+    };
+    const idle = id => !board.items.get(id).el.classList.contains("is-link-loading");
+    try {
+      const { addLink, loadPreview } = window.folioRequire("./links");
+      const id = addLink(board, "https://example.test/page", { x: 200, y: 200 });
+      check(!idle(id), "the card does not show that its page is being read");
+      await settled(id, () => node(id).folio?.preview && idle(id));
+      const { url, title, description, cover: path } = node(id).folio.preview;
+      equal([url, title, description], ["https://example.test/page", "A & B", "Words about it"], "the page's own words were not kept");
+      equal(asked, ["https://example.test/page", "https://example.test/cover"], "unexpected requests");
+      equal([saved.length, /example\.test preview\.png$/.test(path)], [1, true], "the cover was not saved as an attachment");
+      equal([node(id).width, node(id).height, node(id).x + node(id).width / 2], [320, 272, 200], "the card did not make room about its middle");
+      const card = frame(id);
+      equal([card.querySelector(".folio-link-title").textContent, card.querySelector(".folio-link-description").textContent, card.querySelector(".folio-link-source-text").textContent],
+        ["A & B", "Words about it", "example.test/page"], "the preview card shows other words");
+      check(card.querySelector(".folio-link-cover"), "the cover is not shown");
+      // The preview belongs to the step that added the link.
+      board.history();
+      equal(session.doc.data.nodes.length, 0, "undo stopped at the link without its preview");
+      board.history(true);
+      equal(node(id).folio.preview.title, "A & B", "redo lost the preview");
+      // Another address does not wear the old page's preview.
+      board.patch(id, { url: "https://example.test/other" }, { redraw: true });
+      check(!frame(id).querySelector(".folio-link-cover") && frame(id).querySelector(".folio-link-title").textContent === "example.test", "a new address kept the old preview");
+      const plain = addLink(board, "https://example.test/plain", { x: 900, y: 200 });
+      await settled(plain, () => node(plain).folio?.preview && idle(plain));
+      equal([node(plain).folio.preview.cover, saved.length, !!frame(plain).querySelector(".folio-link-cover")], [undefined, 1, false], "a page without a picture");
+      const before = notices.length;
+      const missing = addLink(board, "https://example.test/missing", { x: 900, y: 600 });
+      await settled(missing, () => idle(missing));
+      equal([node(missing).url, node(missing).folio?.preview, notices.length - before], ["https://example.test/missing", undefined, 1], "an unreadable page");
+      notices.splice(before);
+      board.prefs.linkPreview = false;
+      const count = asked.length;
+      const off = addLink(board, "https://example.test/off", { x: 200, y: 700 });
+      equal([asked.length, idle(off)], [count, true], "previews that are off still read the page");
+      await loadPreview(board, off, true);
+      equal(node(off).folio.preview.title, "A & B", "a preview cannot be asked for");
+      board.history();
+      equal([node(off).url, node(off).folio?.preview], ["https://example.test/off", undefined], "an asked-for preview is not a step of its own");
+      check(host.isConnected, "the board closed");
+    } finally { net.respond = respond; console.warn = warn; window.testImages = images; board.prefs.linkPreview = true; }
+  });
+
   await scenario("pasted screenshots and dropped files become attachment cards", async () => {
     const { board, session, saved, stage } = mount({ nodes: [], edges: [] });
     // Paste and drop dispatch synchronously but the import includes media decoding and vault writes.
@@ -3878,6 +4100,84 @@ async function exerciseBoard() {
     equal(selectedIds(), ["outer"], "dragging the card of a picked group changed the selection");
     check(board.items.get("outer").node.x > 0 && board.items.get("n").node.x - board.items.get("outer").node.x === 100,
       "dragging the card of a picked group did not move the group whole");
+  });
+
+  await scenario("a to-do box shows a hand only while it answers, and Shift+click goes straight to the card on top", async () => {
+    const markdown = (source, el) => {
+      for (const line of source.split("\n")) {
+        const item = el.createEl("li");
+        const box = item.createEl("input", { cls: "task-list-item-checkbox" });
+        box.type = "checkbox";
+        item.append(line.slice(6));
+        const link = item.createEl("a");
+        link.textContent = "link";
+      }
+    };
+    const todo = (id, x, y) => ({ id, type: "text", x, y, width: 236, height: 120, text: "- [ ] 甲\n- [ ] 乙", folio: { kind: "checklist" } });
+    const { board } = mount({ nodes: [
+      group("outer", 0, 0, 420, 420, "Outer"), group("inner", 40, 60, 320, 280, "Inner"), todo("n", 80, 120),
+      { ...group("c", 500, 0, 260, 420, "Container"), folio: { kind: "column" } }, todo("t", 512, 56), todo("u", 512, 188),
+      todo("free", 0, 500),
+      { id: "k", type: "text", x: 300, y: 500, width: 400, height: 200, text: "## A\n- [ ] 条目", folio: { kind: "kanban" } },
+    ], edges: [] }, { markdown });
+    await tick();
+    const box = (id) => frame(id).querySelector("input[type=checkbox]");
+    // Each press ends with the click a real mouse sends.
+    const click = (id, options, target = box(id)) => { selectAt(point(target), options); target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...options })); };
+    const hover = (id) => {
+      const target = box(id);
+      target.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      return getComputedStyle(target).cursor;
+    };
+    const leave = (id) => frame(id).querySelector(".fc-card").dispatchEvent(new PointerEvent("pointerleave"));
+    const text = (id) => findNode(id).text;
+    board.select([]);
+    const reached = (id) => { const p = point(box(id)); return document.elementFromPoint(p.x, p.y) === box(id); };
+    for (const id of ["n", "t", "k"]) {
+      check(hover(id) !== "pointer", "a box that does not answer shows a hand: " + id);
+      check(!reached(id), "a box that does not answer takes the pointer and its hover look: " + id);
+    }
+    check(hover("free") && reached("free"), "a box that answers at once is out of reach");
+    equal(hover("free"), "pointer", "a box that answers at once lost its hand");
+    // While the pointer stays, picking the container keeps the box quiet; picking the card wakes it.
+    board.select(["c"]);
+    check(getComputedStyle(box("t")).cursor !== "pointer", "a picked container's box shows a hand");
+    board.select(["t"]);
+    equal(getComputedStyle(box("t")).cursor, "pointer", "a picked card's box shows no hand");
+    check(reached("t"), "a picked card's box is out of reach");
+    equal(hover("u"), "pointer", "a box in an entered container shows no hand");
+    board.select(["k"]);
+    equal(getComputedStyle(box("k")).cursor, "pointer", "a picked board's box shows no hand");
+    for (const id of ["n", "t", "u", "k", "free"]) leave(id);
+
+    // Shift goes to the card, also from its box or link, and does not tick or open.
+    for (const id of ["n", "t", "k", "free"]) {
+      board.select([]);
+      const before = text(id);
+      click(id, { shiftKey: true });
+      equal(selectedIds(), [id], "Shift+click on a box did not pick its card: " + id);
+      equal(text(id), before, "Shift+click ticked the box: " + id);
+    }
+    board.select([]);
+    click("n", { shiftKey: true }, frame("n").querySelector("a"));
+    equal(selectedIds(), ["n"], "Shift+click on a link did not pick its card");
+    // A picked group or container around the card gives way to it.
+    board.select(["outer"]);
+    click("n", { shiftKey: true });
+    equal(selectedIds(), ["n"], "the picked group stayed picked with its card");
+    board.select(["c"]);
+    click("t", { metaKey: true });
+    equal(selectedIds(), ["t"], "the picked container stayed picked with its card");
+    // More cards add up, and a selection that already holds the group with its cards keeps it.
+    click("u", { shiftKey: true });
+    equal(selectedIds().sort(), ["t", "u"], "Shift+click did not add a second card");
+    board.select(["c", "t"]);
+    click("u", { shiftKey: true });
+    equal(selectedIds().sort(), ["c", "t", "u"], "adding a card dropped a container picked with its cards");
+    // Once the card is picked, a plain click ticks the box.
+    board.select(["n"]);
+    click("n");
+    equal(text("n"), "- [x] 甲\n- [ ] 乙", "a picked card's box did not tick");
   });
 
   await scenario("a right click inside groups or a container acts on the outermost one first, and offers its fit", () => {
@@ -4353,6 +4653,62 @@ async function exerciseBoard() {
     }
   });
 
+  await scenario("no button in a toolbar, menu or panel keeps Obsidian's own look, and the menus can go neutral", async () => {
+    const { board, host, stage } = mount({ nodes: [], edges: [] });
+    // Obsidian's default button, at its own specificity; :hover stands as a class so it can be put on.
+    const css = [...document.querySelectorAll("style")].map(el => el.textContent).join("\n").replaceAll(":hover", ".test-hover");
+    const style = document.createElement("style");
+    style.textContent = "button:not(.clickable-icon) { background-color: rgb(1, 2, 3); } button:not(.clickable-icon).test-hover { background-color: rgb(1, 2, 4); }\n" + css;
+    document.head.prepend(style);
+    let seen = 0;
+    const scan = (name) => {
+      for (const button of document.querySelectorAll("#fixture button, .fc-table-menu button, .fc-cellbar button")) {
+        if (!button.offsetWidth) continue;
+        seen++;
+        button.style.transition = "none";
+        for (const hover of [false, true]) {
+          button.classList.toggle("test-hover", hover);
+          const fill = getComputedStyle(button).backgroundColor;
+          check(fill !== "rgb(1, 2, 3)" && fill !== "rgb(1, 2, 4)", name + ": " + (button.getAttribute("aria-label") || button.textContent) + " keeps the host's look" + (hover ? " under the pointer" : ""));
+        }
+        button.classList.remove("test-hover");
+        button.style.transition = "";
+      }
+    };
+    try {
+      for (const kind of ["note", "checklist", "table", "mindmap", "kanban", "calendar", "column", "group", "swatch"]) {
+        const id = board.add(kind, { x: board.nodes.length * 1100, y: 0 });
+        board.select([id]);
+        for (const button of [...board.contextToolbar.querySelectorAll("button[aria-haspopup]")]) {
+          if (!button.isConnected || button.disabled) continue;
+          button.click();
+          scan(kind + " / " + button.getAttribute("aria-label"));
+          board.closeToolMenus();
+        }
+      }
+      stage.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      scan("canvas menu");
+      board.closeToolMenus();
+      check(seen > 200, "too few buttons were checked: " + seen);
+      style.remove(); // The theme scope caches by the number of stylesheets: leave it as the next scenario finds it.
+
+      const accent = () => getComputedStyle(host).getPropertyValue("--fc-ui-accent").trim();
+      equal(accent(), "#6550b9", "menus are not violet by default");
+      board.setPreference("menuColors", "neutral");
+      equal(accent(), "#1c2024", "neutral menus keep a hue");
+      board.prefs.colorScheme = "theme";
+      board.applyPreferences();
+      equal(accent(), "#1c2024", "following the theme's colours overrode the neutral menus");
+      board.setPreference("canvasTheme", "dark");
+      equal(accent(), "#edeef0", "neutral menus have no dark shades");
+    } finally {
+      style.remove();
+      board.prefs.colorScheme = "folio";
+      board.setPreference("canvasTheme", "system");
+      board.setPreference("menuColors", "violet");
+    }
+  });
+
   await scenario("the canvas takes a light or dark theme of its own, and its floating panels stand off the dark canvas", async () => {
     const { board, host } = mount({
       nodes: [note("n3", 0, 0, "3", { color: "3" }), note("plain", 160, 0, "p")],
@@ -4391,6 +4747,19 @@ async function exerciseBoard() {
       strip.querySelector('[data-value="light"]').click();
       equal(board.prefs.canvasTheme, "light", "the panel did not set the canvas theme");
       key("Escape");
+      // The cell menu is mounted outside the canvas and still takes its theme.
+      theme("dark");
+      const table = board.add("table", { x: 900, y: 900 });
+      board.select([table]);
+      board.fitSelection();
+      const cell = frame(table).querySelector('[data-row="1"][data-col="1"]');
+      selectAt(point(cell));
+      rightClick(cell);
+      const menu = document.querySelector(".fc-table-menu");
+      equal([menu.dataset.folioMode, getComputedStyle(menu).backgroundColor], ["dark", "rgb(38, 38, 38)"], "the cell menu left the canvas theme");
+      key("Escape", {}, menu.querySelector("button"));
+      board.history(false);
+      theme("light");
 
       body.remove("theme-light");
       body.add("theme-dark");
@@ -5741,7 +6110,7 @@ async function exerciseBoard() {
   result.textContent = JSON.stringify({ passed, errors });
 }
 
-const modules = bundleSources({ settings: "./plugin/settings.ts", tooltip: "./ui/tooltip.ts", cardSettings: "./plugin/card-settings.ts", toolSettings: "./plugin/tool-settings.ts", i18n: "./i18n/index.ts", board: "./board/board.ts", view: "./plugin/canvas-view.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
+const modules = bundleSources({ settings: "./plugin/settings.ts", tooltip: "./ui/tooltip.ts", cardSettings: "./plugin/card-settings.ts", toolSettings: "./plugin/tool-settings.ts", i18n: "./i18n/index.ts", board: "./board/board.ts", links: "./board/links.ts", view: "./plugin/canvas-view.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
 const css = ["board", "cards", "table"].map(name => fs.readFileSync(path.join(root, "src", name + ".css"), "utf8")).join("\n");
 const html = '<!doctype html><meta charset="utf-8"><style>' + css + `
 :root { --background-primary: #fff; --background-secondary: #f4f4f4; --background-modifier-border: #bec1cb;

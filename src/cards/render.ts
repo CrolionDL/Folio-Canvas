@@ -17,7 +17,7 @@ import { surfaceColors } from "../ui/color-controls.ts";
 import { MAX_FIT_WIDTH } from "./table/surface.ts";
 import { fullHex, inkOn, nearestColorName, PICKS, randomNamedColor } from "../ui/colors.ts";
 import { optionStrip } from "../ui/controls.ts";
-import { cardTone, inlineEdit, inlineRange, VERSION } from "../ui/palette.ts";
+import { cardTone, inlineEdit, inlineRange } from "../ui/palette.ts";
 import { positionPopup, showFloating } from "../ui/popup.ts";
 import {
   type CardMedia, type SwatchChanges, appearanceSettings, applyAppearance, borderPaint,
@@ -77,6 +77,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   let pickedStroke: number | null = null;
   let strokeCount = Array.isArray(node.folio?.strokes) ? node.folio.strokes.length : 0;
   let strokePress: Point | null = null;
+  /** The pointer is over this card. */
+  let hovered = false;
   let applying = false;
   let media: CardMedia = {};
   let gif: GifPlayer | null = null;
@@ -114,11 +116,6 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       }
     }
     return patch({ folio: { ...node.folio, ...fields } }, options);
-  }
-
-  function patchColor(color: string|undefined, variant?: string) {
-    const fields = cardColorPatch(node, color, variant);
-    return fields.color === node.color && !fields.folio ? true : patch(fields);
   }
 
   function focusBoard() {
@@ -1170,21 +1167,23 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   function styleRibbon(drawer: HTMLElement, type: "color"|"font"|"border") {
     const columnInk = type === 'font' && cardKind(node) === 'column';
     const key = type === 'font' ? 'fontColor' : 'borderColor';
-    const value = type === 'color' ? cardTone(node)?.hex || (node.color && t("card.originalPalette")) : string(node.folio?.[key]);
-    const patchFor: (color?:string)=>Partial<CanvasNode> = color => type === 'color' ? cardColorPatch(node, color, color ? VERSION : undefined)
+    const value = type === 'color' ? string(node.color) : string(node.folio?.[key]);
+    const patchFor: (color?:string, variant?:string)=>Partial<CanvasNode> = (color, variant) => type === 'color' ? cardColorPatch(node, color, variant)
       : { folio: { ...node.folio, [key]: color } };
     const ribbon = colorRibbon(drawer, type, {
       background: surfaceHex(card),
       current: value,
+      variant: node.folio?.palette,
+      match: type === 'font' ? t("card.matchCard") : undefined,
       label: { color: t("card.cardBackground"), font: t("card.fontColor"), border: t("card.borderColor") }[type],
       reset: { color: t("card.followTheme"), font: t("card.automaticTextColor"), border: t("card.automaticBorder") }[type],
-      choose: color => {
+      choose: (color, variant) => {
         if (columnInk) return patchFolio({ fontColor: color });
         if (type !== 'color' && !color && !node.folio?.[key]) return true;
-        return patch(patchFor(color));
+        return patch(patchFor(color, variant));
       },
-      preview: color => {
-        previewPaint(color ? { ...node, ...patchFor(color) } : node);
+      preview: (color, variant) => {
+        previewPaint(color ? { ...node, ...patchFor(color, variant) } : node);
         if (columnInk) ctx.previewColumnInk?.(color);
       },
     });
@@ -1415,7 +1414,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       paint: indicators(colors)[type], nightPaint: tone && indicators(tone.night)[type],
       line: type === 'border' ? node.folio?.border || defaultBorder(kind, node) : undefined,
       label, icon, popup: true, part: 'style', run: (anchor: HTMLButtonElement) => showTools(type, label, anchor, (drawer) =>
-        appearanceSettings(drawer, node, kind, type, patchColor, patchFolio, changeLook, () => styleRibbon(drawer, type))),
+        appearanceSettings(drawer, node, kind, type, patchFolio, changeLook, () => styleRibbon(drawer, type))),
     });
     if (TEXT_STYLE_KINDS.has(kind)) toolsForCard.push(appearance('font', t("card.fontAndTextColor"), 'fc-style-font'));
     if (kind !== 'mindmap') toolsForCard.push(appearance('color', t("card.cardColor"), 'paintbrush'));
@@ -1462,6 +1461,24 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     closeTools();
     paintStrokes();
     ctx.onToolsChange?.();
+  }
+
+  /**
+   * While a press on this card goes to the group or container around it, its boxes, links and
+   * buttons do not answer, so they show no hand. Worked out only for the card under the pointer.
+   */
+  function paintPress() {
+    if (hovered && !ctx.selected && ctx.pressGoesOuter?.()) host.dataset.press = 'outer';
+    else delete host.dataset.press;
+  }
+  function onPointerOver() {
+    if (hovered) return;
+    hovered = true;
+    paintPress();
+  }
+  function onPointerLeave() {
+    hovered = false;
+    paintPress();
   }
 
   function paintSelection() {
@@ -1878,7 +1895,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
         place();
       }
     } else if (kind === 'link' || kind === 'bookmark') {
-      renderLink(body, node);
+      renderLink(body, node, ctx);
       editTarget = body;
     } else if (kind === 'swatch') {
       renderSwatch(body);
@@ -2266,11 +2283,15 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   /**
    * A board, calendar and the like answer only once their card is selected: before that a press
    * anywhere in them selects the card and can drag it, and the click that follows does nothing.
+   * With Shift the press always picks the card itself, also from on top of a to-do box, a link or a
+   * button. Cmd/Ctrl does so where a plain press would not reach them, but still opens a link in a
+   * new tab.
    */
   function inertUntilSelected(body: HTMLElement, when = () => true) {
     body.addEventListener('pointerdown', (event) => {
-      if (ctx.selected || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (ctx.boardOwnsPointer?.() || !when()) return;
+      if (ctx.selected || event.button !== 0 || event.altKey) return;
+      if ((event.metaKey || event.ctrlKey) && (event.target as Element).closest?.('a')) return;
+      if (ctx.boardOwnsPointer?.() || (!event.shiftKey && !when())) return;
       // A picture's magnifier opens the viewer at once, picked or not, in a group or a container.
       if ((event.target as Element).closest?.('.folio-media-zoom')) return;
       event.stopPropagation();
@@ -2343,6 +2364,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       return startEditor(editTarget, source, kind === 'file' ? t("card.filePath") : t("card.url"), (value) => {
         const fields = referencePatch(node, kind, value);
         if (fields) patch(fields);
+        if (fields && kind === 'link' && value !== source) ctx.linkChanged?.();
       }, { singleLine: true, reference: kind });
     }
     if (!EDITABLE.has(kind) || !editTarget) return false;
@@ -2479,6 +2501,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   host.addEventListener('click', onClick);
   host.addEventListener('pointerdown', onPointerDown);
   host.addEventListener('keydown', onKeyDown);
+  host.addEventListener('pointerover', onPointerOver);
+  host.addEventListener('pointerleave', onPointerLeave);
   redraw();
   if (ctx.editing) edit();
   return {
@@ -2501,10 +2525,10 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     previewInk(color: string|null) {
       previewPaint(color ? { ...node, folio: { ...node.folio, fontColor: color } } : node);
     },
-    previewFill(color: string|null) {
+    previewFill(color: string|null, variant?: string) {
       if (color) host.dataset.styling = 'true';
       else delete host.dataset.styling;
-      previewPaint(color ? { ...node, ...cardColorPatch(node, color, VERSION) } : node);
+      previewPaint(color ? { ...node, ...cardColorPatch(node, color, variant) } : node);
     },
     closeTools,
     isEditing: () => Boolean(editor || widgetState.editing || table?.isEditing()),
@@ -2539,6 +2563,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       else if (cardKind(node) === 'calendar' && datedTaskSignature() !== taskSignature) redraw();
       else if (cardKind(node) === 'mindmap' && JSON.stringify(joins()) !== drawnJoins) redraw();
       else if (selectionChanged) paintSelection();
+      // Picking or leaving the group around this card changes what a press on it does.
+      if (hovered) paintPress();
       // A drag narrows the body on screen before the container takes the width: ask for a report again.
       const text = node.width !== bodyWidth && columnBody?.querySelector('.folio-column-text');
       if (text && bodyWatch) {
@@ -2580,6 +2606,9 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       host.removeEventListener('click', onClick);
       host.removeEventListener('pointerdown', onPointerDown);
       host.removeEventListener('keydown', onKeyDown);
+      host.removeEventListener('pointerover', onPointerOver);
+      host.removeEventListener('pointerleave', onPointerLeave);
+      delete host.dataset.press;
       host.replaceChildren();
     },
   };

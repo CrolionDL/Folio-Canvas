@@ -42,9 +42,13 @@ For custom Node scripts, call `require("./tests/browser-runner.cjs").checkedBrow
 
 Add matching keys to `src/i18n/en.ts` and `zh.ts`. Use `t(key, params)` at render time, with named placeholders such as `{count}` and functions for plurals. Keep identifiers, hex values and stored data independent of translated labels. Pass the locale into layout code and translate storage diagnostics in the view. Test a language switch with an open board and an active editor.
 
+### Toolbars, menus and panels
+
+Build every floating surface from the `--fc-ui-*` tokens at the top of `src/board.css`. Panels and bars take a 12 px radius, controls 8 px, rows and segments 6 px, with padding that keeps nested corners concentric. Separate content with the quiet fill and spacing rather than more outlines. The colours are Radix Colors' Violet and Slate, used by its step roles: 3 for hover, 4 for selection, 9 for the solid confirming button, 11 for accent text. On dark, hover is Slate 4 and selection Violet 3. Hovered text keeps the normal ink, and a chosen sample takes an accent ring. The `menuColors` preference switches to a neutral set built from Slate alone. Set a button's `type` through `attr`: Obsidian's `createEl` ignores `type` on anything but an input. Use Obsidian's accent in panels only through the `theme` colour scheme. Menus mounted outside the canvas call `dressFromCanvas` to take its theme.
+
 ### Settings interface
 
-Keep settings styles scoped to `.fc-settings` in `src/board.css`. Use the shared `--fc-ui-*` variables for control and panel radii (9 and 13 px), subtle surfaces, separators, hover and selection. Hover uses a 6% tint. Selection uses an 11% tint, stronger text and a heavier weight. Keep keyboard focus visible. Preserve the actual values on color swatches and the warning treatment on destructive confirmations.
+Keep settings styles scoped to `.fc-settings` in `src/board.css`. Use the shared `--fc-ui-*` variables for control and panel radii (8 and 12 px), subtle surfaces, separators, hover and selection. Selection uses a stronger tint than hover, stronger text and a heavier weight. Keep keyboard focus visible. Preserve the actual values on color swatches and the warning treatment on destructive confirmations.
 
 The sticky navigation owns the top padding of the pane. Keep other setting groups in separate stacking contexts. Check the top inset, the buttons and the lower edge at several scroll positions, using the settings window’s own document for hit tests. Check that global search still brings a result on another tab into view.
 

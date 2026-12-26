@@ -289,7 +289,7 @@ function relinkText(node: CanvasNode, rewrite: LinkRewriter): boolean {
 
 /**
  * Applies `rewrite` to every reference in the parsed canvas `data`: Markdown link
- * targets in text-like cards, calendar day pictures, and stored `file`/`background`
+ * targets in text-like cards, calendar day pictures, link covers, and stored `file`/`background`
  * paths on the other cards. Returns whether anything changed.
  */
 function applyRewrite(data: CanvasData, rewrite: PathRewrite): boolean {
@@ -309,6 +309,14 @@ function applyRewrite(data: CanvasData, rewrite: PathRewrite): boolean {
       }
       if (relinkText(node, rewrite.link)) changed = true;
       continue;
+    }
+    const preview = node?.type === "link" ? node.folio?.preview : null;
+    if (typeof preview?.cover === "string") {
+      const cover = rewrite.storedPath(preview.cover);
+      if (cover !== preview.cover) {
+        preview.cover = cover;
+        changed = true;
+      }
     }
     const key = node?.type === "file" ? "file" : node?.type === "group" ? "background" : null;
     if (!key || typeof node[key] !== "string") continue;

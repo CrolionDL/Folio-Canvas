@@ -142,4 +142,5 @@ function locksRatio(node: CanvasNode): boolean {
 }
 
 export {
+  MIME_EXTENSIONS,
   locksRatio, attachmentName, fitSize, layoutRow, measureMedia, mediaKind, safeFileName, DEFAULT_SIZE };

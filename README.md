@@ -62,7 +62,7 @@ Everything lives on one infinite board. A **Note** stores text directly in the c
 | **Vault note** | Embed an existing Markdown note from your vault (title, body, or both) and open the source note in one click. |
 | **Other attachment** | Preview PDFs and Bases, play audio and video inline, or display compact file cards based on file type. |
 | **Image** | Crop, flip, lock aspect ratio, add captions, zoom in with a lightbox viewer, and control GIF playback speed. |
-| **Web link** | Save bookmarks as clean cards showing domain, title, and full or shortened URLs. |
+| **Web link** | Turn a URL into a preview card with the page’s title, summary, and cover, and choose how much of the address to show. |
 | **Container** | Stack cards in a neat vertical flow, insert new text between cards, and style all text cards inside together. |
 | **Group** | Keep related cards moving together while preserving their layout; nest groups and double-click to edit cards inside. |
 | **Color swatch** | Pick or generate colors, name and annotate them, and copy hex codes with a click. |
@@ -87,7 +87,8 @@ Everything lives on one infinite board. A **Note** stores text directly in the c
 
 - **Non-destructive `.canvas` files** — Opening and closing a board without editing leaves your file untouched. Edits preserve any unknown fields from other tools, and renaming or moving files in your vault keeps canvas links up to date.
 - **Built-in safety nets** — Damaged files open safely in read-only mode. If a file is modified externally while you are editing, your changes are saved to a conflict copy so nothing is lost.
-- **100% local** — Attachments stay in your vault, with zero telemetry and no direct network requests.
+- **Local storage** — Attachments stay in your vault, with zero telemetry.
+- **Network use** — When you add a web link, change its address, or choose **Get preview**, Folio requests that page and its cover image to show a preview, and saves the cover in your vault. It makes no other requests of its own, and showing a saved preview needs no connection. Turn automatic previews off in **Settings → Folio Canvas → General**.
 - **Vault access** — Folio lists files and folders for pickers. When you rename or move files or folders, it checks canvas references across the vault and can update affected boards even when they are closed.
 - **Clipboard** — Folio reads the clipboard when you paste and writes to it when you copy or cut. Copied cards can include their contents and file paths. Folio does not monitor the clipboard in the background or upload its contents.
 
@@ -163,7 +164,7 @@ Parts of the design and implementation draw on [Director Canvas](https://github.
 | **库内笔记** | 嵌入库内已有 Markdown 笔记（可只显示标题、正文或两者），一键跳转到源笔记。 |
 | **其他附件** | 内嵌预览 PDF 与 Base 文件，直接播放音视频，或按文件类型显示简洁的文件卡片。 |
 | **图片** | 支持裁剪、翻转、锁定比例、添加说明、点击放大预览，并可控制 GIF 暂停与变速播放。 |
-| **网页链接** | 将网址保存为简洁卡片，灵活选择显示域名、标题以及完整或简化的链接。 |
+| **网页链接** | 将网址生成带标题、简介和封面的预览卡片，并可选择显示域名、标题以及完整或简化的链接。 |
 | **容器** | 将多张卡片自动纵向排布，在间隙快速插入文字，并统一调整容器内文字卡片的字体样式。 |
 | **群组** | 保持组内卡片的相对位置并整体移动，支持多层嵌套，双击即可直接编辑组内卡片。 |
 | **色卡** | 选取或随机生成配色，记录名称与说明，点击色值即可一键复制。 |
@@ -188,7 +189,8 @@ Parts of the design and implementation draw on [Director Canvas](https://github.
 
 - **无损兼容 `.canvas` 文件** — 只看不改不会改动原文件；编辑时完整保留其他工具写入的未知字段；库内改名或移动文件时自动同步画布中的引用。
 - **多重防丢保护** — 遇到损坏文件时自动只读打开；若编辑期间文件被外部修改，本地改动会自动保存为同目录冲突副本，避免覆盖丢失。
-- **完全本地运行** — 所有附件均保存在你的本地库中，不收集任何遥测数据，也不主动发起网络请求。
+- **本地保存** — 所有附件均保存在你的本地库中，不收集任何遥测数据。
+- **联网说明** — 添加网页链接、修改网址或选择「获取预览」时，插件会请求该网页及其封面图来生成预览，封面保存到库中。插件自身不发起其他网络请求，已保存的预览离线也能显示。可在「设置 → Folio Canvas → 常规」中关闭自动预览。
 - **文件访问** — 选择文件或文件夹时，插件会列出库中的相应条目。重命名或移动文件、文件夹时，插件会检查全库画布的引用，并更新受影响的画布，包括未打开的画布。
 - **剪贴板** — 粘贴时读取剪贴板，复制或剪切时写入剪贴板。复制的卡片可能包含正文和文件路径。插件不会在后台持续读取剪贴板，也不会上传剪贴板内容。
 

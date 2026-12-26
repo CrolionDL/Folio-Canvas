@@ -1,4 +1,4 @@
-import { creationTools, MORE_TOOLS, toolIcon } from "../board/common.ts";
+import { creationTools, toolIcon, toolLayout } from "../board/common.ts";
 import { t } from "../i18n/index.ts";
 import type FolioCanvas from "../main.ts";
 
@@ -7,8 +7,7 @@ export function renderTools(root: HTMLElement, plugin: FolioCanvas) {
   const catalog = creationTools();
   const names = new Map(catalog.map(([id, label]) => [id,label]));
   const icons = new Map(catalog.map(([id,, icon]) => [id,icon]));
-  const order = [...new Set([...prefs.toolOrder, ...names.keys()])].filter(id => names.has(id));
-  const hidden = new Set(prefs.hiddenTools ?? MORE_TOOLS);
+  const { order, hidden } = toolLayout(prefs);
   const lists = [order.filter(k => !hidden.has(k)), order.filter(k => hidden.has(k))];
   let drag: [number,number] | undefined;
   root.addClass("fc-tool-config");

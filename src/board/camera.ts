@@ -54,6 +54,7 @@ export function applyPreferences(board: Board) {
   applyCanvasTheme(board.host, board.prefs.canvasTheme);
   if (board.prefs.colorScheme === "theme") board.host.dataset.folioColors = "theme";
   else delete board.host.dataset.folioColors;
+  board.host.dataset.folioMenus = board.prefs.menuColors;
   for (const [kind, button] of board.creationButtons || []) button.hidden = board.toolHidden(kind);
   const section = (board.toolbar?.querySelector(".fc-tools-create") as HTMLElement | null | undefined);
   if (section) section.hidden = creationTools().every(([kind]) => board.toolHidden(kind));

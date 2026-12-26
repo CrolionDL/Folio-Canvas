@@ -163,20 +163,14 @@
 .fc-table-add-column { width: 10px; transform: translateX(-30%); }
 
 .fc-table-menu {
-  background: var(--background-primary, #fff);
-  border: 1px solid var(--background-modifier-border, #d9dbe1);
-  border-radius: 10px;
-  box-shadow: var(--shadow-s, 0 6px 24px #0002);
-  box-sizing: border-box;
-  color: var(--text-normal, #22232a);
   display: grid;
   font: 13px/1.4 var(--font-interface, system-ui);
-  gap: 3px;
+  gap: 1px;
   align-content: start;
   overflow: auto;
-  padding: 5px;
+  padding: 6px;
   position: fixed;
-  width: 194px;
+  width: 208px;
   z-index: 10000;
 }
 
@@ -187,12 +181,13 @@
   gap: 8px;
   background: transparent;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--fc-ui-item);
   box-shadow: none;
   color: inherit;
   cursor: pointer;
   font: inherit;
-  height: 29px;
+  flex: none;
+  height: 28px;
   padding: 4px 8px;
   text-align: start;
 }
@@ -200,7 +195,7 @@
 .fc-table-menu > button:hover,
 .fc-table-menu > button:focus-visible {
   background: var(--fc-ui-hover);
-  color: var(--fc-ui-accent);
+  color: var(--fc-ui-hover-ink);
 }
 
 .fc-table-menu > label {
@@ -212,12 +207,12 @@
 }
 .fc-table-menu > button.is-danger { color: var(--fc-ui-danger); }
 .fc-table-menu > button.is-danger:hover { background: var(--fc-ui-danger-hover); color: var(--fc-ui-danger); }
-.fc-table-menu-divider { height: 1px; background: var(--background-modifier-border, #d9dbe1); margin: 2px 4px; }
+.fc-table-menu-divider { height: 1px; background: var(--fc-ui-line); margin: 4px 8px; }
 
-.fc-table-menu input[type="number"] { width: 68px; }
+.fc-table-menu input[type="number"] { width: 68px; border: 1px solid var(--fc-ui-line); border-radius: var(--fc-ui-radius); background: var(--fc-ui-fill); height: 28px; }
 
 /* 插入 [1] 行: looks and answers like the other items, with a number set into it. */
-.fc-table-menu-insert { position: relative; display: flex; align-items: center; gap: 6px; height: 29px; padding: 0 8px; border-radius: 5px; }
+.fc-table-menu-insert { position: relative; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: var(--fc-ui-item); }
 .fc-table-menu-insert > span { position: relative; display: inline-flex; align-items: center; gap: 8px; }
 .fc-table-menu-insert > span:not(.fc-table-menu-count) { pointer-events: none; }
 .fc-table-menu button.fc-table-menu-insert-run {
@@ -227,24 +222,27 @@
 .fc-table-menu button.fc-table-menu-insert-run:is(:hover, :focus-visible) { background: var(--fc-ui-hover); }
 .fc-table-menu-insert-run:is(:hover, :focus-visible) ~ span:not(.fc-table-menu-count) { color: var(--fc-ui-accent); }
 .fc-table-menu-insert > .fc-table-menu-count {
-  gap: 0; height: 21px; overflow: hidden; border-radius: 5px; background: var(--background-primary, #fff);
-  box-shadow: inset 0 0 0 1px var(--background-modifier-border, #d9dbe1);
+  gap: 0; height: 22px; overflow: hidden; border-radius: var(--fc-ui-item); background: var(--fc-ui-fill);
+  box-shadow: inset 0 0 0 1px var(--fc-ui-line);
 }
-.fc-table-menu-count:focus-within { box-shadow: inset 0 0 0 1px var(--interactive-accent, #6454a6); }
+.fc-table-menu-count:focus-within { box-shadow: inset 0 0 0 1px var(--fc-ui-accent); }
 .fc-table-menu .fc-table-menu-count input[type="number"] {
   appearance: textfield; width: 26px; height: 100%; min-height: 0; padding: 0 0 0 4px; border: 0; background: transparent; box-shadow: none;
   color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: center;
 }
 .fc-table-menu-count input::-webkit-inner-spin-button { appearance: none; margin: 0; }
-.fc-table-menu-steps { display: flex; flex-direction: column; width: 15px; height: 100%; }
+.fc-table-menu-steps { display: flex; flex-direction: column; box-sizing: border-box; width: 16px; height: 100%; padding: 2px 2px 2px 0; }
 .fc-table-menu .fc-table-menu-steps button {
-  display: grid; place-items: center; flex: 1; width: 100%; height: auto; min-height: 0; padding: 0; border: 0; border-radius: 0;
+  /* The icon is taller than half the box: centre what sticks out, or it all falls onto the lower edge. */
+  display: grid; place-content: center; flex: 1 1 0; width: 100%; height: auto; min-height: 0; padding: 0; border: 0; border-radius: 3px;
   background: transparent; box-shadow: none; color: var(--text-muted, #6b6d76); cursor: pointer;
 }
-.fc-table-menu .fc-table-menu-steps button:hover:not(:disabled) { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.fc-table-menu .fc-table-menu-steps button:hover:not(:disabled) { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .fc-table-menu .fc-table-menu-steps button:disabled { opacity: .35; cursor: default; }
 .fc-table-menu-steps button :is(svg, .svg-icon) { width: 10px; height: 10px; }
 
+.fc-table-menu .folio-card-palette { padding: 6px 8px; }
+.fc-table-menu .folio-card-palette .folio-card-colors { gap: 4px; }
 .fc-table-menu input[type="color"] {
   cursor: pointer;
   height: 24px;
@@ -267,13 +265,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  box-sizing: border-box;
-  padding: 3px;
-  border: 1px solid var(--background-modifier-border, #d9dbe1);
-  border-radius: 9px;
-  background: var(--background-primary, #fff);
-  box-shadow: 0 6px 22px rgb(15 23 42 / 14%), 0 1px 3px rgb(15 23 42 / 8%);
-  color: var(--text-normal);
+  padding: 4px;
+  border-radius: 10px;
   font: 12px/1 var(--font-interface, system-ui);
   white-space: nowrap;
   animation: fc-cellbar-in .12s ease-out;
@@ -284,7 +277,7 @@
 .fc-cellbar-group + .fc-cellbar-group {
   margin-left: 3px;
   padding-left: 4px;
-  border-left: 1px solid var(--background-modifier-border, #e3e5ea);
+  border-left: 1px solid var(--fc-ui-line);
 }
 /* Scoped under .fc-cellbar to outrank the host's `button:not(.clickable-icon)` fill and shadow. */
 .fc-cellbar .fc-cellbar-button {
@@ -301,11 +294,11 @@
   box-shadow: none;
   color: var(--text-muted);
   font: inherit;
-  font-weight: 650;
+  font-weight: 500;
   cursor: pointer;
 }
 .fc-cellbar .fc-cellbar-button svg { width: 15px; height: 15px; }
-.fc-cellbar .fc-cellbar-button:hover { background: var(--fc-ui-hover); color: var(--fc-ui-accent); }
+.fc-cellbar .fc-cellbar-button:hover { background: var(--fc-ui-hover); color: var(--fc-ui-hover-ink); }
 .fc-cellbar .fc-cellbar-button[aria-pressed='true'] {
   background: var(--fc-ui-active);
   color: var(--fc-ui-accent);

@@ -164,7 +164,17 @@ export type ColumnData = {
   descriptionHeight?: number;
 };
 
+/** What a link card's page said about itself. It holds only while `url` is the card's address. */
+export type LinkPreview = {
+  url: string;
+  title?: string;
+  description?: string;
+  /** The page's picture, saved in the vault. */
+  cover?: string;
+};
+
 export type FileData = {
+  preview?: LinkPreview;
   noteView?: "body" | "title";
   newTab?: boolean;
   fileOnly?: boolean;

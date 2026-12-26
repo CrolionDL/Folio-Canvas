@@ -19,14 +19,15 @@ import {
   type BuildMenu, type CanvasWithNodes, type CardConnection, type CardFields, type CardSeed,
   type Connection, type DragApp, type EditableEdge, type ExplorerApp, type FragmentParser, type Origin,
   type PinnedConnection, type Popover, type TrackPointer, type Viewport, DEFAULT_PREFERENCES,
-  LIVE_ZOOM, MORE_TOOLS, TEXT_CREATE_KINDS, TEXT_FIT_KINDS, allEdges, canScrollWithin, scrollsAlong, clamp,
-  creationTools, extent, hasNodeList, isInput, matchesSearch, noteAt, placementType, svg, toolIcon,
+  LIVE_ZOOM, TEXT_CREATE_KINDS, TEXT_FIT_KINDS, allEdges, canScrollWithin, scrollsAlong, clamp,
+  creationTools, extent, hasNodeList, isInput, matchesSearch, noteAt, placementType, svg, toolIcon, toolLayout,
   toolLabels, uid,
 } from "./common.ts";
 import * as creation from "./creation.ts";
 import * as drawing from "./drawing.ts";
 import * as edgesModule from "./edges.ts";
 import * as filesModule from "./files.ts";
+import * as links from "./links.ts";
 import * as gestures from "./gestures.ts";
 import * as menus from "./menus.ts";
 import { mountMinimap } from "./minimap.ts";
@@ -385,7 +386,7 @@ class Board {
         void this.addFileReference(file.path, this.point(e), link[2]);
       } else if (/^https?:\/\//i.test(uri)) {
         e.preventDefault();
-        this.add({ type: "link", url: uri.split(/\r?\n/)[0] }, this.point(e));
+        links.addLink(this, uri.split(/\r?\n/)[0], this.point(e));
       }
     });
     this.bind(
@@ -880,11 +881,22 @@ class Board {
     const at = chain.indexOf(outer);
     return at >= 0 && at + 1 < chain.length ? chain[at + 1] : id;
   }
+  /**
+   * With a modifier key: adds the card to the selection, or takes it out. A picked group or
+   * container around the card, none of whose cards are picked, gives way to it: the click goes
+   * straight in instead of picking both.
+   */
   selectClick(id: string, e: PointerEvent) {
     if (e.shiftKey || e.metaKey || e.ctrlKey) {
       const set = new Set(this.selected);
       if (set.has(id)) set.delete(id);
-      else set.add(id);
+      else {
+        const columns = columnContents(this.nodes);
+        const inside = (outer: string) => columns.get(outer)?.map((member) => member.id) ?? groupMembers(this.nodes, outer);
+        const around = [...this.selected].filter((outer) => this.items.get(outer)?.node.type === "group" && inside(outer).includes(id));
+        for (const outer of around) if (!inside(outer).some((member) => this.selected.has(member) && !around.includes(member))) set.delete(outer);
+        set.add(id);
+      }
       this.select(set);
     } else if (!this.selected.has(id)) this.select([id]);
     return this.selected.has(id);
@@ -1067,6 +1079,7 @@ class Board {
           canSplitDrawing: () => drawing.canSplitDrawing(this, n.id),
           splitDrawing: (picked) => drawing.splitDrawing(this, n.id, picked),
           replaceFile: () => this.replaceFile(n.id),
+          linkChanged: () => { if (this.prefs.linkPreview) void links.loadPreview(this, n.id); },
           viewImage: (image) => this.viewImage(n.id, image),
           toolAnchor: (action) => this.selected.size === 1 && this.selected.has(n.id)
             ? this.toolAnchor(action) : null,
@@ -1597,10 +1610,10 @@ class Board {
     const vp = this.viewport();
     return { x: vp.x + vp.width / 2, y: vp.y + vp.height / 2 };
   }
-  importFiles(files: File[], at: Point) {
-    return filesModule.importFiles(this, files, at);
+  importFiles(files: File[], at: Point, options?: { reuse?: boolean }) {
+    return filesModule.importFiles(this, files, at, options);
   }
-  private async addFileReference(path: string, at?: Point, subpath?: string) {
+  async addFileReference(path: string, at?: Point, subpath?: string) {
     const seed = { type: "file" as const, file: path, ...(subpath && { subpath }) };
     const bounds = this.prefs.cardDefaults?.image?.initial;
     if (mediaKind(path) === "image" && (bounds?.width || bounds?.height)) {
@@ -1663,8 +1676,11 @@ class Board {
   startCrop(id: string) {
     return filesModule.startCrop(this, id);
   }
-  pickFile(accept: string): Promise<File | null> {
-    return filesModule.pickFile(this, accept);
+  async pickFile(accept: string): Promise<File | null> {
+    return (await this.pickFiles(accept, false))[0] ?? null;
+  }
+  pickFiles(accept?: string, multiple?: boolean): Promise<File[]> {
+    return filesModule.pickFiles(this, accept, multiple);
   }
   vaultPathOf(file: File) {
     return filesModule.vaultPathOf(this, file);
@@ -1672,8 +1688,8 @@ class Board {
   replaceFile(id: string) {
     return filesModule.replaceFile(this, id);
   }
-  pickVaultFile(current = ""): Promise<string | null> {
-    return filesModule.pickVaultFile(this, current);
+  pickVaultFile(current = "", notesOnly = false): Promise<string | null> {
+    return filesModule.pickVaultFile(this, current, notesOnly);
   }
   applyReplacement(id: string, path: string, natural: {width:number,height:number}|null) {
     return filesModule.applyReplacement(this, id, path, natural);
@@ -1802,27 +1818,31 @@ class Board {
   menu(origin: Origin) {
     return menus.menu(this, origin);
   }
-  askLink() {
-    return menus.askLink(this);
+  askLink(at?: Point) {
+    return menus.askLink(this, at);
   }
   /** The creation tools in the order chosen in the settings; tools not listed keep their place after. */
   orderedTools() {
-    const order = Array.isArray(this.prefs.toolOrder) ? this.prefs.toolOrder : [];
-    const rank = (kind: string) => { const i = order.indexOf(kind); return i < 0 ? order.length + creationTools().findIndex(([k]) => k === kind) : i; };
-    return [...creationTools()].sort(([a], [b]) => rank(a) - rank(b));
+    const { order } = toolLayout(this.prefs);
+    return [...creationTools()].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
   }
   toolHidden(kind: string) {
-    return (Array.isArray(this.prefs.hiddenTools) ? this.prefs.hiddenTools : MORE_TOOLS).includes(kind);
+    return toolLayout(this.prefs).hidden.has(kind);
   }
-  /** Run a creation tool from the rail or its More menu. */
-  createFromTool(kind: string, placement?: { label: string; anchor: HTMLElement }) {
-    if (kind === "file") return this.pickVaultFile().then(path => path && this.addFileReference(path));
-    if (kind === "link") return this.askLink();
-    if (placement) this.startPlacement(kind, placement.label, placement.anchor);
+  /**
+   * Run a creation tool from the rail, its More menu or the right-click menu. The note, file and link
+   * tools ask first; `at` is where the card goes.
+   */
+  createFromTool(kind: string, placement?: { label: string; anchor: HTMLElement }, at?: Point) {
+    if (kind === "vault-note") return filesModule.addVaultNote(this, at);
+    if (kind === "file") return filesModule.addFiles(this, at);
+    if (kind === "link") return this.askLink(at);
+    if (at) this.add(kind, at);
+    else if (placement) this.startPlacement(kind, placement.label, placement.anchor);
     else this.add(kind);
   }
   menuChoice(parent: HTMLElement, label: string, run: (event: MouseEvent)=>boolean|void|Promise<void>, icon: string|null = null) {
-    const button = parent.createEl("button", { type: "button", cls: "fc-menu-choice" });
+    const button = parent.createEl("button", { attr: { type: "button" }, cls: "fc-menu-choice" });
     if (icon) {
       button.classList.add("has-icon");
       toolIcon(button, icon);

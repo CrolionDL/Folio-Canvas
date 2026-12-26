@@ -215,16 +215,6 @@ const art = {
     };
   },
   /** Two overlapping cards; front picks which one sits on top. */
-  layer(front: boolean): ArtFn {
-    return (parent) => {
-      const s = sheet(parent, 22, 22);
-      const back = { x: 3, y: 3, width: 11, height: 11, rx: 2 };
-      const top = { x: 8, y: 8, width: 11, height: 11, rx: 2 };
-      const [under, over] = front ? [back, top] : [top, back];
-      draw(s, "rect", { ...under, opacity: 0.5, "stroke-dasharray": "2 1.8" });
-      draw(s, "rect", { ...over, fill: "currentColor", "fill-opacity": 0.85, stroke: "currentColor" });
-    };
-  },
   /** A filled square taking the given fraction of the sheet. */
   size(fraction: number): ArtFn {
     return (parent) => {

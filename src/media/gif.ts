@@ -109,7 +109,7 @@ class GifPlayer {
     bar.setAttribute("role", "toolbar");
     bar.setAttribute("aria-label", t("widget.gifPlayback"));
     const make = (label: string, icon: string, run: () => unknown): HTMLButtonElement => {
-      const button = bar.createEl("button", { type: "button", cls: "folio-gif-button" });
+      const button = bar.createEl("button", { attr: { type: "button" }, cls: "folio-gif-button" });
       button.setAttribute("aria-label", label);
       if (icon) this.ui.icon?.(button, icon);
       button.addEventListener("click", (event) => {
