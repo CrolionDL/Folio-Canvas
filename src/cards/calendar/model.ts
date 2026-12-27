@@ -1,6 +1,7 @@
 import { language, locale, t } from "../../i18n/index.ts";
 import type { CalendarDayStyle, CalendarNote, CanvasEdge, CanvasNode, FolioNodeData } from "../../types/canvas.ts";
 import type { CalendarItem, FolioTask, TaskDateFormat } from "../../types/card.ts";
+import type { HistoryUpdate } from "../../core/document.ts";
 
 /**
  * Calendar cards (`folio.kind: "calendar"`). The calendar's own data
@@ -115,6 +116,22 @@ function calendarPatch(node: CanvasNode, change: (data:FolioNodeData)=>void) {
   const after = readCalendar(folio, node.folio?.title ? undefined : node.text);
   const textual = JSON.stringify([before.title, before.notes]) !== JSON.stringify([after.title, after.notes]);
   return textual ? { folio, text: calendarText(after.title, after.notes) } : { folio };
+}
+
+/** Navigation persists across content undo without copying notes, dates or titles between steps. */
+export function calendarViewUpdate(id: string, { anchor, mode, locked }: FolioNodeData): HistoryUpdate {
+  const view = { anchor, mode, locked };
+  return {
+    key: "calendar:" + id,
+    apply(draft) {
+      const folio = draft.nodes?.find(n => n.id === id)?.folio;
+      if (folio?.kind !== "calendar") return;
+      for (const key of ["anchor", "mode", "locked"] as const) {
+        if (view[key] === undefined) delete folio[key];
+        else Object.assign(folio, { [key]: view[key] });
+      }
+    },
+  };
 }
 
 function noteId() {

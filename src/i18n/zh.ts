@@ -432,6 +432,7 @@ export const zh: Dictionary = {
   "board.selectStartCard": "选择起点卡片",
   "board.continueDrawing": "继续画在这张笔迹卡上 · Esc 退出",
   "board.copyFailed": "无法写入剪贴板，请使用系统复制快捷键。",
+  "board.cutChanged": "原内容已变化或正在编辑，已复制，未剪切。",
   "board.clipboardError": "无法写入剪贴板。",
   "board.fileExplorerIsDisabled": "文件列表未启用。",
   "board.dots": "点阵",

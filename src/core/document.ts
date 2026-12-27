@@ -244,9 +244,33 @@ function inspect(data: CanvasData): DocumentIssue | "" {
   return "";
 }
 
+/** A non-content update that also belongs on matching snapshots. Keep it independent of the view. */
+export interface HistoryUpdate {
+  key: string;
+  since?: number;
+  apply: (draft: CanvasData, before: CanvasData) => void;
+}
+
+export interface EditOptions {
+  /** False folds a content edit into the current step. Unlike an amendment it still branches. */
+  history?: boolean;
+  base?: string;
+  /** Persist a preview or navigation without creating a step or discarding redo. */
+  amend?: HistoryUpdate;
+}
+
+interface Snapshot {
+  source: string;
+  position: number;
+  updates?: Map<string, HistoryUpdate["apply"]>;
+}
+
 class CanvasDocument {
-  declare undoStack: string[];
-  declare redoStack: string[];
+  declare undoStack: Snapshot[];
+  declare redoStack: Snapshot[];
+  position = 0;
+  // A growing editor can later supply a base captured before an asynchronous update.
+  private baseUpdates?: Snapshot["updates"];
   declare source: string;
   declare data: CanvasData;
   declare issue: DocumentIssue | "";
@@ -320,11 +344,10 @@ class CanvasDocument {
       "}"
     );
   }
-  /** `base`: the source an undo returns to, when quiet edits (history: false) led up to this one. */
-  edit(change: (data: CanvasData) => boolean | void, { history = true, base }: { history?: boolean, base?: string } = {}): boolean {
+  private changedSource(change: (data: CanvasData) => boolean | void): string | null {
     if (this.issue) throw this.issue;
     const next = structuredClone(this.data);
-    if (change(next) === false) return false;
+    if (change(next) === false) return null;
     const problem = inspect(next);
     if (problem) throw problem;
     markExtensionEdit(this.data, next);
@@ -332,12 +355,28 @@ class CanvasDocument {
     const text = this.parsed;
     const body = rewrite(text, root, this.data, next, connectionRenderer(text, root, this.data, next));
     const source = text.slice(0, root.start) + body + text.slice(root.end);
-    if (source === text) return false;
-    if (history) {
-      this.undoStack.push(typeof base === "string" ? base : this.source);
-      if (this.undoStack.length > 80) this.undoStack.shift();
+    return source === text ? null : source;
+  }
+  /** `base`: the source an undo returns to, when quiet edits (history: false) led up to this one. */
+  edit(change: (data: CanvasData) => boolean | void, { history = true, base, amend }: EditOptions = {}): boolean {
+    const source = this.changedSource(change);
+    if (source === null) return false;
+    if (amend) {
+      (this.baseUpdates ??= new Map()).set(amend.key, amend.apply);
+      // Parse only the snapshots actually visited, and keep just the latest view per card.
+      for (const entry of [...this.undoStack, ...this.redoStack]) {
+        if (entry.position < (amend.since ?? 0)) continue;
+        (entry.updates ??= new Map()).set(amend.key, amend.apply);
+      }
+    } else {
+      if (history) {
+        this.undoStack.push({ source: base ?? this.source, position: this.position, updates: base ? this.baseUpdates : undefined });
+        this.baseUpdates = undefined;
+        this.position++;
+        if (this.undoStack.length > 80) this.undoStack.shift();
+      }
+      this.redoStack.length = 0;
     }
-    this.redoStack.length = 0;
     this.load(source);
     return true;
   }
@@ -345,9 +384,21 @@ class CanvasDocument {
     if (this.issue) return false;
     const from = redo ? this.redoStack : this.undoStack,
       to = redo ? this.undoStack : this.redoStack;
-    if (!from.length) return false;
-    to.push(this.source);
-    this.load((from.pop() as string));
+    const entry = from.at(-1);
+    if (!entry) return false;
+    let source = entry.source;
+    if (entry.updates) {
+      const snapshot = new CanvasDocument(source);
+      const updates = entry.updates;
+      source = snapshot.changedSource(draft => {
+        for (const apply of updates.values()) apply(draft, snapshot.data);
+      }) ?? source;
+    }
+    from.pop();
+    to.push({ source: this.source, position: this.position });
+    this.baseUpdates = undefined;
+    this.position = entry.position;
+    this.load(source);
     return true;
   }
 }

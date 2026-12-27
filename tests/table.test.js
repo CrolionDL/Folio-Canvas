@@ -14,13 +14,22 @@ function clipboard(plain, html = "") {
 function mockTableParser(rows) {
   const text = nodeValue => ({ nodeType: 3, nodeValue });
   const child = tagName => ({ nodeType: 1, tagName, childNodes: [] });
-  const table = { rows: rows.map(row => ({ cells: row.map(({ value, colSpan = 1, tagName = "TD" }) => ({
-    nodeType: 1, tagName, colSpan,
+  const table = { rows: rows.map(row => ({ cells: row.map(({ value, colSpan = 1, rowSpan = 1, tagName = "TD" }) => ({
+    nodeType: 1, tagName, colSpan, rowSpan,
     childNodes: value.split("\n").flatMap((line, index) => index ? [child("BR"), text(line)] : [text(line)])
   })) })) };
 
   return { parseFromString: () => ({ querySelector: selector => selector === "table" ? table : null }) };
 }
+
+test("row spans can start after a gap and end at the last row", () => {
+  const parser = mockTableParser([
+    [{ value: "A" }, { value: "B", rowSpan: 0 }, { value: "C" }],
+    [{ value: "D", rowSpan: 2 }, { value: "E" }],
+    [{ value: "F" }]
+  ]);
+  assert.deepEqual(parseHtmlTable("table", parser), [["A", "B", "C"], ["D", "", "E"], ["", "", "F"]]);
+});
 
 test("Excel TSV retains quoted tabs, doubled quotes and CRLF line breaks", () => {
   const input = '产品\t备注\r\nA\t"多行\r\n含\t制表符和""引号"""\r\n';

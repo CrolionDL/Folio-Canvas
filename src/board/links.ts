@@ -2,6 +2,10 @@ import { Notice } from "obsidian";
 import { t } from "../i18n/index.ts";
 import { attachmentName, measureMedia } from "../media/attachments.ts";
 import { readLink } from "../media/link-preview.ts";
+import type { HistoryUpdate } from "../core/document.ts";
+import { layoutColumns } from "../layout/columns.ts";
+import { fitGroups } from "../layout/groups.ts";
+import type { BoardItem } from "../types/card.ts";
 import type { LinkPreview, Point } from "../types/canvas.ts";
 import type { Board } from "./board.ts";
 import { snapSize } from "./grid.ts";
@@ -15,17 +19,54 @@ export function addLink(board: Board, url: string, at?: Point) {
   return id;
 }
 
+export function cancelPreview(item: BoardItem) {
+  item.previewRequest?.resume?.();
+  delete item.previewRequest;
+  item.el.classList.remove("is-link-loading");
+}
+
+type Size = { width: number, height: number };
+
+/** Apply the preview to each step's own position, size and neighbours, never a saved copy of the card. */
+function previewUpdate(id: string, preview: LinkPreview, since: number, initial: Size, size?: Size): HistoryUpdate {
+  return {
+    key: "preview:" + id,
+    since,
+    apply(draft, before) {
+      if (!draft.nodes || !before.nodes) return;
+      const node = draft.nodes.find(n => n.id === id);
+      if (node?.type !== "link" || node.url !== preview.url) return;
+      const grow = size && !node.folio?.preview && node.width === initial.width && node.height === initial.height;
+      node.folio = { ...node.folio, preview };
+      if (!grow) return;
+      node.x = Math.round(node.x + (node.width - size.width) / 2);
+      node.y = Math.round(node.y + (node.height - size.height) / 2);
+      Object.assign(node, size);
+      fitGroups(before.nodes, draft.nodes, layoutColumns(before.nodes, draft.nodes, new Set([id])));
+    },
+  };
+}
+
 /**
  * Reads the card's page and stores its title, summary and cover (as an attachment) on the card.
  * `asked`: the user chose to, so it is an undo step of its own; else it joins the step that set the address.
  */
 export async function loadPreview(board: Board, id: string, asked = false) {
-  const url = board.nodes.find(n => n.id === id)?.url;
-  if (!url) return;
-  // The card may be gone, or point elsewhere, by the time the page answers.
-  const current = () => board.life.signal.aborted ? undefined : board.nodes.find(n => n.id === id && n.url === url);
-  const loading = (on: boolean) => board.items.get(id)?.el.classList.toggle("is-link-loading", on);
-  loading(true);
+  const item = board.items.get(id);
+  if (!item || item.node.type !== "link" || !item.node.url || board.life.signal.aborted) return;
+  const { url, width, height } = item.node;
+  const { doc } = board.session;
+  const since = doc.position;
+  if (item.previewRequest) cancelPreview(item);
+  const request: NonNullable<BoardItem["previewRequest"]> = {};
+  item.previewRequest = request;
+  item.el.classList.add("is-link-loading");
+  const current = () => !board.life.signal.aborted && board.session.doc === doc && item.previewRequest === request
+    && item.node.url === url && (asked || doc.position >= since);
+  // Resolving on editor close resumes after the synchronous URL commit or cancellation.
+  const waitForEditor = async () => {
+    while (current() && item.ctrl?.isEditing()) await new Promise<void>(resolve => { request.resume = resolve; });
+  };
   try {
     const found = await readLink(url);
     if (!current()) return;
@@ -41,28 +82,27 @@ export async function loadPreview(board: Board, id: string, asked = false) {
       if (!current()) return;
       if (size?.width && size.height) {
         const path = await fileManager.getAvailablePathForAttachment(attachmentName(found.cover), board.session.file.path);
+        await waitForEditor();
+        if (!current()) return;
         preview.cover = (await vault.createBinary(path, data))?.path || path;
         ratio = Math.min(.75, Math.max(.4, size.height / size.width));
       }
     }
-    const node = current();
-    if (!node) return;
+    await waitForEditor();
+    if (!current()) return;
     if (!preview.title && !preview.description && !preview.cover) throw Error("No preview");
-    // A first preview makes room for itself, about the card's middle; later the size is the user's.
     const start = board.prefs.cardDefaults?.link?.initial;
-    const box = { x: node.x, y: node.y, width: node.width, height: node.height };
-    if (!node.folio?.preview && !start?.width && !start?.height) {
-      const width = Math.max(node.width, WIDTH);
-      Object.assign(box, snapSize(board, node, { width, height: Math.max(node.height, Math.round(width * ratio) + WORDS) }));
-      box.x = Math.round(node.x + (node.width - box.width) / 2);
-      box.y = Math.round(node.y + (node.height - box.height) / 2);
-    }
-    board.patch(id, { ...box, folio: { ...node.folio, preview } }, { history: asked, layout: true, groups: true, redraw: true });
+    const targetWidth = Math.max(width, WIDTH);
+    const size = start?.width || start?.height ? undefined : snapSize(board, item.node, {
+      width: targetWidth, height: Math.max(height, Math.round(targetWidth * ratio) + WORDS),
+    });
+    const update = previewUpdate(id, preview, since, { width, height }, size);
+    board.commit(draft => update.apply(draft, board.data), asked ? {} : { amend: update });
   } catch (error) {
     console.warn("Folio Canvas link preview", error);
     if (current()) new Notice(t("board.previewFailed"));
   } finally {
-    loading(false);
+    if (item.previewRequest === request) cancelPreview(item);
   }
 }
 

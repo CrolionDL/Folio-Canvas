@@ -32,6 +32,47 @@ test("a single text edit changes only its literal; undo and redo recover the exa
   doc.history(true);
   assert.equal(doc.source, expected);
 });
+test("snapshot amendments survive undo, redo and editor growth while respecting the starting step", () => {
+  const doc = new CanvasDocument(raw);
+  doc.edit(d => { d.nodes[1].x = 10; });
+  const since = doc.position;
+  const base = doc.source;
+  const amend = label => {
+    const apply = d => { d.nodes[0].label = label; };
+    doc.edit(apply, { amend: { key: "group", since, apply } });
+  };
+  doc.edit(d => { d.nodes[1].height = 200; }, { history: false });
+  amend("ready");
+  doc.edit(d => { d.nodes[1].text = "new"; }, { base });
+  doc.history();
+  assert.equal(doc.source, base.replace("项目资料", "ready"));
+  amend("second");
+  amend("latest");
+  doc.history();
+  assert.equal(doc.source, raw);
+  doc.history(true);
+  assert.equal(doc.source, base.replace("项目资料", "latest"));
+  doc.history(true);
+  assert.deepEqual([doc.data.nodes[0].label, doc.data.nodes[1].text, doc.data.nodes[1].height], ["latest", "new", 200]);
+  doc.history();
+  doc.edit(d => { d.nodes[1].height = 130; }, { history: false });
+  assert.equal(doc.history(true), false, "ordinary quiet edits still start a branch");
+});
+
+test("a late update respects its boundary after history reaches the 80-step limit", () => {
+  const doc = new CanvasDocument(raw);
+  for (let x = 1; x <= 82; x++) doc.edit(d => { d.nodes[1].x = x; });
+  const since = doc.position;
+  doc.edit(d => { d.nodes[1].x = 83; });
+  const apply = d => { d.nodes[0].label = "late"; };
+  doc.edit(apply, { amend: { key: "group", since, apply } });
+  assert.equal(doc.undoStack.length, 80);
+  doc.history();
+  assert.equal(doc.data.nodes[0].label, "late");
+  doc.history();
+  assert.equal(doc.data.nodes[0].label, "项目资料");
+});
+
 test("insertion, node order change and edge update retain original opaque object bytes", () => {
   const doc = new CanvasDocument(raw);
   doc.edit((d) => {

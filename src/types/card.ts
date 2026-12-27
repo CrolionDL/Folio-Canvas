@@ -1,4 +1,5 @@
 import type { App, TFile } from "obsidian";
+import type { EditOptions } from "../core/document.ts";
 import type { CanvasNode, CalendarNote, FolioNodeData } from "./canvas.ts";
 
 export interface CardUiState {
@@ -35,10 +36,7 @@ export interface CardUi {
 
 // ---- Board and card wiring (shared by the board and card controllers) ----
 
-export interface PatchOptions {
-  base?: string;
-  /** false: fold the change into the current undo step instead of adding one. */
-  history?: boolean;
+export interface PatchOptions extends EditOptions {
   /** Re-run container layout after the change. */
   layout?: boolean;
   /** A folio field to copy onto every text card of the patched container. */
@@ -138,6 +136,7 @@ export type CardController = ReturnType<typeof import("../cards/render.ts").rend
 /** One rendered node on the board. */
 export interface BoardItem {
   el: HTMLDivElement;
+  previewRequest?: { resume?: () => void };
   body: HTMLDivElement;
   node: CanvasNode;
   ctrl: CardController | null;

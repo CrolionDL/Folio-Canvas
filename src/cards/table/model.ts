@@ -97,6 +97,29 @@ function readHtmlCell(element: Node): string {
   return Array.from(element.childNodes, readHtmlCell).join("");
 }
 
+/** Both note and card paste place a merged cell at its top left and reserve the covered slots. */
+export function htmlTableGrid(table: HTMLTableElement, read: (cell: HTMLTableCellElement, row: number, col: number) => string) {
+  const rows = Array.from(table.rows);
+  const grid: string[][] = rows.map(() => []);
+  let end = 0;
+  rows.forEach((row, top) => {
+    // A rowspan, including rowspan=0 (all remaining rows), ends at its row group.
+    if (top === end) {
+      while (end < rows.length && rows[end].parentElement === row.parentElement) end++;
+    }
+    let col = 0;
+    for (const cell of row.cells) {
+      while (grid[top][col] !== undefined) col++;
+      const bottom = cell.rowSpan === 0 ? end : Math.min(end, top + cell.rowSpan);
+      for (let r = top; r < bottom; r++)
+        for (let c = col; c < col + cell.colSpan; c++) grid[r][c] = "";
+      grid[top][col] = read(cell, top, col);
+      col += cell.colSpan;
+    }
+  });
+  return trimGrid(grid.map(row => Array.from(row, text => text ?? "")));
+}
+
 function parseHtmlTable(html: string, parser?: DOMParser) {
   const domParser = parser || (typeof DOMParser === "function" ? new DOMParser() : null);
   if (!html || !domParser) return [];
@@ -105,15 +128,7 @@ function parseHtmlTable(html: string, parser?: DOMParser) {
   const table = doc.querySelector("table");
   if (!table) return [];
 
-  const rows = Array.from(table.rows, row => {
-    const values: string[] = [];
-    for (const cell of row.cells) {
-      values.push(readHtmlCell(cell).replace(/\u00a0/g, " "));
-      for (let offset = 1; offset < cell.colSpan; offset++) values.push("");
-    }
-    return values;
-  });
-  return trimGrid(rows);
+  return htmlTableGrid(table, cell => readHtmlCell(cell).replace(/\u00a0/g, " "));
 }
 
 function isMultipleCells(grid: string[][]) {

@@ -1,5 +1,5 @@
 import { htmlToMarkdown, type Editor } from "obsidian";
-import { trimGrid } from "../cards/table/model.ts";
+import { htmlTableGrid } from "../cards/table/model.ts";
 
 /** Cell content a Markdown table cannot hold on one line, or that Obsidian saves as an attachment. */
 const RICH = "table, img, svg, video, audio, iframe, ul, ol, pre, blockquote, h1, h2, h3, h4, h5, h6";
@@ -31,23 +31,11 @@ export function sheetMarkdown(html: string): string | null {
   // Part of a longer passage, such as a web page.
   if (body.textContent?.trim() || body.querySelector(RICH)) return null;
 
-  const rows = Array.from(table.rows);
-  const cells: string[][] = rows.map(() => []);
   const align: string[] = [];
-  rows.forEach((row, top) => {
-    let col = 0;
-    for (const cell of Array.from(row.cells)) {
-      while (cells[top][col] !== undefined) col++;
-      const bottom = cell.rowSpan ? Math.min(rows.length, top + cell.rowSpan) : rows.length;
-      for (let r = top; r < bottom; r++)
-        for (let c = col; c < col + cell.colSpan; c++) cells[r][c] = "";
-      cells[top][col] = cellText(cell);
-      if (!top) align[col] = ALIGN[(cell.getAttribute("align") ?? "").toLowerCase()];
-      col += cell.colSpan;
-    }
+  const grid = htmlTableGrid(table, (cell, row, col) => {
+    if (!row) align[col] = ALIGN[(cell.getAttribute("align") ?? "").toLowerCase()];
+    return cellText(cell);
   });
-  // Rows can have gaps where a merged cell above reaches further right.
-  const grid = trimGrid(cells.map(row => Array.from(row, text => text ?? "")));
   if (!grid.length || (grid.length === 1 && grid[0].length === 1)) return null;
   const line = (row: string[]) => "| " + row.join(" | ") + " |";
   return [line(grid[0]), line(grid[0].map((_, col) => align[col] ?? "---")), ...grid.slice(1).map(line)].join("\n");

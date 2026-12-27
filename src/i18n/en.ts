@@ -431,6 +431,7 @@ export const en = {
   "board.selectStartCard": "Select start card",
   "board.continueDrawing": "Continue drawing on this card · Esc to exit",
   "board.copyFailed": "Couldn’t write to the clipboard. Use your system copy shortcut.",
+  "board.cutChanged": "The original changed or is being edited. Copied without cutting.",
   "board.clipboardError": "Couldn’t write to the clipboard.",
   "board.fileExplorerIsDisabled": "File explorer is disabled.",
   "board.dots": "Dots",

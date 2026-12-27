@@ -3932,6 +3932,170 @@ async function exerciseBoard() {
     near(nodes().at(-1), at, "the sticky note is not at the click");
   });
 
+  await scenario("menu cut removes only the cards copied, preserving a later card or line selection", async () => {
+    const { board, session } = mount({
+      nodes: ["a", "b", "c", "d"].map((id, i) => note(id, 200 * i, 0, id)),
+      edges: [{ id: "ab", fromNode: "a", toNode: "b" }, { id: "cd", fromNode: "c", toNode: "d" }]
+    });
+    let written, finish, fail;
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: packet => new Promise((resolve, reject) => { written = JSON.parse(packet); finish = resolve; fail = reject; })
+    } });
+    const before = session.doc.source, count = notices.length;
+    try {
+      board.select(["a"]);
+      let cut = board.menuCopy(true);
+      board.select(["b"]);
+      finish(); await cut;
+      equal([written.nodes.map(n => n.id), board.nodes.map(n => n.id), selectedIds()], [["a"], ["b", "c", "d"], ["b"]], "cut followed the selection");
+      board.history();
+      equal(session.doc.source, before, "undo did not restore the cut with its line");
+      board.select(["a", "b"]);
+      cut = board.menuCopy(true);
+      board.select([], "cd");
+      finish(); await cut;
+      equal([written.edges.map(e => e.id), board.nodes.map(n => n.id), [...board.pickedEdges]], [["ab"], ["c", "d"], ["cd"]], "multi-cut affected another line");
+      board.history();
+      board.select(["a"]);
+      cut = board.menuCopy(true);
+      fail(Error("clipboard busy")); await cut;
+      equal(session.doc.source, before, "failed copy deleted a card");
+      cut = board.menuCopy(true);
+      board.patch("a", { text: "changed" });
+      finish(); await cut;
+      equal([findNode("a")?.text, notices.length - count], ["changed", 2], "a changed source was cut or silently skipped");
+      cut = board.menuCopy(true);
+      board.commit(d => { d.edges.push({ id: "ac", fromNode: "a", toNode: "c" }); });
+      finish(); await cut;
+      check(findNode("a") && board.data.edges.some(e => e.id === "ac"), "an intervening connection was deleted");
+      cut = board.menuCopy(true);
+      board.destroy();
+      finish(); await cut;
+      equal(findNode("a")?.text, "changed", "a closed board committed a cut");
+    } finally {
+      notices.splice(count);
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else delete navigator.clipboard;
+    }
+  });
+
+  for (const target of ["canvas", "table"]) await scenario("merged clipboard cells keep their columns in a " + target, async () => {
+    const { board, stage, session, scheduled, getDisk } = mount({ nodes: [], edges: [] });
+    if (target === "table") board.add("table");
+    const before = session.doc.source;
+    const html = "<table><tbody><tr><td>A</td><td>B</td><td>C</td></tr><tr><td rowspan=2 colspan=2>D</td><td>E</td></tr><tr><td>F</td></tr></tbody></table>";
+    const grid = [["A", "B", "C"], ["D", "", "E"], ["", "", "F"]];
+    equal(window.folioModules.sheetPaste.sheetMarkdown(html), "| A | B | C |\n| --- | --- | --- |\n| D |  | E |\n|  |  | F |", "note paste");
+    check(clipboard("paste", { "text/html": html, "text/plain": "wrong\tdata" }, stage).handled, "paste missed");
+    await Promise.all(scheduled);
+    const { nodes } = JSON.parse(getDisk());
+    equal(nodes.length, 1, "unexpected new table");
+    equal(parseMarkdownTable(nodes[0].text).grid, grid, "a merged column shifted");
+    board.history();
+    equal(session.doc.source, before, "one undo did not restore the original table");
+  });
+
+  await scenario("row spans including zero stop at a table section boundary", () => {
+    const html = "<table><tbody><tr><td rowspan=0>A</td><td rowspan=8>B</td><td>C</td></tr><tr><td>D</td></tr></tbody><tbody><tr><td>E</td><td>F</td><td>G</td></tr></tbody></table>";
+    const expected = [["A", "B", "C"], ["", "", "D"], ["E", "F", "G"]];
+    equal(window.folioRequire("./table").parseHtmlTable(html), expected, "table section shift");
+    equal(parseMarkdownTable(window.folioModules.sheetPaste.sheetMarkdown(html)).grid, expected, "note section shift");
+  });
+
+  function delayedPages() {
+    const { net } = window.obsidianShim, respond = net.respond;
+    const pages = [];
+    net.respond = () => new Promise(resolve => pages.push(title => resolve({
+      status: 200, headers: { "content-type": "text/html" }, arrayBuffer: new TextEncoder().encode("<title>" + title + "</title>").buffer
+    })));
+    return { pages, restore: () => { net.respond = respond; } };
+  }
+
+  for (const save of [true, false]) await scenario("a pending link preview waits for URL " + (save ? "submission" : "cancellation"), async () => {
+    const { board } = mount({ nodes: [], edges: [] });
+    const { pages, restore } = delayedPages();
+    const url = "https://example.test/book";
+    try {
+      const id = window.folioRequire("./links").addLink(board, url);
+      board.items.get(id).ctrl.edit();
+      const input = frame(id).querySelector("input.folio-card-editor");
+      input.value = url + "/new";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      pages[0]("old"); await tick();
+      check(document.activeElement === input && input.isConnected && input.value === url + "/new", "the page destroyed the draft");
+      key(save ? "Enter" : "Escape", {}, input);
+      await tick();
+      if (save) {
+        equal([findNode(id).url, findNode(id).folio?.preview], [url + "/new", undefined], "old result reached new URL");
+        pages[1]("new"); await tick();
+      }
+      equal(findNode(id).folio?.preview?.title, save ? "new" : "old", "wrong preview after editing");
+    } finally { restore(); }
+  });
+
+  await scenario("the last requested preview wins and respects a manual resize", async () => {
+    const { board } = mount({ nodes: [], edges: [] });
+    const { pages, restore } = delayedPages();
+    const { addLink, loadPreview } = window.folioRequire("./links");
+    try {
+      const id = addLink(board, "https://example.test/page");
+      const next = loadPreview(board, id, true);
+      board.patch(id, { width: 190, height: 100, x: 125, y: 100 });
+      pages[1]("new"); await next;
+      pages[0]("old"); await tick();
+      const n = findNode(id);
+      equal([n.folio.preview.title, n.width, n.height, n.x, n.y], ["new", 190, 100, 125, 100], "a stale request or automatic sizing won");
+      board.history();
+      equal(findNode(id).folio?.preview, undefined, "manual refresh was not one step");
+      const earlier = loadPreview(board, id, true), later = loadPreview(board, id, true);
+      pages[2]("early"); await earlier;
+      check(frame(id).classList.contains("is-link-loading"), "earlier request hid pending one");
+      board.select([id]); board.remove(); board.history();
+      pages[3]("late"); await later;
+      equal(findNode(id).folio?.preview, undefined, "an obsolete request changed the restored card");
+    } finally { restore(); }
+  });
+
+  for (const undoFirst of [true, false]) await scenario("a preview arriving " + (undoFirst ? "after" : "before") + " undo follows its link through history", async () => {
+    const { board, session } = mount({ nodes: [], edges: [] });
+    const { pages, restore } = delayedPages();
+    try {
+      const id = window.folioRequire("./links").addLink(board, "https://example.test/link");
+      const other = board.add("sticky");
+      if (undoFirst) board.history();
+      pages[0]("kept"); await tick();
+      if (!undoFirst) board.history();
+      const state = () => [findNode(id)?.folio?.preview?.title, findNode(id)?.width, !!findNode(other), session.doc.redoStack.length];
+      equal(state(), ["kept", 320, false, 1], "an independent step swallowed the preview or redo");
+      board.history();
+      equal(board.nodes.length, 0, "undo addition left the link");
+      board.history(true); board.history(true);
+      equal(state(), ["kept", 320, true, 0], "redo lost preview or other card");
+      board.history(); board.add("note");
+      equal(session.doc.redoStack.length, 0, "new content did not start a branch");
+    } finally { restore(); }
+  });
+
+  await scenario("calendar navigation preserves redo without replaying calendar content", async () => {
+    const { board, session, host } = mount({ nodes: [], edges: [] });
+    const id = board.add("calendar");
+    board.patch(id, { folio: { ...findNode(id).folio, title: "Revised" } }, { redraw: true });
+    const other = board.add("sticky");
+    board.history(); board.select([id]);
+    host.querySelectorAll(".folio-cal-btn")[2].click();
+    const anchor = findNode(id).folio.anchor;
+    check(anchor && session.doc.redoStack.length === 1, "navigation cleared redo");
+    board.history(true);
+    check(findNode(other) && findNode(id).folio.anchor === anchor, "redo lost the current month");
+    board.history(); board.history();
+    check(findNode(id).folio.title !== "Revised" && findNode(id).folio.anchor === anchor, "undo mixed calendar content with navigation");
+    board.select([id]);
+    host.querySelectorAll(".folio-cal-btn")[1].click();
+    board.history(true);
+    equal([findNode(id).folio.title, findNode(id).folio.anchor], ["Revised", undefined], "today was not preserved");
+  });
+
   await scenario("a new web link reads its page into a preview card", async () => {
     const { board, session, saved, host } = mount({ nodes: [], edges: [] });
     const { net, notices } = window.obsidianShim;

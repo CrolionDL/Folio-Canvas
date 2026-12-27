@@ -57,7 +57,7 @@ async function exercise(expectedVault, widgets, scoped) {
     check(button, "missing choice " + text);
     button.click();
   }
-  const panel = v => v.containerEl.ownerDocument.querySelector(".folio-card-popover");
+  const panel = v => v.contentEl.querySelector(".folio-card-popover");
   const frame = (v,id) => v.contentEl.querySelector('.fc-frame[data-id="' + id + '"]');
   function checkIcons(v,labels) {
     for(const label of labels) {
@@ -170,7 +170,8 @@ async function exercise(expectedVault, widgets, scoped) {
       const drawing = frame(v,"n").querySelector(".folio-card-frame rect");
       const screenWidth = Number.parseFloat(getComputedStyle(drawing).strokeWidth) * v.board.camera.z;
       check(drawing.hasAttribute("stroke-dasharray") && Math.abs(screenWidth - 1) < .01,"non-scaling dashed border");
-      tool(v,"卡片颜色"); choice(panel(v),"石墨灰");
+      tool(v,"卡片颜色"); choice(panel(v).querySelector(".folio-ribbon-tabs"),"经典");
+      choice(panel(v).querySelector(".folio-ribbon-strip"),"石墨灰");
       check(v.board.nodes[0].color.toLowerCase()==="#595959","graphite token");
       tool(v,"字体与文字颜色");
       const font = panel(v).querySelector('[data-appearance-field="fontFamily"]');
@@ -389,8 +390,9 @@ async function exercise(expectedVault, widgets, scoped) {
       v.board.items.get("t").ctrl.edit();await pause(150);
       const live=frame(v,"t").querySelector(".folio-live-editor .is-live-preview");check(live,"live preview editor did not open");
       const content=live.querySelector(".cm-content");content.focus();
-      document.execCommand("insertText",false,"/");await pause(100);
-      check(document.querySelector(".folio-slash-menu"),"slash menu did not open in the live editor");
+      // Narrow the menu so a resting pointer cannot select a different block before Enter.
+      document.execCommand("insertText",false,"/h1");await pause(100);
+      check(v.contentEl.querySelector('.folio-slash-menu [aria-label="一级标题"]'),"heading command did not open in the live editor");
       content.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));await pause(100);
       document.execCommand("insertText",false,"实时标题");await pause(150);
       const heading = () => live.querySelector(".HyperMD-header-1, .cm-header-1");

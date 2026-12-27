@@ -31,7 +31,7 @@ import {
   type ActiveEditor, type EditOptions, type EditorInput, type SaveEdit, AUTHORING, authoringShortcut,
   editorSubmissions, markdownEdit, SLASH_COMMANDS, textCaret,
 } from "./authoring.ts";
-import { addDays, calendarPatch, calendarTasks, isISO, setTaskDate, taskDatePattern, taskLines, tasksOf, todayISO, toggleTaskLine } from "./calendar/model.ts";
+import { addDays, calendarPatch, calendarTasks, calendarViewUpdate, isISO, setTaskDate, taskDatePattern, taskLines, tasksOf, todayISO, toggleTaskLine } from "./calendar/model.ts";
 import { renderCalendar } from "./calendar/view.ts";
 import { markdown, navigateFile, renderFile, renderGroup, renderLink, renderText } from "./content.ts";
 import { renderDrawing, restyleStrokes, strokeLook, strokesAt } from "./drawing.ts";
@@ -1626,7 +1626,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       view: (fn) => {
         const fields = calendarPatch(node, fn);
         node = { ...node, ...fields };
-        inputContext.patch(fields, { history: false });
+        inputContext.patch(fields, { history: false, amend: calendarViewUpdate(node.id, fields.folio) });
         redraw();
         ctx.onToolsChange?.();
       },

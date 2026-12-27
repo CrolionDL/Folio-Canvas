@@ -215,6 +215,23 @@ function exerciseTable() {
     mount();
     passed.push("TSV/HTML copy and one-step undo for expanded paste");
 
+    choose(1, 1);
+    const merged = clipboard(shell(), "paste", "wrong\tcontent",
+      "<table><tr><td rowspan=2>North<br>East</td><td>10</td></tr><tr><td>20</td></tr></table>");
+    check(merged.handled, "merged HTML range was not handled");
+    const expected = [["Line A\nLine B", "A longer column heading", "Units"], ["A", "North\nEast", "10"], ["B", "", "20"]];
+    equal(grid(), expected, "a merge moved values or changed the surrounding cells");
+    const reopened = new CanvasDocument(canvas.source);
+    equal(parseMarkdownTable(reopened.data.nodes[0].text).grid, expected, "reopen shifted a merged value");
+    const back = clipboard(shell(), "copy");
+    equal(back.data.getData("text/plain"), '"North\nEast"\t10\r\n\t20', "merged range TSV");
+    equal(window.folioModules.model.parseHtmlTable(back.data.getData("text/html")), [["North\nEast", "10"], ["", "20"]], "merged range HTML");
+    check(canvas.history() && canvas.source === beforePaste, "merged paste did not undo in one step");
+    control.dispose();
+    node = { ...canvas.data.nodes[0] };
+    mount();
+    passed.push("merged HTML range in the middle of an existing table survives reopen and copying");
+
     menu(ui("全选", "Select all"));
     const replace = clipboard(shell(), "paste", "wrong\tcontent",
       "<table><tr><th>New</th><th>Value</th></tr><tr><td>Item</td><td>5</td></tr></table>");

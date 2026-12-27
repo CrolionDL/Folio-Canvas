@@ -10,6 +10,7 @@ import { type ShapeGeometry as Route, routeEdges } from "../layout/routing.ts";
 import { isVaultFile, fitSize, measureMedia, mediaKind } from "../media/attachments.ts";
 import type { Box, CardData, TextKind, CanvasData, CanvasEdge, CanvasNode, Flip, Point, Rect } from "../types/canvas.ts";
 import type { PatchOptions, PointerLike, ToolCommand } from "../types/card.ts";
+import type { EditOptions } from "../core/document.ts";
 import type { ViewDocument } from "../types/host.ts";
 import type { Preferences } from "../types/preferences.ts";
 import * as arrangement from "./arrangement.ts";
@@ -766,7 +767,7 @@ class Board {
       y: (e.clientY - r.top - c.y) / c.z,
     };
   }
-  commit(fn: (data:CanvasData)=>void|boolean, options: {history?:boolean,base?:string} = {}, keep?: string) {
+  commit(fn: (data:CanvasData)=>void|boolean, options: EditOptions = {}, keep?: string) {
     const before = this.data;
     const changed = this.session.doc.edit(draft => fn(draft) === false ? false : sizing.settleJoinedMaps(before, draft), options);
     if (changed) {
@@ -779,7 +780,7 @@ class Board {
  * Existing-node edits must not materialize a missing list on a legacy canvas.
    * Insertions and free-end lines use commit directly.
  */
-  commitNodes(fn: (data:CanvasWithNodes)=>void|boolean, options?: {history?:boolean,base?:string}, keep?: string) {
+  commitNodes(fn: (data:CanvasWithNodes)=>void|boolean, options?: EditOptions, keep?: string) {
     return this.commit(draft => hasNodeList(draft) ? fn(draft) : false, options, keep);
   }
   columnTextMembers(id: string) {
@@ -963,6 +964,7 @@ class Board {
       item.el.classList.toggle("fc-column-frame", n.type === "group" && n.folio?.kind === "column");
       item.el.classList.toggle("fc-mindmap-frame", n.folio?.kind === "mindmap");
       item.el.style.removeProperty("translate");
+      if (item.previewRequest && (n.type !== "link" || item.node.url !== n.url)) links.cancelPreview(item);
       for (const k of Object.keys(item.node))
         if (!(k in n)) delete item.node[k];
       Object.assign(item.node, n);
@@ -1072,7 +1074,10 @@ class Board {
             this.select([id]);
             this.center(target.x + target.width / 2, target.y + target.height / 2);
           },
-          onEdit: () => this.renderContext(),
+          onEdit: editing => {
+            this.renderContext();
+            if (!editing) item.previewRequest?.resume?.();
+          },
           onToolsChange: () => this.renderContext(),
           startCrop: () => this.startCrop(n.id),
           keepDrawing: () => this.keepDrawing(n.id),
@@ -1096,6 +1101,7 @@ class Board {
     }
     for (const [id, item] of this.items)
       if (!alive.has(id)) {
+        if (item.previewRequest) links.cancelPreview(item);
         item.ctrl?.dispose?.();
         item.el.remove();
         this.items.delete(id);
@@ -1754,14 +1760,27 @@ class Board {
   /** Cards on the clipboard as the canvas copies them, so a paste anywhere brings them back. */
   async menuCopy(cut: boolean) {
     if (!this.selected.size) return;
-    const packet = this.session.doc.fragment(cut ? this.selected : this.expanded(this.selected));
+    const { doc } = this.session;
+    const ids = cut ? new Set(this.selected) : this.expanded(this.selected);
+    const packet = doc.fragment(ids);
+    const originals = cut ? [...ids].map(id => this.items.get(id)) : [];
+    // Incident lines going outside the selection are deleted too, but are not part of the packet.
+    const outside = () => JSON.stringify(allEdges(doc.data).filter(e => ids.has(e.fromNode) !== ids.has(e.toNode)));
+    const connections = cut ? outside() : "";
     try {
       await this.dom.defaultView.navigator.clipboard.writeText(packet);
     } catch {
       new Notice(t("board.copyFailed"));
       return;
     }
-    if (cut && !this.life.signal.aborted) this.remove();
+    if (!cut || this.life.signal.aborted || this.session.doc !== doc) return;
+    // The clipboard may have waited for permission. Never cut a later selection or an edited original.
+    if (doc.issue || doc.fragment(ids) !== packet || outside() !== connections ||
+        originals.some(item => !item || this.items.get(item.node.id) !== item || item.ctrl?.isEditing())) {
+      new Notice(t("board.cutChanged"));
+      return;
+    }
+    this.commit(d => this.deleteObjects(d, ids));
   }
   plainTextOf(nodes: CanvasNode[]) {
     return menus.plainTextOf(nodes);
@@ -1926,7 +1945,10 @@ class Board {
     this.themeObs.disconnect();
     clearCanvasTheme(this.host);
     this.map.destroy();
-    for (const v of this.items.values()) v.ctrl?.dispose?.();
+    for (const v of this.items.values()) {
+      if (v.previewRequest) links.cancelPreview(v);
+      v.ctrl?.dispose?.();
+    }
     this.items.clear();
     this.host.replaceChildren();
   }
