@@ -63,7 +63,7 @@ class FolioSettingTab extends PluginSettingTab {
     const cardKinds = [["note", t("settings.note")], ["text", t("settings.text")], ["sticky", t("settings.stickyNote")], ["callout", t("settings.callout")], ["checklist", t("settings.checklist")]];
 
     const tabs = { general: t("settings.general"), cards: t("settings.cards"), canvas: t("settings.canvas"),
-      tools: t("settings.toolbar"), keys: t("settings.hotkeys"), about: t("settings.about") };
+      tools: t("settings.toolbar"), keys: t("settings.hotkeys"), advanced: t("settings.advanced"), about: t("settings.about") };
     const page = (id: keyof typeof tabs) => ({ type: "group" as const, cls: "fc-page-" + id });
     let refreshPreview: (() => void) | undefined;
     let redrawSize: (() => void) | undefined;
@@ -359,6 +359,20 @@ class FolioSettingTab extends PluginSettingTab {
         },
       }] },
       ...this.shortcutGroups(lead),
+      {
+        ...page("advanced"),
+        heading: t("settings.notes"),
+        items: [
+          {
+            name: t("settings.sheetPaste"),
+            desc: t("settings.sheetPasteHelp"),
+            aliases: ["Excel", "WPS"],
+            render: (setting: Setting) => {
+              setting.addToggle((toggle) => toggle.setValue(prefs().sheetPaste).onChange(set("sheetPaste")));
+            },
+          },
+        ],
+      },
       { ...page("about"), heading: this.plugin.manifest.name, items: [{
         name: t("settings.about"), aliases: [t("settings.version"), t("settings.author")],
         render: (setting: Setting) => { setting.settingEl.addClass("fc-wide"); this.about(setting.controlEl); },

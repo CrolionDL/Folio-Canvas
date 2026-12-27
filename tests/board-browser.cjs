@@ -38,7 +38,15 @@ function shimObsidian() {
   // The network: nothing is found unless a test answers through `net.respond`.
   const net = { respond: () => ({ status: 404, headers: {}, arrayBuffer: new ArrayBuffer(0) }) };
   const requestUrl = async request => net.respond(request);
-  return { net, requestUrl, PluginSettingTab, getLanguage: () => document.documentElement.lang, FileView: class {}, Menu, Notice, notices, Platform, TFile: class {}, Modal: class {}, FuzzySuggestModal: class {} };
+  // Only the conversions a table cell needs.
+  const htmlToMarkdown = html => {
+    const { body } = new DOMParser().parseFromString(html, "text/html");
+    for (const br of body.querySelectorAll("br")) br.replaceWith("  \n");
+    for (const b of body.querySelectorAll("b")) b.replaceWith("**" + b.textContent + "**");
+    for (const a of body.querySelectorAll("a")) a.replaceWith("[" + a.textContent + "](" + a.getAttribute("href") + ")");
+    return body.textContent;
+  };
+  return { htmlToMarkdown, net, requestUrl, PluginSettingTab, getLanguage: () => document.documentElement.lang, FileView: class {}, Menu, Notice, notices, Platform, TFile: class {}, Modal: class {}, FuzzySuggestModal: class {} };
 }
 
 async function exerciseBoard() {
@@ -6059,6 +6067,81 @@ async function exerciseBoard() {
     equal(merged.session.doc.data.edges.map(edge => edge.fromNode + edge.folio.fromTopic + edge.folio.toTopic).join(), "mapba1,mapqp1", "a merge lost joins");
   });
 
+  await scenario("spreadsheet cells paste into a note as one table with their first row as the header", () => {
+    const { sheetMarkdown, pasteSheet } = window.folioModules.sheetPaste;
+    // As Excel writes it: a column list, line breaks between tags and no header cells.
+    const sheet = rows => '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><style>\x3c!--td{color:red}--></style></head><body>\r\n'
+      + '<table border=0 width=174>\r\n<!--StartFragment-->\r\n <col width=87 span=2>\r\n'
+      + rows.map(row => " <tr height=21>\r\n" + row.map(cell => "  " + (cell.startsWith("<td") ? cell : "<td class=xl65>" + cell) + "</td>\r\n").join("") + " </tr>\r\n").join("")
+      + "<!--EndFragment-->\r\n</table>\r\n</body></html>";
+    const plain = sheet([["Name", "Qty"], ["Apple", "1"], ["Pear", "2"]]);
+    const table = "| Name | Qty |\n| --- | --- |\n| Apple | 1 |\n| Pear | 2 |";
+    equal(sheetMarkdown(plain), table, "plain cells");
+    equal(sheetMarkdown(sheet([["A", "<td align=right>B"], ["", "&nbsp;"], ["x|y", "one<br>\r\n    two"], ["long\r\n  text", '<a href="https://example.test">link</a> <b>bold</b>'], ["", ""]])),
+      "| A | B |\n| --- | --: |\n|  |  |\n| x\\|y | one<br>two |\n| long text | [link](https://example.test) **bold** |", "cell content");
+    equal(sheetMarkdown(sheet([["<td colspan=2>Title", "C"], ["<td rowspan=2>m", "1", "2"], ["3", "4"]])),
+      "| Title |  | C |\n| --- | --- | --- |\n| m | 1 | 2 |\n|  | 3 | 4 |", "merged cells moved their neighbours");
+    for (const [html, reason] of [
+      [sheet([["one"]]), "a single cell"], ["<p>text</p>", "no table"], ["<p>Intro</p>" + plain, "text around the table"],
+      ["<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>", "a marked header"],
+      [sheet([["a", "<img src=x>"], ["b", "c"]]), "a picture"], [sheet([["", ""], ["", ""]]), "empty cells"],
+    ]) equal(sheetMarkdown(html), null, reason + " was taken from Obsidian");
+
+    const paste = (text, data, { target = document.body, ranges = 1 } = {}) => {
+      const start = text.indexOf("^"), end = text.lastIndexOf("^");
+      const doc = text.replaceAll("^", ""), stop = end > start ? end - 1 : start;
+      const at = offset => { const lines = doc.slice(0, offset).split("\n"); return { line: lines.length - 1, ch: lines.at(-1).length }; };
+      let result = doc;
+      const editor = {
+        listSelections: () => Array(ranges).fill({}), getCursor: side => at(side === "from" ? start : stop),
+        lastLine: () => doc.split("\n").length - 1, getLine: line => doc.split("\n")[line],
+        replaceSelection: value => { result = doc.slice(0, start) + value + doc.slice(stop); },
+      };
+      const clipboardData = new DataTransfer();
+      for (const [type, value] of Object.entries(data)) clipboardData.setData(type, value);
+      const event = new ClipboardEvent("paste", { clipboardData, cancelable: true });
+      Object.defineProperty(event, "target", { value: target });
+      pasteSheet(event, editor);
+      equal(event.defaultPrevented, result !== doc, "the event and the note disagree");
+      return result;
+    };
+    const html = { "text/html": plain, "text/plain": "Name\tQty" };
+    equal(paste("^", html), table, "an empty note");
+    equal(paste("a\n^\nb", html), "a\n\n" + table + "\n\nb", "lines around the table joined it");
+    equal(paste("a\n\n^\n\nb", html), "a\n\n" + table + "\n\nb", "blank lines were doubled");
+    equal(paste("ab^old^cd", html), "ab\n\n" + table + "\n\ncd", "a selection inside a line");
+    equal(paste("^", { "text/plain": "Name\tQty" }), "", "pasting without formatting was changed");
+    equal(paste("^", { ...html, "text/markdown": "x" }), "", "text copied in Obsidian was changed");
+    equal(paste("^", html, { ranges: 2 }), "", "several cursors");
+    const widget = document.createElement("div");
+    widget.className = "cm-table-widget";
+    equal(paste("^", html, { target: widget.createDiv() }), "", "the table cell being edited lost its paste");
+  });
+
+  await scenario("the Excel fix is a switch on the advanced settings page", () => {
+    const { FolioSettingTab } = window.folioModules.settings;
+    const { t } = window.folioModules.i18n;
+    const settings = { language, sheetPaste: false };
+    const tab = new FolioSettingTab({}, { manifest: { name: "Folio" }, settings, setPreference(key, value) { settings[key] = value; } });
+    const group = tab.getSettingDefinitions().find(g => g.items.some(item => item.name === t("settings.sheetPaste")));
+    equal(group.cls, "fc-page-advanced", "the switch is on another page");
+    let shown, change;
+    const toggle = { setValue(value) { shown = value; return toggle; }, onChange(run) { change = run; return toggle; } };
+    group.items[0].render({ addToggle: build => build(toggle) });
+    equal(shown, false, "the switch starts on");
+    change(true);
+    equal(settings.sheetPaste, true, "the switch did not store its value");
+    const pane = document.body.appendChild(tab.containerEl);
+    try {
+      pane.className = "fc-settings";
+      const row = pane.createDiv({ cls: group.cls });
+      for (const page of ["general", "advanced"]) {
+        pane.dataset.page = page;
+        equal(getComputedStyle(row).display === "none", page !== "advanced", "the page shows with " + page);
+      }
+    } finally { pane.remove(); }
+  });
+
   if (language === "en") await scenario("English cards, menus and panels have no Chinese UI strings", () => {
     // Synthetic English-only content makes every unexpected Chinese string a failure.
     const { board, host, stage } = mount({ nodes: [], edges: [] });
@@ -6110,7 +6193,7 @@ async function exerciseBoard() {
   result.textContent = JSON.stringify({ passed, errors });
 }
 
-const modules = bundleSources({ settings: "./plugin/settings.ts", tooltip: "./ui/tooltip.ts", cardSettings: "./plugin/card-settings.ts", toolSettings: "./plugin/tool-settings.ts", i18n: "./i18n/index.ts", board: "./board/board.ts", links: "./board/links.ts", view: "./plugin/canvas-view.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
+const modules = bundleSources({ settings: "./plugin/settings.ts", sheetPaste: "./plugin/sheet-paste.ts", tooltip: "./ui/tooltip.ts", cardSettings: "./plugin/card-settings.ts", toolSettings: "./plugin/tool-settings.ts", i18n: "./i18n/index.ts", board: "./board/board.ts", links: "./board/links.ts", view: "./plugin/canvas-view.ts", session: "./core/session.ts", table: "./cards/table/model.ts" });
 const css = ["board", "cards", "table"].map(name => fs.readFileSync(path.join(root, "src", name + ".css"), "utf8")).join("\n");
 const html = '<!doctype html><meta charset="utf-8"><style>' + css + `
 :root { --background-primary: #fff; --background-secondary: #f4f4f4; --background-modifier-border: #bec1cb;

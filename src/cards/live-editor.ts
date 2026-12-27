@@ -303,9 +303,12 @@ function createLiveEditor(app: ObsidianApp & { embedRegistry?: EmbedRegistry }, 
   return handle;
 }
 
+/** A table: a row with cells, then the line of dashes that also has a bar. */
+const TABLE = /^.*\|.*\r?\n[ \t]{0,3}(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/m;
+
 /** Whether Markdown source uses syntax a plain-text card would show literally. */
 function hasMarkdownSyntax(source: string): boolean {
-  return /(^|\n)[ \t]{0,3}(#{1,6}[ \t]|[-*+][ \t]|\d+[.)][ \t]|>|```|~~~|(?:-[ \t]*){3,}$)|\*\*\S[\s\S]*?\*\*|(^|[^*\w])\*\S[^*\n]*\*|`[^`\n]+`|\[\[[^\]]+\]\]|\[[^\]\n]+\]\([^)\n]+\)|~~\S[^~\n]*~~|==\S[^=\n]*==/m.test(String(source));
+  return /(^|\n)[ \t]{0,3}(#{1,6}[ \t]|[-*+][ \t]|\d+[.)][ \t]|>|```|~~~|(?:-[ \t]*){3,}$)|\*\*\S[\s\S]*?\*\*|(^|[^*\w])\*\S[^*\n]*\*|`[^`\n]+`|\[\[[^\]]+\]\]|\[[^\]\n]+\]\([^)\n]+\)|~~\S[^~\n]*~~|==\S[^=\n]*==/m.test(String(source)) || TABLE.test(String(source));
 }
 
 export { createLiveEditor, hasMarkdownSyntax };

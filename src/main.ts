@@ -10,6 +10,7 @@ import { installCanvasRouting } from "./plugin/canvas-routing.ts";
 import { CanvasView, TYPE, isClosing } from "./plugin/canvas-view.ts";
 import { FolioSettingTab } from "./plugin/settings.ts";
 import { priorNames, type PriorNames } from "./plugin/prior-names.ts";
+import { pasteSheet } from "./plugin/sheet-paste.ts";
 import { RenameIndex } from "./plugin/rename-index.ts";
 import type { Preferences } from "./types/preferences.ts";
 
@@ -114,6 +115,11 @@ export default class FolioCanvas extends Plugin {
               .setIcon(FOLIO_ICON)
               .onClick(() => this.newBoard(file)),
           );
+      }),
+    );
+    this.registerEvent(
+      this.app.workspace.on("editor-paste", (event, editor) => {
+        if (this.settings.sheetPaste) pasteSheet(event, editor);
       }),
     );
     const index = this.index();

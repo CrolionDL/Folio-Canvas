@@ -292,5 +292,5 @@ type FixedColumns = {
 export {
   cellHasMark, deleteColumns, deleteRows, gridFromClipboard, gridToHtml, gridToMarkdown, gridToTsv,
   INLINE, parseHtmlTable, parseMarkdownTable, parseTsv, pasteGrid, readTable, tableFromGrid,
-  toggleCellMark, type FixedColumns, type TableModel,
+  toggleCellMark, trimGrid, type FixedColumns, type TableModel,
 };

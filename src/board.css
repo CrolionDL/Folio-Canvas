@@ -1555,6 +1555,7 @@
 .fc-settings:not([data-page="canvas"]) .fc-page-canvas,
 .fc-settings:not([data-page="tools"]) .fc-page-tools,
 .fc-settings:not([data-page="keys"]) .fc-page-keys,
+.fc-settings:not([data-page="advanced"]) .fc-page-advanced,
 .fc-settings:not([data-page="about"]) .fc-page-about,
 .fc-settings .fc-settings-shortcut[hidden], .fc-settings .fc-shortcut-group[hidden],
 .fc-tool-preview[hidden] { display: none; }

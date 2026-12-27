@@ -124,6 +124,8 @@ const DEFAULT_PREFERENCES: Preferences = {
   // A text card emptied while editing stays unless this is on.
   dropEmptyText: false,
   linkPreview: true,
+  // Changes pasting in every note, so it is the user's to turn on.
+  sheetPaste: false,
 };
 /**
  * Board grounds: each a tint of the theme's own background, so it holds in light and dark themes.

@@ -30,4 +30,6 @@ export interface Preferences {
   dropEmptyText: boolean;
   /** Read a new link card's page for its title, summary and cover. */
   linkPreview: boolean;
+  /** Paste spreadsheet cells into notes with their first row as the header, in place of Obsidian's own conversion. */
+  sheetPaste: boolean;
 }

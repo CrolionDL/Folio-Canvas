@@ -314,3 +314,19 @@ test("a saved view comes back within a run of Obsidian and not after a restart",
     if (get) Object.defineProperty(FileView.prototype, "getState", get); else delete FileView.prototype.getState;
   }
 });
+
+test("pasting into notes is left to Obsidian until the Excel fix is turned on", async t => {
+  const { plugin, app } = await workspace(t);
+  const handlers = {};
+  app.workspace.on = (name, run) => { handlers[name] = run; };
+  plugin.removeCommand = () => {};
+  await plugin.onload();
+  assert.equal(plugin.settings.sheetPaste, false);
+  let read = 0;
+  const event = { clipboardData: { getData: () => { read++; return ""; } } };
+  handlers["editor-paste"](event, {});
+  assert.equal(read, 0);
+  plugin.settings.sheetPaste = true;
+  handlers["editor-paste"](event, {});
+  assert.ok(read > 0);
+});

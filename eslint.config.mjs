@@ -18,8 +18,8 @@ export default defineConfig([
     rules: { ...obsidianmd.ruleConfigs.recommendedTypeChecked },
   },
   {
-    // The plugin's name and "Simplified Chinese" keep their capitals mid-sentence.
+    // The plugin's name, "Simplified Chinese" and "Excel" keep their capitals mid-sentence.
     files: ["src/i18n/en.ts"],
-    rules: { "obsidianmd/ui/sentence-case-locale-module": ["warn", { ignoreWords: ["Folio", "Canvas", "Simplified"] }] },
+    rules: { "obsidianmd/ui/sentence-case-locale-module": ["warn", { ignoreWords: ["Folio", "Canvas", "Simplified", "Excel"] }] },
   },
 ]);

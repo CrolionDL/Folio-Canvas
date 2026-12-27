@@ -82,6 +82,7 @@ Everything lives on one infinite board. A **Note** stores text directly in the c
 - **Per-card defaults with live preview** — Set your preferred colors, fonts, layouts, and initial sizes for each of the 17 card types before you create them.
 - **Independent canvas theme & color schemes** — Toggle Light/Dark mode for the canvas alone, and switch between Folio’s curated Warm Stone palette (light & dark) or Obsidian style following your theme accent.
 - **English & Simplified Chinese** — Follows Obsidian’s interface language by default, or switch manually in settings.
+- **Clean Excel tables in notes** — Obsidian adds an empty header row to cells pasted from Excel. Turn on the fix in **Settings → Folio Canvas → Advanced** to use the first row as the header.
 
 ## Compatible & private by design
 
@@ -184,6 +185,7 @@ Parts of the design and implementation draw on [Director Canvas](https://github.
 - **17 种卡片专属默认样式** — 带实时效果预览，提前配好你喜欢的字号、底色、表格尺寸或脑图主题。
 - **独立画布主题与双风格配色** — 画布可独立切换浅色/深色模式，配色支持 Folio 官方暖纸灰（浅/深色独立调校）或 Obsidian 风格（跟随当前主题）。
 - **中英文界面** — 默认跟随 Obsidian 语言，也可在设置中手动切换。
+- **笔记里正常粘贴 Excel 表格** — Obsidian 会给从 Excel 粘贴的单元格多加一行空标题。在「设置 → Folio Canvas → 高级」开启修复后，首行直接作为标题。
 
 ### 文件安全与隐私承诺
 
