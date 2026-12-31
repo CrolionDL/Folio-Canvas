@@ -505,7 +505,7 @@
 .fc-resize:is([data-side='w'],[data-side='e']) { cursor: ew-resize; }
 .fc-resize:is([data-side='nw'],[data-side='se']) { cursor: nwse-resize; }
 .fc-resize:is([data-side='ne'],[data-side='sw']) { cursor: nesw-resize; }
-.fc-stage:not(.has-multi-selection, .is-cropping) .fc-frame.is-picked:not(.fc-mindmap-frame) > .fc-resize,
+.fc-stage:not(.has-multi-selection, .is-cropping) .fc-frame.is-picked > .fc-card:not(.has-active-topic) ~ .fc-resize,
 .fc-stage:not(.is-cropping) .fc-multi-resize > .fc-resize {
   display: block;
 }
@@ -520,9 +520,8 @@
 .fc-stage:not(.has-multi-selection) .fc-mindmap-frame.is-picked {
   outline: none;
 }
-/* A picked map has no border of its own to light up and no handles (its size follows its topics):
-   an accent line round its box shows it is picked. While one of its topics is chosen, that topic's
-   own highlight shows instead. */
+/* A picked map has no border of its own to light up: an accent line round its box shows it is picked,
+   with the handles on it. While one of its topics is chosen, that topic's own highlight shows instead. */
 .fc-mindmap-frame.is-picked > .fc-card:not(.has-active-topic) {
   outline: calc(1.5px / var(--fc-zoom, 1)) solid var(--interactive-accent);
   outline-offset: 0;

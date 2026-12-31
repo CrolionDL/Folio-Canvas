@@ -3,8 +3,6 @@ import { t } from "../i18n/index.ts";
 import { attachmentName, measureMedia } from "../media/attachments.ts";
 import { readLink } from "../media/link-preview.ts";
 import type { HistoryUpdate } from "../core/document.ts";
-import { layoutColumns } from "../layout/columns.ts";
-import { fitGroups } from "../layout/groups.ts";
 import type { BoardItem } from "../types/card.ts";
 import type { LinkPreview, Point } from "../types/canvas.ts";
 import type { Board } from "./board.ts";
@@ -28,7 +26,7 @@ export function cancelPreview(item: BoardItem) {
 type Size = { width: number, height: number };
 
 /** Apply the preview to each step's own position, size and neighbours, never a saved copy of the card. */
-function previewUpdate(id: string, preview: LinkPreview, since: number, initial: Size, size?: Size): HistoryUpdate {
+function previewUpdate(board: Board, id: string, preview: LinkPreview, since: number, initial: Size, size?: Size): HistoryUpdate {
   return {
     key: "preview:" + id,
     since,
@@ -42,7 +40,7 @@ function previewUpdate(id: string, preview: LinkPreview, since: number, initial:
       node.x = Math.round(node.x + (node.width - size.width) / 2);
       node.y = Math.round(node.y + (node.height - size.height) / 2);
       Object.assign(node, size);
-      fitGroups(before.nodes, draft.nodes, layoutColumns(before.nodes, draft.nodes, new Set([id])));
+      board.fitGroups(before.nodes, draft.nodes, board.layoutColumns(before.nodes, draft.nodes, new Set([id])));
     },
   };
 }
@@ -96,7 +94,7 @@ export async function loadPreview(board: Board, id: string, asked = false) {
     const size = start?.width || start?.height ? undefined : snapSize(board, item.node, {
       width: targetWidth, height: Math.max(height, Math.round(targetWidth * ratio) + WORDS),
     });
-    const update = previewUpdate(id, preview, since, { width, height }, size);
+    const update = previewUpdate(board, id, preview, since, { width, height }, size);
     board.commit(draft => update.apply(draft, board.data), asked ? {} : { amend: update });
   } catch (error) {
     console.warn("Folio Canvas link preview", error);

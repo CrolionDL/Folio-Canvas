@@ -8,13 +8,12 @@ export function inColumn(board: Board, id: string) {
 }
 
 /**
- * The sides of a card snapping may set. A mind map, a drawing and a picture that keeps its proportions have
- * a size of their own, a group is as large as what it holds, and a container as tall.
+ * The sides of a card snapping may set. A drawing and a picture that keeps its proportions have a size of
+ * their own; a mind map, a group and a container have blank to spare round what they hold.
  */
 export function snapsSize(node: Pick<CanvasNode, "type" | "folio" | "file">) {
   const kind = node.folio?.kind;
-  if (kind === "mindmap" || kind === "drawing" || locksRatio(node as CanvasNode)) return { width: false, height: false };
-  if (node.type === "group") return { width: kind === "column", height: false };
+  if (kind === "drawing" || locksRatio(node as CanvasNode)) return { width: false, height: false };
   return { width: true, height: true };
 }
 
@@ -25,6 +24,11 @@ export function snapSize<T extends { width: number, height: number }>(board: Boa
     width: sides.width ? board.snapSpan(at.x, size.width) : size.width,
     height: sides.height ? board.snapSpan(at.y, size.height) : size.height,
   };
+}
+
+/** The step of the grid a mind map's edges keep to: in a container, the container places it. */
+export function mapGrid(board: Board, id: string) {
+  return board.gridStep && !inColumn(board, id) ? board.gridStep : 0;
 }
 
 /** The height a new table takes for its cells: on the canvas its bottom edge keeps to the grid. */

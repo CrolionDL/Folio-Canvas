@@ -1,11 +1,12 @@
 import type { CanvasNode } from "../types/canvas.ts";
-import { center, clamp, contains, containsRect, isRect } from "./geometry.ts";
+import { center, clamp, contains, containsRect, isRect, onGrid, spanOut } from "./geometry.ts";
 
 type DropTarget = { id: string, index: number, y: number };
 type ColumnSlot = { index: number, y: number, preceding: number };
 /** `dragged`: the changed cards were dragged and let go. Without a `drop` they land where they
- *  were let go, out of the container they were in, instead of returning to their place in it. */
-type LayoutOptions = { drop?: Pick<DropTarget, "id" | "index">, dragged?: boolean, resizeColumns?: boolean };
+ *  were let go, out of the container they were in, instead of returning to their place in it.
+ *  `grid`: the step of the grid the containers' bottom edges go out to (0: none). */
+type LayoutOptions = { drop?: Pick<DropTarget, "id" | "index">, dragged?: boolean, resizeColumns?: boolean, grid?: number };
 type FindLastCanvasNodes = {
   findLast(predicate: (node: CanvasNode, index: number, array: CanvasNode[]) => boolean): CanvasNode | undefined;
 };
@@ -68,6 +69,14 @@ function columnStackHeight(nodes: CanvasNode[], column: CanvasNode): number {
   return Math.max(COLUMN_MIN_HEIGHT, columnHeader(column) + stack);
 }
 
+/** The height that takes a container at `y` down to the grid: from its cards, or from the blank it was stretched by. */
+function columnSpan(nodes: CanvasNode[], column: CanvasNode, y: number, grid: number): number {
+  const stack = columnStackHeight(nodes, column);
+  // Less than a step under the cards is what the grid added at its old place, not a stretch.
+  const height = column.height > stack && column.height - stack < grid ? stack : column.height;
+  return spanOut(y, height, grid);
+}
+
 function columnDropTarget(nodes: CanvasNode[], movingIds: Iterable<string>, x: number, y: number): DropTarget | null {
   const moving: Set<string> = new Set(movingIds);
   if (!nodes.some(node => moving.has(node.id) && node.type !== "group" && isRect(node))) return null;
@@ -81,7 +90,7 @@ function columnDropTarget(nodes: CanvasNode[], movingIds: Iterable<string>, x: n
   return { id: column.id, index, y: (preceding + following) / 2 };
 }
 
-function layoutColumns(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedIds: Iterable<string>, { drop, dragged = false, resizeColumns = false }: LayoutOptions = {}): Set<string> {
+function layoutColumns(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedIds: Iterable<string>, { drop, dragged = false, resizeColumns = false, grid = 0 }: LayoutOptions = {}): Set<string> {
   const directlyChanged: Set<string> = new Set(changedIds);
   const changed: Set<string> = new Set(directlyChanged);
   if (!changed.size) return changed;
@@ -101,15 +110,25 @@ function layoutColumns(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], chan
     changed.add(id);
   }
 
-  for (const column of afterNodes) {
+  for (let column of afterNodes) {
     if (!isColumn(column)) continue;
     const original = previousColumns.get(column.id);
+    // Moved to a grid point, a container takes its other edges to the grid too.
+    const moved = grid > 0 && original && directlyChanged.has(column.id) && (original.x !== column.x || original.y !== column.y);
+    if (moved && onGrid(column.x, grid)) {
+      const width = spanOut(column.x, column.width, grid);
+      write(column.id, { width });
+      column = { ...column, width };
+    }
     const headerChanged = original && columnHeader(original) !== columnHeader(column);
     const previous = beforeContents.get(column.id) ?? [];
     // A container given a new width brings its cards to it.
     const widened = original && original.width !== column.width && previous.length;
     const resized = (resizeColumns && directlyChanged.has(column.id) && previous.length) || widened;
-    if (directlyChanged.has(column.id) && !headerChanged && !resized) continue;
+    if (directlyChanged.has(column.id) && !headerChanged && !resized) {
+      if (moved && onGrid(column.y, grid)) write(column.id, { height: columnSpan(beforeNodes, { ...original, height: column.height }, column.y, grid) });
+      continue;
+    }
     const incoming: CanvasNode[] = drop?.id === column.id ? moving : [];
     if (!headerChanged && !resized && !incoming.length && !previous.some(node => changed.has(node.id))) continue;
 
@@ -129,9 +148,9 @@ function layoutColumns(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], chan
       write(child.id, { x: column.x + COLUMN_GAP, y, width });
       y += child.height + COLUMN_GAP;
     }
-    write(column.id, { height: Math.max(COLUMN_MIN_HEIGHT, y - column.y) });
+    write(column.id, { height: spanOut(column.y, Math.max(COLUMN_MIN_HEIGHT, y - column.y), grid) });
   }
   return changed;
 }
 
-export { columnBodyHeight, columnContents, columnDropTarget, columnHeader, columnSlotAt, columnStackHeight, layoutColumns };
+export { columnBodyHeight, columnContents, columnDropTarget, columnHeader, columnSlotAt, columnSpan, columnStackHeight, layoutColumns };

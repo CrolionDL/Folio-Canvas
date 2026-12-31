@@ -1,15 +1,15 @@
 import { isBlankText } from "../cards/appearance.ts";
 import { topicJoins } from "../cards/mindmap/joins.ts";
 import { mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
-import { columnContents, columnDropTarget, columnHeader, layoutColumns } from "../layout/columns.ts";
-import { fitGroups } from "../layout/groups.ts";
+import { columnContents, columnDropTarget, columnHeader } from "../layout/columns.ts";
+import { boxOut } from "../layout/geometry.ts";
 import { locksRatio } from "../media/attachments.ts";
 import type { CanvasEdge, CanvasNode, FolioNodeData, Point, Rect } from "../types/canvas.ts";
 import type { PointerLike } from "../types/card.ts";
 import type { Board } from "./board.ts";
 import { type TrackPointer, TEXT_FIT_KINDS, crossesBox, extent, isInput, mergeNoteText, noteAt, uid } from "./common.ts";
-import { inColumn, snapSize, snapsSize } from "./grid.ts";
-import { minCardSize, ownWidth } from "./sizing.ts";
+import { inColumn, mapGrid, snapSize, snapsSize } from "./grid.ts";
+import { mapResizer, minCardSize, ownWidth } from "./sizing.ts";
 
 export function track(board: Board, e: PointerEvent, move: TrackPointer, finish: TrackPointer, cancel?: ()=>void) {
   board.endGesture?.();
@@ -66,11 +66,29 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
   // Resolve membership once for the dragged group so previewing its larger frame cannot pick up neighbours.
   const groupFrames = new Map<string, CanvasNode>();
   if (draggingGroup) {
-    const fitted = fitGroups(board.nodes, [...moving], ids, { movedIds: ids, growMovedGroups: true });
+    const fitted = board.fitGroups(board.nodes, [...moving], ids, { movedIds: ids, growMovedGroups: true, grid: 0 });
     fitted.forEach((node, index) => {
       if (node !== moving[index]) groupFrames.set(node.id, node);
     });
   }
+  // On the grid, a moved group or container also takes its right and bottom edges to it. That depends only on
+  // how far off the grid it was, so it is worked out again when that changes, not at every step.
+  let snappedFrames: Map<string, CanvasNode> | null = null, snappedAt = "";
+  const framesAt = (v: Point) => {
+    const grid = board.gridStep;
+    if (!grid || !dragContainer) return groupFrames;
+    const key = [v.x, v.y].map(by => ((by % grid) + grid) % grid).join();
+    if (snappedFrames && key === snappedAt) return snappedFrames;
+    const landed = moving.map(n => ({ ...n, x: n.x + v.x, y: n.y + v.y }));
+    board.fitGroups(board.nodes, landed, board.layoutColumns(board.nodes, landed, ids), { movedIds: ids, growMovedGroups: true });
+    snappedFrames = new Map();
+    for (const [index, n] of landed.entries()) {
+      const was = moving[index], frame = { ...n, x: n.x - v.x, y: n.y - v.y };
+      if ((["x", "y", "width", "height"] as const).some(side => frame[side] !== was[side])) snappedFrames.set(n.id, frame);
+    }
+    snappedAt = key;
+    return snappedFrames;
+  };
   const bounds = extent(moving.map(node => groupFrames.get(node.id) ?? node));
   // A lone text card dropped on a note becomes the note's last paragraph.
   const single = ids.size === 1 ? board.nodes.find(n => ids.has(n.id)) : null;
@@ -104,11 +122,11 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
     }
     return v;
   };
-  // A card moved on its own takes its right and bottom edges to the grid too. Several cards, or a group,
-  // keep the sizes they have to one another, and a card as tall as its text stays so.
+  // A card moved on its own takes its right and bottom edges to the grid too. Several cards keep the sizes
+  // they have to one another, and a card as tall as its text stays so. Groups and containers: see framesAt.
   let fitted: boolean | null = null;
   const sizeAt = (v: Point) => {
-    if (!single || !board.prefs.snap) return null;
+    if (!single || single.type === "group" || !board.prefs.snap) return null;
     fitted ??= board.textFits(single.id);
     const size = snapSize(board, single, single, { x: single.x + v.x, y: single.y + v.y });
     return fitted ? { ...size, height: single.height } : size;
@@ -147,15 +165,17 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
   }, (p) => {
     clearGhosts();
     const v = delta(p);
-    if (!trackMovement(p) || (!v.x && !v.y)) return;
+    if (!trackMovement(p)) return onClick?.();
+    if (!v.x && !v.y) return;
     board.insertFragment(board.session.doc.fragment(ids), {
       x: bounds.x + bounds.w / 2 + v.x, y: bounds.y + bounds.h / 2 + v.y,
     });
     board.stage.focus({ preventScroll: true });
   }, clearGhosts);
   if (copying) return;
+  const framed = new Set<string>();
   const restorePreview = () => {
-    for (const id of [...groupFrames.keys(), ...(single ? [single.id] : [])]) {
+    for (const id of [...framed, ...(single ? [single.id] : [])]) {
       const item = board.items.get(id);
       if (item) board.paintFrameBounds(item.el, item.node);
     }
@@ -173,13 +193,15 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
       const v = delta(p, Boolean(drop));
       lift(true);
       const grow = Boolean(v.x || v.y);
-      for (const [id, frame] of groupFrames) {
+      const frames = framesAt(v);
+      for (const id of frames.keys()) framed.add(id);
+      for (const id of framed) {
         const item = board.items.get(id);
-        if (item) board.paintFrameBounds(item.el, grow ? frame : item.node);
+        if (item) board.paintFrameBounds(item.el, grow ? frames.get(id) ?? item.node : item.node);
       }
       const size = grow && !drop && !merge ? sizeAt(v) : null;
       const lone = single && board.items.get(single.id);
-      if (lone && !groupFrames.size) board.paintFrameBounds(lone.el, { ...lone.node, ...size });
+      if (lone && lone.node.type !== "group") board.paintFrameBounds(lone.el, { ...lone.node, ...size });
       for (const k of ids) {
         const item = board.items.get(k);
         if (item) item.el.style.translate = v.x + "px " + v.y + "px";
@@ -194,7 +216,7 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
       board.lines(
         board.nodes.map((n) => {
           if (!ids.has(n.id)) return n;
-          const frame = grow ? groupFrames.get(n.id) ?? n : n;
+          const frame = grow ? frames.get(n.id) ?? n : n;
           return { ...frame, ...size, x: frame.x + v.x, y: frame.y + v.y };
         }),
         ids,
@@ -228,10 +250,10 @@ export function move(board: Board, _id: string, e: PointerEvent, { onClick }: {o
             n.y += v.y;
             if (size) Object.assign(n, size);
           }
-        fitGroups(
+        board.fitGroups(
           board.nodes,
           d.nodes,
-          layoutColumns(board.nodes, d.nodes, ids, { drop: dropAt(p) ?? undefined, dragged: !dragContainer }),
+          board.layoutColumns(board.nodes, d.nodes, ids, { drop: dropAt(p) ?? undefined, dragged: !dragContainer }),
           { movedIds: ids, growMovedGroups: true },
         );
       });
@@ -264,7 +286,7 @@ export function mergeIntoNote(board: Board, sourceId: string, targetId: string) 
       if (edge.toNode === sourceId) edge.toNode = targetId;
     }
     d.nodes = d.nodes.filter(n => n.id !== sourceId);
-    fitGroups(board.nodes, d.nodes, layoutColumns(board.nodes, d.nodes, new Set([sourceId])));
+    board.fitGroups(board.nodes, d.nodes, board.layoutColumns(board.nodes, d.nodes, new Set([sourceId])));
   });
   board.select([targetId]);
   board.growToText(targetId);
@@ -303,7 +325,7 @@ export function dropParagraph(board: Board, sourceId: string, p: Point, block: s
     if (emptied) board.deleteObjects(d, new Set([sourceId]));
     else {
       s.text = rest;
-      fitGroups(board.nodes, d.nodes, new Set([sourceId, landed]));
+      board.fitGroups(board.nodes, d.nodes, new Set([sourceId, landed]));
     }
   });
   board.select([landed]);
@@ -319,8 +341,8 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
   const start = board.point(e);
   const ids = id ? new Set([id]) : board.expanded(board.selected);
   const resized = board.nodes.filter(n => ids.has(n.id));
-  // A mind map is as large as its topics: scaling a selection moves it but keeps (or restores) that
-  // size, so its topics never spill out of it.
+  // A mind map is as large as its topics, or as it was made by hand: scaling a selection moves it but
+  // keeps (or restores) that size, so its topics never spill out of it.
   const maps: Map<string, ReturnType<typeof mindmapPatch>> = new Map();
   for (const n of resized) {
     const mm = n.folio?.kind === "mindmap" ? readMindmap(n.folio) : null;
@@ -348,6 +370,7 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
   const keepRatio = resized.some(locksRatio) || !!scaled;
   const horizontal = side.includes("w") ? -1 : side.includes("e") ? 1 : 0;
   const vertical = side.includes("n") ? -1 : side.includes("s") ? 1 : 0;
+  const resizeMap = single?.folio?.kind === "mindmap" ? mapResizer(board, single) : null;
   const gridSides = single && board.prefs.snap && !keepRatio && !maps.size && !inColumn(board, single.id) ? snapsSize(single) : null;
   const gridEdges = (at: number, size: number, way: number, min: number) => {
     const least = board.snapSpan(0, min);
@@ -365,6 +388,10 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
       if (horizontal) q.x = board.snapMove(edgeX, q.x - start.x, true) + start.x;
       if (vertical) q.y = board.snapMove(edgeY, q.y - start.y, true) + start.y;
     }
+    if (single && resizeMap) return new Map<string, Partial<CanvasNode> & Rect>([[single.id, resizeMap({
+      ...(horizontal < 0 && { left: bounds.x + q.x - start.x }), ...(horizontal > 0 && { right: bounds.x + bounds.w + q.x - start.x }),
+      ...(vertical < 0 && { top: bounds.y + q.y - start.y }), ...(vertical > 0 && { bottom: bounds.y + bounds.h + q.y - start.y }),
+    })]]);
     let sx = 1 + horizontal * (q.x - start.x) / bounds.w;
     let sy = 1 + vertical * (q.y - start.y) / bounds.h;
     if (p.shiftKey || keepRatio) {
@@ -391,7 +418,9 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
         // The map's centre follows the scaling; the map keeps its own size.
         const cx = x + (n.x + n.width / 2 - bounds.x) * sx;
         const cy = y + (n.y + n.height / 2 - bounds.y) * sy;
-        return [n.id, { ...map, x: Math.round(cx - map.width / 2), y: Math.round(cy - map.height / 2) }];
+        const x0 = Math.round(cx - map.width / 2), y0 = Math.round(cy - map.height / 2);
+        const box = boxOut({ x: x0, y: y0, width: map.width, height: map.height }, mapGrid(board, n.id));
+        return [n.id, { ...map, ...box, folio: { ...map.folio, ox: map.folio.ox + x0 - box.x, oy: map.folio.oy + y0 - box.y } }];
       }
       return [n.id, {
       x: Math.round(x + (n.x - bounds.x) * sx), y: Math.round(y + (n.y - bounds.y) * sy),
@@ -408,6 +437,21 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
   const dimCards = (on: boolean) => {
     if (resizingGroup) board.stage.classList.toggle("is-dragging-group", on);
   };
+  // A map's topics are drawn from its corner: held in place while that corner is dragged.
+  const shiftTopics = (id: string, size: Partial<CanvasNode> | null) => {
+    const item = board.items.get(id), sheet = item?.el.querySelector<HTMLElement>(".folio-mindmap");
+    if (!item || !sheet) return;
+    const by = (at: "ox" | "oy") => {
+      const from = item.node.folio?.[at], to = size?.folio?.[at];
+      return typeof from === "number" && typeof to === "number" ? to - from : 0;
+    };
+    const x = by("ox"), y = by("oy");
+    if (x || y) sheet.style.translate = x + "px " + y + "px";
+    else sheet.style.removeProperty("translate");
+  };
+  const settleTopics = () => {
+    for (const id of maps.keys()) shiftTopics(id, null);
+  };
   board.track(e, (p) => {
     dimCards(true);
     const changes = geometry(p);
@@ -416,16 +460,18 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
     for (const [id, size] of changes) {
       const frame = board.items.get(id)?.el;
       if (frame) board.paintFrameBounds(frame, size);
+      shiftTopics(id, size);
     }
     board.lines(board.nodes.map(node => changes.has(node.id) ? { ...node, ...changes.get(node.id) } : node), new Set(changes.keys()));
   }, (p) => {
     dimCards(false);
+    settleTopics();
     if (p.clientX === e.clientX && p.clientY === e.clientY) return board.refresh();
     const changes = geometry(p);
     if (id) {
       const change = changes.get(id);
       if (change) board.patch(id, single?.folio?.autoWidth && change.width !== single.width
-        ? { ...change, folio: ownWidth({ ...single, folio: change.folio ?? single.folio }, change.width) } : change);
+        ? { ...change, folio: ownWidth({ ...single, folio: change.folio ?? single.folio }, change.width) } : change, resizeMap ? { redraw: true } : {});
     } else board.commitNodes(draft => {
       for (const n of draft.nodes) {
         const change = changes.get(n.id);
@@ -434,10 +480,13 @@ export function resize(board: Board, id: string | undefined, side: string, e: Po
         Object.assign(n, change);
       }
       const ids = new Set(changes.keys());
-      fitGroups(board.nodes, draft.nodes, layoutColumns(board.nodes, draft.nodes, ids, { resizeColumns: true }), { movedIds: ids });
+      board.fitGroups(board.nodes, draft.nodes, board.layoutColumns(board.nodes, draft.nodes, ids, { resizeColumns: true }), { movedIds: ids });
     });
     board.refresh();
-  }, () => dimCards(false));
+  }, () => {
+    dimCards(false);
+    settleTopics();
+  });
 }
 
 export function background(board: Board, e: PointerEvent) {

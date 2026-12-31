@@ -2,13 +2,14 @@ import { t } from "../../i18n/index.ts";
 import { readMindmap } from "../../core/schema.ts";
 import type {
   CanvasNode, MindmapData, MindmapExtra, MindmapSummary, MindmapTopic,
-  MindmapTopicStyle, Point, Rect,
+  MindmapTopicStyle, Point, Rect, Side,
 } from "../../types/canvas.ts";
+import { boxOut } from "../../layout/geometry.ts";
 import type { BranchLook } from "../../layout/routing.ts";
 import { joinedTopics, placeJoined, rootSide, type TopicJoin } from "./joins.ts";
 import { CLASSIC, classicColor } from "../../ui/color-controls.ts";
 
-type MindmapFields = import("../../types/canvas.ts").TextCardFields<"mindmap"> & Pick<Rect, "width" | "height">;
+type MindmapFields = { type: "text", text: string, folio: { kind: "mindmap", mm: MindmapData, ox: number, oy: number } } & Pick<Rect, "width" | "height">;
 type MapLevel = {
   fill: string;
   border: boolean;
@@ -980,14 +981,27 @@ function mapAnchor(node: CanvasNode, geometry: ReturnType<typeof layoutMindmap>)
   };
 }
 
-function mindmapPatch(node: CanvasNode, previous: MindmapData, next: MindmapData, joins: TopicJoin[] = []) {
+/**
+ * The card of a map whose central topic is centred on `origin`: round its topics, out to the edges set by
+ * hand (`frame`, from the origin) and from there to the grid. The topics stay where they are.
+ */
+function placeMap(origin: Point, bounds: Record<Side, number>, frame: unknown, grid: number) {
+  const set: Record<string, unknown> = plainObject(frame) ? frame : {};
+  const edge = (side: Side) => typeof set[side] === 'number' && Number.isFinite(set[side]) ? Math.round(set[side]) : 0;
+  const left = Math.min(-Math.ceil(14 - bounds.left), edge('left'));
+  const top = Math.min(-Math.ceil(14 - bounds.top), edge('top'));
+  const right = Math.max(Math.ceil(bounds.right + 14), edge('right'));
+  const bottom = Math.max(Math.ceil(bounds.bottom + 14), edge('bottom'));
+  const box = boxOut({ x: origin.x + left, y: origin.y + top, width: right - left, height: bottom - top }, grid);
+  return { ...box, ox: origin.x - box.x, oy: origin.y - box.y };
+}
+
+function mindmapPatch(node: CanvasNode, previous: MindmapData, next: MindmapData, joins: TopicJoin[] = [], grid: number = 0) {
   const before = mapAnchor(node, layoutMindmap(previous, node.folio?.fontFamily, joins));
   const { bounds } = layoutMindmap(next, node.folio?.fontFamily, joins);
-  const ox = Math.ceil(-bounds.left + 14);
-  const oy = Math.ceil(-bounds.top + 14);
+  const { ox, oy, ...box } = placeMap({ x: node.x + before.x, y: node.y + before.y }, bounds, node.folio?.mapFrame, grid);
   return {
-    x: node.x + before.x - ox, y: node.y + before.y - oy,
-    width: Math.ceil(bounds.right + ox + 14), height: Math.ceil(bounds.bottom + oy + 14),
+    ...box,
     folio: { ...node.folio, mm: next, ox, oy },
     ...(previous.root.text !== next.root.text ? { text: next.root.text } : {}),
   };
@@ -997,7 +1011,7 @@ export {
   addExtra, bracePath, CANVAS_CLIPBOARD, EXTRA_FIELDS, extraChange, extractTopic, extraRun, findTopic,
   graftTopic, layoutMindmap, locateTopic, MAP_LAYOUTS, MAP_THEME_ACCENTS, MAP_THEMES, mapAnchor,
   mapFill, mapKeyboardAction, mapLook, mapTheme, mindmapFromOutline, mindmapFromTopic, mindmapPatch,
-  newMindmapFields, nextVisibleTopic, outermostTopics, plainObject, pruneExtras, readMindmap, rootSide,
+  newMindmapFields, nextVisibleTopic, outermostTopics, placeMap, plainObject, pruneExtras, readMindmap, rootSide,
   setTopicMeasure, summaryOfTopic, summaryTree, topicChange, topicEdge, topicId, topicNeighbour, topicPath, topicLines, topicOutline, validExtra,
   validSummary, WHOLE_MAP, type ExtraEdit, type ExtraField, type Extras, type TopicBox,
   type TopicLine, type TopicMeasure, type TopicRects, type TopicValue,

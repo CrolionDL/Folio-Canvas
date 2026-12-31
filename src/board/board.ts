@@ -5,6 +5,7 @@ import { renderCard } from "../cards/render.ts";
 import { renderTable } from "../cards/table/editor.ts";
 import { columnContents, columnHeader, layoutColumns } from "../layout/columns.ts";
 import { topicJoins } from "../cards/mindmap/joins.ts";
+import { spanOut } from "../layout/geometry.ts";
 import { fitGroups, groupMembers, titleRoom } from "../layout/groups.ts";
 import { type ShapeGeometry as Route, routeEdges } from "../layout/routing.ts";
 import { isVaultFile, fitSize, measureMedia, mediaKind } from "../media/attachments.ts";
@@ -706,13 +707,25 @@ class Board {
     const size = Number(this.prefs.gridSize);
     return size >= 4 && size <= 200 ? size : DEFAULT_PREFERENCES.gridSize;
   }
+  /** The step cards snap to: 0 with snapping off. */
+  get gridStep() {
+    return this.prefs.snap ? this.gridSize : 0;
+  }
+  /** Lays out the containers the changed cards are in; with snapping on their edges keep to the grid. */
+  layoutColumns(before: CanvasNode[], after: CanvasNode[], ids: Iterable<string>, options: Parameters<typeof layoutColumns>[3] = {}) {
+    return layoutColumns(before, after, ids, { grid: this.gridStep, ...options });
+  }
+  /** Fits the groups around the changed cards; with snapping on their edges keep to the grid. */
+  fitGroups(before: CanvasNode[], after: CanvasNode[], ids: Iterable<string>, options: Parameters<typeof fitGroups>[3] = {}) {
+    return fitGroups(before, after, ids, { grid: this.gridStep, ...options });
+  }
   /** A board coordinate on the grid when snapping is on: the grid that is set, whatever the zoom shows of it. */
   snap(value: number) {
     return this.prefs.snap ? Math.round(value / this.gridSize) * this.gridSize : value;
   }
   /** With snapping on, a size from `at` that takes the far edge out to the grid. */
   snapSpan(at: number, size: number) {
-    return this.prefs.snap ? Math.ceil((at + size) / this.gridSize - 1e-6) * this.gridSize - at : size;
+    return spanOut(at, size, this.gridStep);
   }
   /**
    * How far something at `from` goes when it is moved by `by`: to the nearest grid point. From a place off
@@ -769,7 +782,7 @@ class Board {
   }
   commit(fn: (data:CanvasData)=>void|boolean, options: EditOptions = {}, keep?: string) {
     const before = this.data;
-    const changed = this.session.doc.edit(draft => fn(draft) === false ? false : sizing.settleJoinedMaps(before, draft), options);
+    const changed = this.session.doc.edit(draft => fn(draft) === false ? false : sizing.settleJoinedMaps(this, before, draft), options);
     if (changed) {
       this.refresh(keep);
       this.view.scheduleSave();
@@ -806,8 +819,8 @@ class Board {
         const changed =
           options.history === false && !options.layout
             ? new Set([id])
-            : layoutColumns(before, d.nodes, new Set([id]));
-        fitGroups(before, d.nodes, changed, {
+            : this.layoutColumns(before, d.nodes, new Set([id]));
+        this.fitGroups(before, d.nodes, changed, {
           quiet: options.history === false && !options.groups,
         });
       },
@@ -844,7 +857,10 @@ class Board {
     const wasPicked = this.selected.size === 1 && this.selected.has(outer);
     if (!this.selectClick(outer, e)) return false;
     const next = outer !== id && wasPicked ? this.nextPick(id, outer) : null;
-    this.move(outer, e, next ? { onClick: () => this.select([next]) } : {});
+    // ⌥ click picks the card alone, out of several picked ones too; ⌥ drag copies all that is picked.
+    const alone = e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && this.selected.size > 1 ? id : null;
+    const pick = alone ?? next;
+    this.move(outer, e, pick ? { onClick: () => this.select([pick]) } : {});
     return true;
   }
   /** The plain groups (not containers) a card belongs to, outermost first. */
@@ -998,6 +1014,7 @@ class Board {
           boardOwnsPointer: () => this.space || this.connecting || this.penMode,
           trackTopic: (...args) => this.track(...args),
           topicJoins: () => topicJoins(this.data, n.id),
+          mapGrid: () => grid.mapGrid(this, n.id),
           convergeTopics: (from, to) => edgesModule.convergeTopics(this, n.id, from, to),
           dropTopic: (...args) => this.dropTopic(...args),
           icon: toolIcon,
@@ -1232,7 +1249,7 @@ class Board {
     const next = { ...fields };
     if (!grid.inColumn(this, node.id)) Object.assign(next, grid.snapSize(this, node, {
       width: Math.round(next.width), height: Math.round(next.height),
-    }, { x: side.includes("w") ? 0 : node.x, y: side.includes("n") ? 0 : node.y }));
+    }, { x: side.includes("w") ? 0 : next.x ?? node.x, y: side.includes("n") ? 0 : next.y ?? node.y }));
     if (next.x === undefined) next.x = side.includes("w") ? node.x + node.width - next.width : node.x;
     if (next.y === undefined) next.y = side.includes("n") ? node.y + node.height - next.height : node.y;
     next.width = Math.round(next.width);
@@ -1412,7 +1429,14 @@ class Board {
   }
   topicRect(node: CanvasNode, topicId: string) {
     const rect = this.items.get(node.id)?.ctrl?.topicRect?.(topicId);
-    return rect ? { ...rect, x: node.x + rect.x, y: node.y + rect.y } : null;
+    if (!rect) return null;
+    // While a map is resized its topics stay put in a card whose corner moves.
+    const drawn = this.items.get(node.id)?.node.folio;
+    const shift = (at: "ox" | "oy") => {
+      const from = drawn?.[at], to = node.folio?.[at];
+      return typeof from === "number" && typeof to === "number" ? to - from : 0;
+    };
+    return { ...rect, x: node.x + rect.x + shift("ox"), y: node.y + rect.y + shift("oy") };
   }
   connectionEdge(id: string, from: Connection, to: Connection): EditableEdge {
     const edge: EditableEdge = { id, fromNode: "", toNode: "", folio: {} };
@@ -1573,7 +1597,7 @@ class Board {
     const keep = (e: CanvasEdge) => !edges.has(e.id) && !ids.has(e.fromNode) && !ids.has(e.toNode);
     if (d.edges) d.edges = d.edges.filter(keep);
     if (d.folio?.lines) d.folio.lines = d.folio.lines.filter(keep);
-    if (d.nodes) fitGroups(this.nodes, d.nodes, layoutColumns(this.nodes, d.nodes, ids));
+    if (d.nodes) this.fitGroups(this.nodes, d.nodes, this.layoutColumns(this.nodes, d.nodes, ids));
   }
   history(redo: boolean) {
     this.finishCrop(false);
@@ -1598,7 +1622,7 @@ class Board {
         n.x += dx * step;
         n.y += dy * step;
       }
-      fitGroups(this.nodes, draft.nodes, ids, { movedIds: ids, growMovedGroups: true });
+      this.fitGroups(this.nodes, draft.nodes, ids, { movedIds: ids, growMovedGroups: true });
     });
   }
   ungroup() {

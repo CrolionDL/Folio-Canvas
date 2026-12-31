@@ -37,6 +37,22 @@ function containsRect(outer: Rect, inner: Rect): boolean {
     && contains(outer, inner.x + inner.width, inner.y + inner.height);
 }
 
+/** The size that takes the far edge of something at `at` out to a grid of `grid` (0: as it is). */
+function spanOut(at: number, size: number, grid: number): number {
+  return grid ? Math.ceil((at + size) / grid - 1e-6) * grid - at : size;
+}
+
+function onGrid(value: number, grid: number): boolean {
+  return Math.abs(value - Math.round(value / grid) * grid) < 1e-6;
+}
+
+/** A box with every edge out to the grid. */
+function boxOut({ x, y, width, height }: Rect, grid: number): Rect {
+  if (!grid) return { x, y, width, height };
+  const left = Math.floor(x / grid + 1e-6) * grid, top = Math.floor(y / grid + 1e-6) * grid;
+  return { x: left, y: top, width: spanOut(left, x + width - left, grid), height: spanOut(top, y + height - top, grid) };
+}
+
 function nodeAt(nodes: CanvasNode[], x: number, y: number): CanvasNode | undefined {
   let group: CanvasNode | undefined;
   let column: CanvasNode | undefined;
@@ -50,4 +66,4 @@ function nodeAt(nodes: CanvasNode[], x: number, y: number): CanvasNode | undefin
   return column ?? group;
 }
 
-export { boundsOf, center, clamp, contains, containsRect, isRect, nodeAt };
+export { boundsOf, boxOut, center, clamp, contains, containsRect, isRect, nodeAt, onGrid, spanOut };

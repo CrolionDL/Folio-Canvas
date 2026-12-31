@@ -1,14 +1,14 @@
 import { t } from "../i18n/index.ts";
 import { topicJoins } from "../cards/mindmap/joins.ts";
-import { EXTRA_FIELDS, extractTopic, findTopic, graftTopic, locateTopic, mindmapFromTopic, mindmapPatch, readMindmap } from "../cards/mindmap/model.ts";
-import { columnStackHeight, layoutColumns } from "../layout/columns.ts";
-import { fitGroups, groupFrame, groupMembers } from "../layout/groups.ts";
-import type { CanvasData, CanvasEdge, CanvasNode, MindmapData, MindmapTopic, Point, Rect } from "../types/canvas.ts";
+import { EXTRA_FIELDS, extractTopic, findTopic, graftTopic, layoutMindmap, locateTopic, mapAnchor, mindmapFromTopic, mindmapPatch, placeMap, plainObject, readMindmap } from "../cards/mindmap/model.ts";
+import { columnStackHeight } from "../layout/columns.ts";
+import { groupFrame, groupMembers } from "../layout/groups.ts";
+import type { CanvasData, CanvasEdge, CanvasNode, FolioNodeData, MindmapData, MindmapTopic, Point, Rect, Side } from "../types/canvas.ts";
 import type { PointerLike } from "../types/card.ts";
 import type { Board } from "./board.ts";
 import { type CanvasWithNodes, TEXT_FIT_KINDS, uid } from "./common.ts";
 import { placementCorner } from "./creation.ts";
-import { inColumn } from "./grid.ts";
+import { inColumn, mapGrid } from "./grid.ts";
 
 // Let Markdown render first. Grow overflowing cards together, retaining intentional extra space.
 export function growColumnText(board: Board, columnId: string, members: Set<string>) {
@@ -27,8 +27,8 @@ export function growColumnText(board: Board, columnId: string, members: Set<stri
         const height = heights.get(node.id);
         if (height !== undefined) node.height = height;
       }
-      const changed = layoutColumns(board.nodes, d.nodes, new Set(heights.keys()));
-      fitGroups(board.nodes, d.nodes, changed, { quiet: true });
+      const changed = board.layoutColumns(board.nodes, d.nodes, new Set(heights.keys()));
+      board.fitGroups(board.nodes, d.nodes, changed, { quiet: true });
     }, { history: false }, columnId);
   }, 0);
 }
@@ -143,7 +143,7 @@ export function dropDeadTopicLines(d: CanvasWithNodes, id: string, folio: Canvas
 }
 
 /** A map whose joins changed is laid out anew, so its card takes the new size in the same step. */
-export function settleJoinedMaps(before: CanvasData, draft: CanvasData) {
+export function settleJoinedMaps(board: Board, before: CanvasData, draft: CanvasData) {
   if (!draft.nodes || !(before.edges?.some(edge => edge.folio?.toTopic) || draft.edges?.some(edge => edge.folio?.toTopic))) return;
   const settled = new Set<string>();
   const old = before.nodes ?? [];
@@ -153,10 +153,10 @@ export function settleJoinedMaps(before: CanvasData, draft: CanvasData) {
     if (JSON.stringify(joins) === JSON.stringify(topicJoins(before, node.id))) continue;
     const mm = readMindmap(node.folio);
     if (!mm) continue;
-    Object.assign(node, mindmapPatch(node, mm, mm, joins));
+    Object.assign(node, mindmapPatch(node, mm, mm, joins, mapGrid(board, node.id)));
     if (old.some(item => item.id === node.id)) settled.add(node.id);
   }
-  if (settled.size) fitGroups(old, draft.nodes, layoutColumns(old, draft.nodes, settled));
+  if (settled.size) board.fitGroups(old, draft.nodes, board.layoutColumns(old, draft.nodes, settled));
 }
 
 /** Lines to topics that moved to another map follow them there. */
@@ -184,7 +184,7 @@ export function dropTopic(board: Board, sourceId: string, topicId: string, point
   const update = (draft: CanvasWithNodes, node: CanvasNode, before: MindmapData, after: MindmapData) => {
     const current = draft.nodes.find(n => n.id === node.id);
     if (!current) return false;
-    Object.assign(current, mindmapPatch(node, before, after, topicJoins(board.data, node.id)));
+    Object.assign(current, mindmapPatch(node, before, after, topicJoins(board.data, node.id), mapGrid(board, node.id)));
     return true;
   };
   if (targetMap) {
@@ -195,7 +195,7 @@ export function dropTopic(board: Board, sourceId: string, topicId: string, point
     const moved = board.commitNodes((d) => {
       if (!update(d, source, mm, taken.mm) || !update(d, target, targetMap, grafted)) return false;
       moveTopicLines(d, source.id, target.id, taken.topic, { kind: "mindmap", mm: grafted });
-      fitGroups(board.nodes, d.nodes, new Set([source.id, target.id]));
+      board.fitGroups(board.nodes, d.nodes, new Set([source.id, target.id]));
     });
     if (!moved) return false;
     board.select([target.id]);
@@ -208,15 +208,13 @@ export function dropTopic(board: Board, sourceId: string, topicId: string, point
   const p = board.point(pointer);
   const id = uid();
   // The new central topic sits where the branch was dropped.
-  const node = {
-    id, ...fields, x: Math.round(p.x - fields.folio.ox), y: Math.round(p.y - fields.folio.oy),
-    ...(source.color !== undefined && { color: source.color }),
-  };
+  const at = { id, ...fields, x: Math.round(p.x - fields.folio.ox), y: Math.round(p.y - fields.folio.oy) };
+  const node = { ...at, ...mindmapPatch(at, fields.folio.mm, fields.folio.mm, [], board.gridStep), ...(source.color !== undefined && { color: source.color }) };
   const split = board.commitNodes((d) => {
     if (!update(d, source, mm, taken.mm)) return false;
     d.nodes.push(node);
     moveTopicLines(d, source.id, id, taken.topic, node.folio);
-    fitGroups(board.nodes, d.nodes, new Set([source.id, id]));
+    board.fitGroups(board.nodes, d.nodes, new Set([source.id, id]));
   });
   if (!split) return false;
   board.select([id]);
@@ -253,7 +251,7 @@ export function mergeMap(board: Board, sourceId: string, targetEl: HTMLElement) 
   const merged = board.commitNodes((d) => {
     const current = d.nodes.find(n => n.id === target.id);
     if (!current) return false;
-    Object.assign(current, mindmapPatch(target, targetMap, grafted, topicJoins(board.data, target.id)));
+    Object.assign(current, mindmapPatch(target, targetMap, grafted, topicJoins(board.data, target.id), mapGrid(board, target.id)));
     for (const edge of [...(d.edges || []), ...(d.folio?.lines || [])]) {
       for (const end of ["from", "to"] as const) {
         if (edge[`${end}Node`] !== sourceId) continue;
@@ -269,7 +267,7 @@ export function mergeMap(board: Board, sourceId: string, targetEl: HTMLElement) 
     if (d.edges) d.edges = d.edges.filter(edge => !loop(edge));
     if (d.folio?.lines) d.folio.lines = d.folio.lines.filter(edge => !loop(edge));
     d.nodes = d.nodes.filter(n => n.id !== sourceId);
-    fitGroups(board.nodes, d.nodes, layoutColumns(board.nodes, d.nodes, new Set([sourceId, target.id])));
+    board.fitGroups(board.nodes, d.nodes, board.layoutColumns(board.nodes, d.nodes, new Set([sourceId, target.id])));
   });
   if (!merged) return false;
   board.select([target.id]);
@@ -300,7 +298,7 @@ export function fitToContent(board: Board, id: string, side: string) {
       for (const text of texts) fitted = board.fitToText(text.id, "s") || fitted;
       // A container stretched past its cards closes up round them.
       const column = board.items.get(id)?.node;
-      const height = column && columnStackHeight(board.nodes, column);
+      const height = column && board.snapSpan(column.y, columnStackHeight(board.nodes, column));
       if (column && height && column.height !== height) {
         board.patch(id, { height });
         fitted = true;
@@ -309,12 +307,45 @@ export function fitToContent(board: Board, id: string, side: string) {
       return fitted;
     }
     const members = new Set(groupMembers(board.nodes, id));
-    const frame = groupFrame(board.nodes.filter((n) => members.has(n.id)));
+    const frame = groupFrame(board.nodes.filter((n) => members.has(n.id)), board.gridStep);
     return frame ? board.applyFit(node, { ...frame }) : false;
   }
   const own = board.items.get(id)?.ctrl?.fitFields?.(side);
   if (own) return board.applyFit(node, own, side);
   return board.applyFit(node, board.measureContent(id, side), side);
+}
+
+/** Where a resize takes a map's edges, on the board. */
+type MapEdges = Partial<Record<Side, number>>;
+
+/**
+ * Resizes a mind map by its edges: the topics stay where they are, an edge never cuts into them, and one
+ * brought back to them follows them again. Null for a card that holds no readable map.
+ */
+export function mapResizer(board: Board, node: CanvasNode) {
+  const mm = readMindmap(node.folio);
+  if (!mm) return null;
+  const layout = layoutMindmap(mm, node.folio?.fontFamily, topicJoins(board.data, node.id));
+  const { bounds } = layout;
+  const anchor = mapAnchor(node, layout);
+  const origin = { x: node.x + anchor.x, y: node.y + anchor.y };
+  const held = inColumn(board, node.id);
+  return (edges: MapEdges, grid: number = mapGrid(board, node.id)) => {
+    const own = placeMap(origin, bounds, null, grid);
+    const least = { left: own.x, top: own.y, right: own.x + own.width, bottom: own.y + own.height };
+    const mapFrame = { ...(plainObject(node.folio?.mapFrame) ? node.folio.mapFrame : {}) };
+    for (const [side, at] of Object.entries(edges) as [Side, number][]) {
+      const across = side === "left" || side === "right";
+      // A container gives its cards their width.
+      if (held && across) continue;
+      const outside = side === "left" || side === "top" ? at < least[side] : at > least[side];
+      if (outside) mapFrame[side] = Math.round(at - (across ? origin.x : origin.y));
+      else delete mapFrame[side];
+    }
+    const { ox, oy, ...box } = placeMap(origin, bounds, mapFrame, grid);
+    const { mapFrame: _old, ...folio } = node.folio ?? {};
+    return { ...box, folio: { ...folio, ox, oy, ...(Object.keys(mapFrame).length && { mapFrame }) } as FolioNodeData };
+  };
 }
 
 /** Minimum width and height a card may be resized down to. */

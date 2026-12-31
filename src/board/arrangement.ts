@@ -1,8 +1,8 @@
 import { t } from "../i18n/index.ts";
 import { locale } from "../i18n/index.ts";
 import { comparators, packToAspect, pushTogether, shuffle, stack } from "../layout/arrange.ts";
-import { columnContents, layoutColumns } from "../layout/columns.ts";
-import { fitGroups, groupExclusions, groupMembers, withGroupExclusions } from "../layout/groups.ts";
+import { columnContents, columnSpan } from "../layout/columns.ts";
+import { groupExclusions, groupMembers, withGroupExclusions } from "../layout/groups.ts";
 import type { CanvasNode, Point, Rect } from "../types/canvas.ts";
 import { art } from "../ui/art.ts";
 import { optionStrip } from "../ui/controls.ts";
@@ -33,7 +33,7 @@ export function arrange(board: Board, distribute: boolean, axis: "x" | "y", frac
       const delta = deltas.get(n.id);
       if (delta !== undefined) n[axis] += delta;
     }
-    fitGroups(board.nodes, d.nodes, deltas.keys(), { growMovedGroups: true });
+    board.fitGroups(board.nodes, d.nodes, deltas.keys(), { growMovedGroups: true });
   });
 }
 
@@ -85,7 +85,7 @@ export function arrangeBy(board: Board, command: string) {
       const lifted = raise.map((id) => draft.nodes.find((n) => n.id === id)).filter(n => n !== undefined);
       draft.nodes = [...draft.nodes.filter((n) => !raise.includes(n.id)), ...lifted];
     }
-    fitGroups(board.nodes, draft.nodes, deltas.keys(), { movedIds: deltas.keys(), growMovedGroups: true });
+    board.fitGroups(board.nodes, draft.nodes, deltas.keys(), { movedIds: deltas.keys(), growMovedGroups: true });
   });
 }
 
@@ -105,6 +105,7 @@ export function offGrid(board: Board): Map<string, GridFit> {
   for (const n of board.nodes) {
     if (inside.has(n.id) || n.folio?.kind === "drawing") continue;
     const by = { x: near(n.x), y: near(n.y), ...snapSize(board, n, n) };
+    if (n.folio?.kind === "column") by.height = columnSpan(board.nodes, n, n.y + by.y, board.gridStep);
     // A card as tall as its text stays so.
     if (by.height !== n.height && board.textFits(n.id)) by.height = n.height;
     if (by.x || by.y || by.width !== n.width || by.height !== n.height) found.set(n.id, by);
@@ -129,7 +130,7 @@ export function alignToGrid(board: Board) {
     }
     // A container brings its cards to its new width.
     const widened = board.nodes.filter(n => n.type === "group" && fits.has(n.id) && fits.get(n.id)?.width !== n.width).map(n => n.id);
-    if (widened.length) layoutColumns(board.nodes, draft.nodes, new Set(widened), { resizeColumns: true });
+    if (widened.length) board.layoutColumns(board.nodes, draft.nodes, new Set(widened), { resizeColumns: true });
     // A neighbour that comes to lie in a group by this does not join it.
     for (const [id, members] of before) {
       const joined = groupMembers(draft.nodes, id).filter(member => !members.has(member));
@@ -187,6 +188,6 @@ export function packSelection(board: Board, direction: string) {
       n.x += d.x;
       n.y += d.y;
     }
-    fitGroups(board.nodes, draft.nodes, deltas.keys(), { movedIds: deltas.keys(), growMovedGroups: true });
+    board.fitGroups(board.nodes, draft.nodes, deltas.keys(), { movedIds: deltas.keys(), growMovedGroups: true });
   });
 }

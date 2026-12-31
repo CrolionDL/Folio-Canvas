@@ -14,6 +14,8 @@ type MapBindings = {
   canPick?: () => boolean;
   selected?: () => boolean;
   boardOwnsPointer: () => boolean;
+  /** Whether the map is the only card picked. */
+  alone?: () => boolean;
   drag: (id: string, event: PointerEvent) => void;
   pick?: (id: string) => void;
   select: (id: string, keep?: boolean) => void;
@@ -266,8 +268,12 @@ function drawMindmap(body: HTMLElement, node: CanvasNode, mm: MindmapData, bindi
     });
     topic.addEventListener('click', (event) => {
       if (editing() || onButton(event)) return;
+      const still = !press || Math.hypot(event.clientX - press[0], event.clientY - press[1]) < 4;
       if (press?.[3]) bindings.pick?.(box.topic.id);
-      else if ((!press || press[4]) && !press?.[2] && (!press || Math.hypot(event.clientX - press[0], event.clientY - press[1]) < 4)) {
+      // With a modifier the press picked the map itself, however deep: unless it joined other cards, on to the topic.
+      else if (press && !press[4] && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+        if (still && !bindings.boardOwnsPointer() && bindings.alone?.()) bindings.select(box.topic.id, true);
+      } else if ((!press || press[4]) && !press?.[2] && still) {
         bindings.select(box.topic.id, true);
       }
       press = null;

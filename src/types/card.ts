@@ -114,6 +114,8 @@ export interface CardContext {
   ) => void;
   /** Lines from topics of this map to another of its topics, as one undo step. */
   convergeTopics?: (from: string[], to: string) => void;
+  /** The step of the grid the map's edges keep to; 0 with snapping off, or in a container. */
+  mapGrid?: () => number;
   topicJoins?: () => import("../cards/mindmap/joins.ts").TopicJoin[];
   dropTopic?: (sourceId: string, topicId: string, pointer: PointerLike, target: HTMLElement | null) => void;
   paragraphHint?: (event: PointerEvent | null) => "merge" | "new";

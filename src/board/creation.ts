@@ -4,8 +4,8 @@ import { t } from "../i18n/index.ts";
 import { newSwatchFields } from "../cards/appearance.ts";
 import { structureFields } from "../cards/initial.ts";
 import { MAX_FIT_WIDTH, measureTable } from "../cards/table/surface.ts";
-import { columnBodyHeight, columnContents, columnHeader, columnSlotAt, layoutColumns } from "../layout/columns.ts";
-import { fitGroups, groupFrame } from "../layout/groups.ts";
+import { columnBodyHeight, columnContents, columnHeader, columnSlotAt } from "../layout/columns.ts";
+import { groupFrame } from "../layout/groups.ts";
 import type { CanvasNode, CardData, Point } from "../types/canvas.ts";
 import { cardIcons } from "../ui/icons.ts";
 import type { Board } from "./board.ts";
@@ -116,7 +116,7 @@ export function insertColumnText(board: Board, columnId: string, index: number) 
   board.commitNodes((d) => {
     const before = board.nodes;
     d.nodes.push(card);
-    fitGroups(before, d.nodes, layoutColumns(before, d.nodes, new Set([id]), { drop: { id: columnId, index } }));
+    board.fitGroups(before, d.nodes, board.layoutColumns(before, d.nodes, new Set([id]), { drop: { id: columnId, index } }));
   });
   board.transientText = { id, depth: board.session.doc.undoStack.length };
   board.select([id]);
@@ -147,7 +147,7 @@ export function columnBodyToCard(board: Board, columnId: string) {
       height: Math.max(34, columnBodyHeight(column)),
     });
     const changed = new Set([columnId, ...(id ? [id] : [])]);
-    fitGroups(before, d.nodes, layoutColumns(before, d.nodes, changed, id ? { drop: { id: columnId, index: 0 } } : {}));
+    board.fitGroups(before, d.nodes, board.layoutColumns(before, d.nodes, changed, id ? { drop: { id: columnId, index: 0 } } : {}));
   });
   if (id) board.fitColumnText(id);
   return id;
@@ -212,7 +212,7 @@ export function insertCard(board: Board, n: CanvasNode, select: boolean, center?
   if (center) Object.assign(n, placementCorner(board, center, n));
   board.commit((d) => {
     (d.nodes ??= []).push(n);
-    fitGroups(board.nodes, d.nodes, new Set([id]));
+    board.fitGroups(board.nodes, d.nodes, new Set([id]));
   });
   if (select) board.select([id]);
   fitNewNotes(board,[n]);
@@ -223,7 +223,7 @@ export function insertCard(board: Board, n: CanvasNode, select: boolean, center?
 
 export function group(board: Board) {
   const members = board.nodes.filter((n) => board.selected.has(n.id)),
-    r = groupFrame(members);
+    r = groupFrame(members, board.gridStep);
   if (!r) return board.add("group");
   const id = uid();
   board.commitNodes((d) => {

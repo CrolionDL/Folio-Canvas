@@ -4,9 +4,8 @@ import { batchCardColors, cardColorPatch } from "../cards/appearance.ts";
 import { mindmapFromOutline, readMindmap } from "../cards/mindmap/model.ts";
 import { tableFromGrid } from "../cards/table/model.ts";
 import { measureTable } from "../cards/table/surface.ts";
-import { columnContents, columnHeader, layoutColumns } from "../layout/columns.ts";
+import { columnContents, columnHeader } from "../layout/columns.ts";
 import { contains } from "../layout/geometry.ts";
-import { fitGroups } from "../layout/groups.ts";
 import { isVaultFile } from "../media/attachments.ts";
 import type { CanvasEdge, CanvasNode, EdgeRoute, MindmapTopic, Point, Rect } from "../types/canvas.ts";
 import type { PointerLike, ToolCommand } from "../types/card.ts";
@@ -18,9 +17,9 @@ import {
   inks, isEdgeRoute, PICK_TOOLS, toolIcon, uid,
 } from "./common.ts";
 import { addLink, loadPreview } from "./links.ts";
-import { snapSize } from "./grid.ts";
+import { inColumn, snapSize } from "./grid.ts";
 import { formatCombo } from "./shortcuts.ts";
-import { minCardSize, ownWidth } from "./sizing.ts";
+import { mapResizer, minCardSize, ownWidth } from "./sizing.ts";
 
 export function batchColors(board: Board, el: HTMLElement) {
   const ids = new Set(board.selected);
@@ -265,6 +264,7 @@ export function convertCard(board: Board, id: string, to: string) {
   if (to === "table") {
     Object.assign(fields, measureTable(board.world, { ...node, ...fields, width: node.width }));
   }
+  if (to === "mindmap" && !inColumn(board, id)) Object.assign(fields, snapSize(board, fields as CanvasNode, fields as CanvasNode, node));
   board.commitNodes((d) => {
     const target = d.nodes.find((n) => n.id === id);
     if (!target) return;
@@ -272,7 +272,7 @@ export function convertCard(board: Board, id: string, to: string) {
     Object.assign(target, rest);
     const folio = { ...(target.folio || {}) };
     if (to !== "table") delete folio.cellBg;
-    if (to !== "mindmap") for (const key of ["mm", "ox", "oy"]) delete folio[key];
+    if (to !== "mindmap") for (const key of ["mm", "ox", "oy", "mapFrame"]) delete folio[key];
     target.folio = { ...folio, ...fields.folio };
   });
   board.select([id]);
@@ -621,16 +621,23 @@ export function geometryMenu(board: Board, el: HTMLElement, ids: string[]) {
     if (height.value !== "") fields.height = height.valueAsNumber;
     board.closePopover(true);
     if (!Object.keys(fields).length) return;
-    if (single) board.patch(node.id, node.folio?.autoWidth ? { ...fields, folio: ownWidth(node, fields.width) } : fields);
+    // A mind map is never smaller than its topics.
+    const mapSize = (map: CanvasNode) => map.folio?.kind === "mindmap" ? mapResizer(board, map)?.({
+      ...(fields.width !== undefined && { right: map.x + fields.width }),
+      ...(fields.height !== undefined && { bottom: map.y + fields.height }),
+    }) : null;
+    const sized = single && mapSize(node);
+    if (sized) board.patch(node.id, sized, { redraw: true });
+    else if (single) board.patch(node.id, node.folio?.autoWidth ? { ...fields, folio: ownWidth(node, fields.width) } : fields);
     else board.commitNodes((d) => {
       const resized = new Set<string>();
       for (const item of d.nodes) {
         if (!selected.has(item.id) || Object.entries(fields).every(([k, value]) => item[k] === value)) continue;
         if (item.folio?.autoWidth) item.folio = ownWidth(item, fields.width);
-        Object.assign(item, fields);
+        Object.assign(item, mapSize(item) ?? fields);
         resized.add(item.id);
       }
-      fitGroups(board.nodes, d.nodes, layoutColumns(board.nodes, d.nodes, resized));
+      board.fitGroups(board.nodes, d.nodes, board.layoutColumns(board.nodes, d.nodes, resized));
     });
   };
   // Top-level node order controls stacking for cards. Columns use order for ownership.

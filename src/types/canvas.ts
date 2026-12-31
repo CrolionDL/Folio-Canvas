@@ -202,6 +202,8 @@ export type MindmapFields = {
   mm?: MindmapData;
   ox?: number;
   oy?: number;
+  /** The edges set by hand, from the middle of the central topic: the card reaches at least there. */
+  mapFrame?: Partial<Record<Side, number>>;
 };
 
 export type CalendarData = {

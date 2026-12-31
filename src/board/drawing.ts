@@ -2,7 +2,7 @@ import { Notice } from "obsidian";
 import { styleNewCard } from "../cards/defaults.ts";
 import { t } from "../i18n/index.ts";
 import { appendStroke, drawingText, HIGHLIGHT_WIDTH, mergeStrokes, nearDrawing, newDrawing, plainInk, setStroke, splitStrokes, strokeCount, strokesAt } from "../cards/drawing.ts";
-import { fitGroups, groupExclusions, withGroupExclusions } from "../layout/groups.ts";
+import { groupExclusions, withGroupExclusions } from "../layout/groups.ts";
 import type { CanvasEdge, CanvasNode } from "../types/canvas.ts";
 import { art } from "../ui/art.ts";
 import { classicColor, surfaceColors } from "../ui/color-controls.ts";
@@ -148,7 +148,7 @@ export function drawPointerDown(board: Board, e: PointerEvent) {
         const node = d.nodes.find(item => item.id === sketch.id);
         if (!node) return false;
         Object.assign(node, grown);
-        fitGroups(board.nodes, d.nodes, new Set([node.id]));
+        board.fitGroups(board.nodes, d.nodes, new Set([node.id]));
       });
       return;
     }
@@ -186,7 +186,7 @@ export function splitDrawing(board: Board, id: string, picked: number | null) {
       const out = groupExclusions(group);
       if (group.type === "group" && out.includes(id)) d.nodes[index] = withGroupExclusions(group, [...out, ...ids.slice(1)]);
     });
-    fitGroups(board.nodes, d.nodes, new Set(ids));
+    board.fitGroups(board.nodes, d.nodes, new Set(ids));
   });
   if (!done) return false;
   // With all of them picked, dragging one would still move the rest.
@@ -224,7 +224,7 @@ export function mergeDrawings(board: Board) {
       if (ids.has(edge.fromNode)) edge.fromNode = id;
       if (ids.has(edge.toNode)) edge.toNode = id;
     }
-    fitGroups(board.nodes, d.nodes, new Set([id]));
+    board.fitGroups(board.nodes, d.nodes, new Set([id]));
   });
   if (done) board.select([id]);
   return done;

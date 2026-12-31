@@ -1,7 +1,7 @@
 import type { CanvasNode, Rect } from "../types/canvas.ts";
-import { boundsOf, center, contains, containsRect, isRect } from "./geometry.ts";
+import { boundsOf, boxOut, center, contains, containsRect, isRect, onGrid, spanOut } from "./geometry.ts";
 
-type FitOptions = { quiet?: boolean, movedIds?: Iterable<string>, growMovedGroups?: boolean };
+type FitOptions = { quiet?: boolean, movedIds?: Iterable<string>, growMovedGroups?: boolean, /** The step of the grid the frames keep to (0: none). */ grid?: number };
 type GroupFitState = { members: Set<string>, affected: boolean, growOnly: boolean, translated: boolean };
 const GROUP_GAP = 24;
 /* A group's title sits over its top edge (.folio-group-title in cards.css): text 1.15 times the
@@ -32,22 +32,22 @@ function titledBounds(nodes: CanvasNode[]): Rect | null {
   }));
 }
 
-/** The frame of a group drawn around `nodes`: their titled bounds and a margin on every side. */
-function groupFrame(nodes: CanvasNode[]): Rect | null {
+/** The frame of a group drawn around `nodes`: their titled bounds and a margin on every side, out to the grid. */
+function groupFrame(nodes: CanvasNode[], grid: number = 0): Rect | null {
   const bounds = titledBounds(nodes);
-  return bounds && {
+  return bounds && boxOut({
     x: bounds.x - GROUP_GAP,
     y: bounds.y - GROUP_GAP,
     width: bounds.width + 2 * GROUP_GAP,
     height: bounds.height + 2 * GROUP_GAP,
-  };
+  }, grid);
 }
 
 /** Leave the existing margins in place and extend only the sides a member crosses. */
-function growGroupFrame(group: CanvasNode, members: CanvasNode[]): Rect | null {
+function growGroupFrame(group: CanvasNode, members: CanvasNode[], grid: number): Rect | null {
   const bounds = boundsOf(members);
   if (!bounds || containsRect(group, bounds)) return null;
-  const padded = groupFrame(members) ?? bounds;
+  const padded = groupFrame(members, grid) ?? bounds;
   const right = group.x + group.width;
   const bottom = group.y + group.height;
   const x = bounds.x < group.x ? padded.x : group.x;
@@ -86,6 +86,15 @@ function titleRoom(nodes: CanvasNode[], group: CanvasNode, em: number | (() => n
     cap = Math.min(cap, Math.max(fits, reach));
   }
   return cap;
+}
+
+/** A group moved to a grid point takes its right and bottom edges to the grid; one off the grid stays as it is. */
+function movedFrame({ x, y, width, height }: Rect, grid: number): Rect {
+  return {
+    x, y,
+    width: onGrid(x, grid) ? spanOut(x, width, grid) : width,
+    height: onGrid(y, grid) ? spanOut(y, height, grid) : height,
+  };
 }
 
 function geometricallyInside(group: CanvasNode, node: CanvasNode): boolean {
@@ -157,7 +166,7 @@ function groupMembers(nodes: CanvasNode[], id: string): string[] {
   return nodes.filter(node => node.id !== id && visited.has(node.id)).map(node => node.id);
 }
 
-function fitGroups(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedIds: Iterable<string>, { quiet = false, movedIds = [], growMovedGroups = false }: FitOptions = {}): CanvasNode[] {
+function fitGroups(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedIds: Iterable<string>, { quiet = false, movedIds = [], growMovedGroups = false, grid = 0 }: FitOptions = {}): CanvasNode[] {
   if (quiet) return afterNodes;
   const changed: Set<string> = new Set(changedIds);
   if (!changed.size) return afterNodes;
@@ -213,10 +222,11 @@ function fitGroups(beforeNodes: CanvasNode[], afterNodes: CanvasNode[], changedI
     const index = (indexes.get(id) as number);
     const node = afterNodes[index];
     const members = [...group.members].map(member => afterNodes[(indexes.get(member) as number)]);
-    const frame = group.growOnly ? growGroupFrame(node, members) : groupFrame(members);
+    let frame = group.growOnly ? growGroupFrame(node, members, grid) : groupFrame(members, grid);
+    if (grid && group.translated) frame = movedFrame(frame ?? node, grid);
     if (group.growOnly && !frame && !group.translated) return false;
     const dimensions: Record<string, number> = frame ? { ...frame }
-      : group.growOnly ? {} : { width: Math.min(node.width, 200), height: Math.min(node.height, 100) };
+      : group.growOnly ? {} : { width: spanOut(node.x, Math.min(node.width, 200), grid), height: spanOut(node.y, Math.min(node.height, 100), grid) };
     const resized = Object.keys(dimensions).some(key => node[key] !== dimensions[key]);
     const fittedGroup = resized ? { ...node, ...dimensions } : node;
     // Persist exclusions for overlaps that did not qualify as membership, including overlaps due to growth.

@@ -146,11 +146,9 @@ body.theme-dark,
 /* A card that changed its look keeps the space around its text, so the text stays where it was. */
 .folio-card[data-inset='text'] .folio-card-body { padding: 5px 7px; }
 .folio-card[data-inset='note'] .folio-card-body { padding: 11px 13px; }
-/* Frameless text stands midway up its box, also while it is written; text too tall for it starts at the top. */
-.folio-card-text:not([data-inset='note']) .folio-card-body,
-.folio-card[data-inset='text'] .folio-card-body { align-content: safe center; }
-.folio-card-text:not([data-inset='note']) .folio-card-body > .folio-live-editor,
-.folio-card[data-inset='text'] .folio-card-body > .folio-live-editor { height: auto; }
+/* Text, with a frame or without, stands midway up its box, also while it is written; text too tall for it starts at the top. */
+:is(.folio-card-text, .folio-card-note, .folio-card-checklist) .folio-card-body { align-content: safe center; }
+:is(.folio-card-text, .folio-card-note, .folio-card-checklist) .folio-card-body > .folio-live-editor { height: auto; }
 /* Keep the paper color and the card edge legible over either canvas theme. */
 .folio-card.folio-card-sticky {
   background: var(--folio-card-fill, var(--folio-sticky-fill));

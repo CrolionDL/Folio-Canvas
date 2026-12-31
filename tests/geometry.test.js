@@ -591,3 +591,35 @@ test("hand-placed ends in the middle of facing sides straighten a small step; ot
   assert.equal(step(route({ fromT: 0.4, toT: 0.5 }, 10)), 20);
   assert.equal(step(route({ fromT: 0.5, toT: 0.5, manualBend: true, bend: 20 }, 10)), 10);
 });
+
+test("with a grid, containers and groups end on it, whatever its step", () => {
+  const { onGrid } = require("../src/layout/geometry.ts");
+  const edges = (n) => [n.x, n.y, n.x + n.width, n.y + n.height];
+  for (const grid of [16, 20, 24, 32]) {
+    const before = [
+      { id: "outer", type: "group", x: -40, y: -40, width: 500, height: 500 },
+      { id: "col", type: "group", x: 0, y: 0, width: grid * 15, height: 113, folio: { kind: "column" } },
+      { id: "a", type: "text", x: 12, y: 56, width: grid * 15 - 24, height: 45 },
+    ];
+    const after = before.map((n) => n.id === "a" ? { ...n, height: 71 } : n);
+    fitGroups(before, after, layoutColumns(before, after, ["a"], { grid }), { grid });
+    const [outer, col, a] = after;
+    assert.ok([...edges(outer), ...edges(col)].every((v) => onGrid(v, grid)), `off a grid of ${grid}`);
+    assert.deepEqual([a.x, a.y, a.height], [12, 56, 71]);
+    assert.ok(col.height >= 139 && col.height < 139 + grid);
+    // Without a grid the frames are as they were.
+    const free = before.map((n) => n.id === "a" ? { ...n, height: 71 } : n);
+    layoutColumns(before, free, ["a"]);
+    assert.equal(free[1].height, 139);
+  }
+});
+
+test("a group moved step by step off the grid keeps its size", () => {
+  let nodes = [{ id: "g", type: "group", x: 0, y: 0, width: 100, height: 100 }, { id: "a", type: "text", x: 24, y: 24, width: 40, height: 40 }];
+  for (let i = 0; i < 50; i++) {
+    const after = nodes.map((n) => ({ ...n, x: n.x + 1, y: n.y + 1 }));
+    fitGroups(nodes, after, ["g", "a"], { movedIds: ["g", "a"], growMovedGroups: true, grid: 20 });
+    nodes = after;
+  }
+  assert.deepEqual([nodes[0].width, nodes[0].height], [100, 100]);
+});

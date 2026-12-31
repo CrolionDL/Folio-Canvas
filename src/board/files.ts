@@ -2,8 +2,6 @@ import { fitNewNotes } from "./creation.ts";
 import { styleNewCard } from "../cards/defaults.ts";
 import { t } from "../i18n/index.ts";
 import { FuzzySuggestModal, Notice } from "obsidian";
-import { layoutColumns } from "../layout/columns.ts";
-import { fitGroups } from "../layout/groups.ts";
 import { attachmentName, fitSize, layoutRow, measureMedia, mediaKind } from "../media/attachments.ts";
 import {
   cardFor, cropFromFrame, cropOf, dragFrame, flipOf, flipTransform, isCropped, ratioFrame, viewBox,
@@ -57,7 +55,7 @@ export function placeFiles(board: Board, entries: {path:string,size:ReturnType<t
   const ids = new Set(nodes.map((node) => node.id));
   board.commit((d) => {
     (d.nodes ??= []).push(...nodes);
-    fitGroups(board.nodes, d.nodes, ids);
+    board.fitGroups(board.nodes, d.nodes, ids);
   });
   board.select([...ids]);
   fitNewNotes(board,nodes);
@@ -327,7 +325,7 @@ export function applyReplacement(board: Board, id: string, path: string, natural
       const extra = Number(target.folio?.captionHeight) || 0;
       target.height = Math.max(24, Math.round(target.width * natural.height / natural.width + extra));
     }
-    fitGroups(board.nodes, d.nodes, new Set([id]));
+    board.fitGroups(board.nodes, d.nodes, new Set([id]));
   });
 }
 
@@ -450,7 +448,7 @@ export function finishCrop(board: Board, apply: boolean) {
     const target = d.nodes.find((n) => n.id === state.id);
     if (!target) return false;
     Object.assign(target, fields);
-    fitGroups(before, d.nodes, layoutColumns(before, d.nodes, new Set([state.id])));
+    board.fitGroups(before, d.nodes, board.layoutColumns(before, d.nodes, new Set([state.id])));
   });
   return true;
 }

@@ -158,7 +158,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     } else {
       selectedTopic = id;
     }
-    patch(mindmapPatch(node, mm, next, joins()));
+    patch(mindmapPatch(node, mm, next, joins(), ctx.mapGrid?.()));
     if (editNew) editTopic(selectedTopic, true, true);
     else if (focus) focusTopic(selectedTopic);
   }
@@ -170,7 +170,12 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   }
 
   function pickTopic(id: string) {
-    if (!selectedTopic || id === selectedTopic) return;
+    if (!selectedTopic) {
+      selectTopic(id);
+      focusTopic(id);
+      return;
+    }
+    if (id === selectedTopic) return;
     closeTools();
     if (pickedTopics.has(id)) pickedTopics.delete(id);
     else pickedTopics.add(id);
@@ -459,7 +464,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const mm = readMindmap(node.folio);
     const next = mm && extraChange(mm, field, id, change);
     if (!next || next === mm) return false;
-    patch(mindmapPatch(node, mm, next, joins()));
+    patch(mindmapPatch(node, mm, next, joins(), ctx.mapGrid?.()));
     return true;
   }
 
@@ -471,7 +476,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const added = addExtra(mm, ids.length ? ids : id, kind);
     if (!added) return;
     closeTools();
-    patch(mindmapPatch(node, mm, added.mm, joins()));
+    patch(mindmapPatch(node, mm, added.mm, joins(), ctx.mapGrid?.()));
     if (kind === 'summary') editTopic(added.id, true, true);
     else focusTopic(id);
   }
@@ -555,7 +560,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     }
     if (!made.length) return false;
     event.preventDefault();
-    patch(mindmapPatch(node, mm, next, joins()));
+    patch(mindmapPatch(node, mm, next, joins(), ctx.mapGrid?.()));
     selectedTopic = made[0];
     pickedTopics = new Set(made.slice(1));
     paintTopics();
@@ -572,7 +577,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     if (next === mm) return;
     selectedTopic = locateTopic(mm, ids[0])?.parent?.id || next.root.id;
     pickedTopics = new Set();
-    patch(mindmapPatch(node, mm, next, joins()));
+    patch(mindmapPatch(node, mm, next, joins(), ctx.mapGrid?.()));
     focusTopic(selectedTopic);
   }
 
@@ -895,7 +900,7 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
   function mapSettings(drawer: HTMLElement, mm: MindmapData) {
     const change = (field: string, value: string|boolean) => {
       const current = readMindmap(node.folio);
-      if (current && current[field] !== value) patch(mindmapPatch(node, current, { ...current, [field]: value }, joins()));
+      if (current && current[field] !== value) patch(mindmapPatch(node, current, { ...current, [field]: value }, joins(), ctx.mapGrid?.()));
     };
     const layout = mm.layout && MAP_LAYOUTS().some(([value]) => value === mm.layout) ? mm.layout : 'right';
     const theme = mm.theme && MAP_THEMES.includes(mm.theme) ? mm.theme : 'classic';
@@ -1836,7 +1841,8 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
             selectTopic(id);
             if (focus) focusTopic(id);
           },
-          canPick: () => Boolean(ctx.selected && selectedTopic && !ctx.boardOwnsPointer?.()),
+          canPick: () => Boolean(ctx.selected && !ctx.boardOwnsPointer?.() && (selectedTopic || (ctx.selectionSize?.() ?? 1) === 1)),
+          alone: () => Boolean(ctx.selected && (ctx.selectionSize?.() ?? 1) === 1),
           pick: pickTopic,
           edit: (topic) => editTopic(topic.id),
           editBoundary,
@@ -2255,7 +2261,9 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
     const kind = cardKind(node);
     if (kind === 'mindmap') {
       const mm = readMindmap(node.folio);
-      return mm ? mindmapPatch(node, mm, mm, joins()) : null;
+      // Edges set by hand go back to following the topics.
+      const { mapFrame: _set, ...folio } = node.folio ?? {};
+      return mm ? mindmapPatch({ ...node, folio }, mm, mm, joins(), ctx.mapGrid?.()) : null;
     }
     if (table) {
       // As wide as its cells, up to the limit and not past the right of the view (a card already
@@ -2292,6 +2300,9 @@ function renderCard(host: HTMLElement, initialNode: CanvasNode, inputContext: Ca
       if (ctx.selected || event.button !== 0 || event.altKey) return;
       if ((event.metaKey || event.ctrlKey) && (event.target as Element).closest?.('a')) return;
       if (ctx.boardOwnsPointer?.() || (!event.shiftKey && !when())) return;
+      // On a topic they pick the card, then the topic (see drawMindmap).
+      const topic = (event.target as Element).closest?.('.folio-map-topic');
+      if (topic && (event.shiftKey || event.metaKey || event.ctrlKey) && !(event.target as Element).closest('button')) return;
       // A picture's magnifier opens the viewer at once, picked or not, in a group or a container.
       if ((event.target as Element).closest?.('.folio-media-zoom')) return;
       event.stopPropagation();

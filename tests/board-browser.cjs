@@ -5709,6 +5709,165 @@ async function exerciseBoard() {
     }
   });
 
+  const topicMap = (x, y, folio = {}) => ({ id: "map", type: "text", text: "Root", x, y, width: 300, height: 120, folio: { kind: "mindmap", ox: 60, oy: 60, mm: { layout: "right", theme: "classic", root: {
+    id: "root", text: "Root", children: [{ id: "one", text: "One", children: [] }, { id: "two", text: "Two", children: [] }] } }, ...folio } });
+  const topicEl = (id) => active.host.querySelector('[data-topic-id="' + id + '"]');
+  const clickAt = (el, options = {}) => {
+    const p = point(el);
+    selectAt(p, options);
+    document.elementFromPoint(p.x, p.y).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, ...options }));
+  };
+  const offGridEdges = (n, grid) => [n.x, n.y, n.x + n.width, n.y + n.height].filter(v => Math.abs(v % grid) > 1e-6);
+  const dragBy = (from, dx, dy, during) => {
+    pointer("pointerdown", from);
+    pointer("pointermove", { x: from.x + dx, y: from.y + dy });
+    during?.();
+    pointer("pointerup", { x: from.x + dx, y: from.y + dy });
+  };
+
+  await scenario("containers, groups and mind maps end on the grid like cards (F-67, F-70)", () => {
+    for (const size of [16, 20, 24, 32]) {
+      const { board } = mount({ nodes: [
+        { id: "col", type: "group", x: 7, y: 9, width: 293, height: 161, label: "C", folio: { kind: "column" } }, note("in", 19, 65, "in", { width: 269, height: 93 }),
+        { id: "g", type: "group", x: 407, y: 9, width: 301, height: 187, label: "G" }, note("held", 440, 60, "held", { width: 173, height: 91 }),
+        { id: "empty", type: "group", x: 7, y: 309, width: 251, height: 139, label: "E" }, topicMap(407, 309),
+      ], edges: [] });
+      board.camera = { x: 60, y: 60, z: 1 };
+      board.transform();
+      board.setPreference("gridSize", size);
+      board.setPreference("snap", true);
+      try {
+        for (const [id, grip] of [["col", [.5, .05]], ["g", [.9, .9]], ["empty", [.5, .5]], ["map", [.02, .02]]]) {
+          board.select([id]);
+          let shown;
+          dragBy(point(frame(id), ...grip), 14, 11, () => { shown = frame(id).getBoundingClientRect(); });
+          const landed = frame(id).getBoundingClientRect();
+          equal(offGridEdges(findNode(id), size), [], id + " is off a grid of " + size + " after a drag");
+          check(Math.abs(shown.height - landed.height) < .1 && Math.abs(shown.width - landed.width) < .1, "the drag did not show " + id + " as it lands");
+          const { width, height } = findNode(id);
+          dragBy(point(frame(id), ...grip), size + 2, 0);
+          equal([findNode(id).width, findNode(id).height], [width, height], id + " grew again on the next drag");
+        }
+        // They stay there as what they hold changes.
+        board.patch("in", { height: 131 });
+        board.patch("held", { width: 311, height: 207 });
+        equal([offGridEdges(findNode("col"), size), offGridEdges(findNode("g"), size)], [[], []], "a frame left the grid with its contents");
+        const map = findNode("map"), at = topicEl("root").getBoundingClientRect();
+        board.select(["map"]);
+        board.items.get("map").ctrl.focusMarqueeTopic?.(["one"]);
+        key("Tab", {}, topicEl("one"));
+        board.finishEditors?.();
+        check(findNode("map").folio.mm.root.children[0].children.length === 1, "no topic was added");
+        equal(offGridEdges(findNode("map"), size), [], "a map that grew left the grid");
+        check(findNode("map").width > map.width, "the map did not grow");
+        const now = topicEl("root").getBoundingClientRect();
+        check(Math.abs(now.left - at.left) < 1.01, "the topics moved with the card's edge");
+        // Off the grid step by step with the arrow keys, sizes stay.
+        board.select(["g"]);
+        const before = [findNode("g").width, findNode("g").height];
+        for (let i = 0; i < size * 2; i++) board.nudge([1, 1], 1);
+        equal([findNode("g").width, findNode("g").height], before, "nudging a group made it grow");
+      } finally {
+        board.setPreference("snap", false);
+        board.setPreference("gridSize", 20);
+        board.destroy();
+      }
+    }
+    const { board } = mount({ nodes: [{ id: "col", type: "group", x: 7, y: 9, width: 293, height: 161, label: "C", folio: { kind: "column" } }, note("in", 19, 65, "in", { width: 269, height: 93 })], edges: [] });
+    board.setPreference("snap", true);
+    try {
+      board.alignToGrid();
+      equal(offGridEdges(findNode("col"), 20), [], "aligning left a container off the grid");
+      equal(board.offGrid?.().size ?? 0, 0, "aligning is still offered");
+      board.setPreference("snap", false);
+      board.patch("in", { height: 100 });
+      equal(findNode("col").height, 168, "with snapping off a container is not as tall as its cards");
+    } finally {
+      board.setPreference("snap", false);
+    }
+  });
+
+  await scenario("a mind map's border is dragged like a card's, never into its topics (F-69)", () => {
+    const { board, session } = mount({ nodes: [topicMap(0, 0), note("far", 900, 600, "far")], edges: [] });
+    board.fitSelectedToContent(["map"]);
+    board.camera = { x: 200, y: 200, z: 1 };
+    board.transform();
+    const own = { ...findNode("map") };
+    board.select(["map"]);
+    const handle = (side) => frame("map").querySelector('.fc-resize[data-side="' + side + '"]');
+    check(getComputedStyle(handle("se")).display !== "none", "a picked map has no handles");
+    const root = () => topicEl("root").getBoundingClientRect();
+    const at = root();
+    const still = (when) => check(Math.abs(root().left - at.left) < .6 && Math.abs(root().top - at.top) < .6, "the topics moved " + when);
+    dragBy(point(handle("se")), 60, 40, () => still("while the far corner was dragged"));
+    equal([findNode("map").width, findNode("map").height], [own.width + 60, own.height + 40], "the far corner did not follow");
+    dragBy(point(handle("nw")), -30, -20, () => still("while the near corner was dragged"));
+    equal([findNode("map").x, findNode("map").y, findNode("map").width], [own.x - 30, own.y - 20, own.width + 90], "the near corner did not follow");
+    still("after resizing");
+    // The size set by hand outlives a change of the topics.
+    clickAt(topicEl("one"));
+    key("Tab", {}, topicEl("one"));
+    board.finishEditors?.();
+    const kept = findNode("map");
+    check(kept.x <= own.x - 30 && kept.width >= own.width + 90, "an edit dropped the size set by hand");
+    board.history(false);
+    // Dragged into the topics, it stops round them and follows them again.
+    board.select([]);
+    board.select(["map"]);
+    dragBy(point(handle("se")), -240, -150);
+    equal([findNode("map").x + findNode("map").width, findNode("map").y + findNode("map").height], [own.x + own.width, own.y + own.height], "an edge cut into the topics");
+    equal(Object.keys(findNode("map").folio.mapFrame).sort(), ["left", "top"], "an edge back at the topics is still held");
+    board.fitSelectedToContent(["map"]);
+    equal([findNode("map").width, findNode("map").height, "mapFrame" in findNode("map").folio], [own.width, own.height, false], "fitting did not close the map up");
+    const depth = session.doc.undoStack.length;
+    dragBy(point(handle("e")), 40, 0);
+    equal(session.doc.undoStack.length, depth + 1, "a resize took more than one step");
+    board.history(false);
+    equal(findNode("map").width, own.width, "undo did not bring the size back");
+  });
+
+  await scenario("a modifier click goes straight to a topic (F-68), and ⌥ click to a card alone (D-09)", () => {
+    const inGroup = { id: "g", type: "group", x: -60, y: -60, width: 520, height: 320, label: "G" };
+    const chosen = () => [...active.host.querySelectorAll('[data-topic-id][data-active="true"]')].map(el => el.dataset.topicId);
+    const picked = () => [...active.host.querySelectorAll('[data-topic-id][data-picked="true"]')].map(el => el.dataset.topicId);
+    for (const nodes of [[topicMap(0, 0)], [inGroup, topicMap(0, 0)]]) for (const mod of ["shiftKey", "metaKey", "ctrlKey"]) {
+      const { board } = mount({ nodes: [...nodes, note("n", 0, 300, "n")], edges: [] });
+      board.camera = { x: 200, y: 100, z: 1 };
+      board.transform();
+      clickAt(topicEl("one"), { [mod]: true });
+      equal([selectedIds(), chosen()], [["map"], ["one"]], mod + " on a map not picked did not reach the topic");
+      clickAt(topicEl("two"), { [mod]: true });
+      equal([chosen(), picked()], [["one"], ["two"]], mod + " did not add a topic");
+      clickAt(topicEl("two"), { [mod]: true });
+      equal([chosen(), picked()], [["one"], []], mod + " did not take the topic out");
+      board.select([]);
+      board.select(["map"]);
+      clickAt(topicEl("two"), { [mod]: true });
+      equal([selectedIds(), chosen()], [["map"], ["two"]], mod + " on a picked map did not reach the topic");
+      // With other cards picked it still picks cards.
+      board.select([]);
+      board.select(["n"]);
+      clickAt(topicEl("one"), { [mod]: true });
+      equal([selectedIds(), chosen()], [["map", "n"], []], mod + " no longer adds the map to other cards");
+      board.destroy();
+    }
+    const { board, session } = mount({ nodes: [inGroup, note("a", 0, 0, "a", { width: 120, height: 80 }), note("b", 200, 0, "b", { width: 120, height: 80 })], edges: [] });
+    board.camera = { x: 200, y: 200, z: 1 };
+    board.transform();
+    board.select(["g"]);
+    clickAt(frame("a"), { altKey: true });
+    equal(selectedIds(), ["a"], "⌥ click did not go straight in");
+    board.select(["a", "b"]);
+    clickAt(frame("b"), { altKey: true });
+    equal(selectedIds(), ["b"], "⌥ click on one of several cards did not pick it alone");
+    board.select(["a", "b"]);
+    const p = point(frame("a")), to = { x: p.x, y: p.y + 110 };
+    pointer("pointerdown", p, { altKey: true });
+    pointer("pointermove", to, { altKey: true });
+    pointer("pointerup", to, { altKey: true });
+    equal(session.doc.data.nodes.length, 5, "⌥ drag no longer copies all that is picked");
+  });
+
   await scenario("fitting the view keeps clear of the tool rail on every side (F-53)", () => {
     const { board, stage } = mount({ nodes: [note("a", 0, 0, "a"), note("b", 2400, 1500, "b")], edges: [] });
     for (const side of ["right", "left", "top", "bottom"]) for (const size of ["compact", "normal", "large"]) {
@@ -5894,7 +6053,7 @@ async function exerciseBoard() {
     equal([findNode("n").x % 20, findNode("n").y % 20, findNode("n").height], [0, 0, height], "dragging the card put a blank under its text");
   });
 
-  await scenario("frameless text stands midway up its box, whatever look it is given", async () => {
+  await scenario("text stands midway up its box, whatever look it is given (F-71)", async () => {
     const { board } = mount({ nodes: [note("t", 0, 0, "无框文字", { width: 296, height: 80, folio: { kind: "text", markdown: true, border: "dashed" } }),
       note("n", 400, 0, "卡片", { width: 296, height: 80 })], edges: [] });
     await new Promise(done => setTimeout(done, 20));
@@ -5905,7 +6064,13 @@ async function exerciseBoard() {
       return ((text.top - box.top) - (box.bottom - text.bottom)) / board.camera.z;
     };
     check(Math.abs(off("t")) <= 1, "the text is " + off("t") + " off the middle");
-    check(off("n") < -10, "a card's text no longer starts at the top");
+    check(Math.abs(off("n")) <= 1, "a card's text is " + off("n") + " off the middle");
+    // More text than fits starts at the top, so its first line can be read (F-71).
+    board.patch("n", { text: Array.from({ length: 12 }, (_, i) => "line " + i).join("\n") }, { redraw: true });
+    await new Promise(done => setTimeout(done, 20));
+    const body = frame("n").querySelector(".folio-card-body"), range = document.createRange();
+    range.selectNodeContents(body);
+    check(range.getBoundingClientRect().top >= body.getBoundingClientRect().top - 1, "long text runs out over the top of its card");
     board.patch("t", { folio: { ...findNode("t").folio, kind: "note", inset: "text" } }, { redraw: true });
     await new Promise(done => setTimeout(done, 20));
     check(Math.abs(off("t")) <= 1, "the text moved with its look: " + off("t"));
